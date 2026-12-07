@@ -120,6 +120,13 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     $allowed = $remote_id ? ['title', 'content'] : ['title', 'content', 'excerpt', 'slug', 'status',
         'date_gmt', 'categories', 'tags', 'author', 'featured_media', 'category_names', 'tag_names'];
     $fields = array_intersect_key($post, array_flip($allowed));
+    if (isset($fields['content']) && is_string($fields['content'])) {
+        $content = render_inline_media($fields['content'], (array) ($data['inline_refs'] ?? []));
+        if (is_wp_error($content)) {
+            return $content;
+        }
+        $fields['content'] = $content;
+    }
     $write = new \WP_REST_Request('POST', '/wp/v2/posts' . ($remote_id ? '/' . $remote_id : ''));
     if ($remote_id) {
         $write->set_url_params(['id' => $remote_id]);

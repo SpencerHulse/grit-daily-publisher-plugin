@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.5.0
+ * Version: 0.6.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -29,6 +29,9 @@ add_action('admin_menu', static function () {
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen) {
         if ($hook === $screen) {
             wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.4.0');
+            if (in_array($_GET['tab'] ?? 'submit', ['submit', 'edit'], true)) {
+                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.6.0', true);
+            }
             if (($_GET['tab'] ?? '') === 'batch') {
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), [], '0.3.0', true);
             }
@@ -91,6 +94,7 @@ require __DIR__ . '/publications.php';
 require __DIR__ . '/batch.php';
 require __DIR__ . '/revisions.php';
 require __DIR__ . '/edit-by-url.php';
+require __DIR__ . '/inline-media.php';
 
 function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1') {
     $secret = base64_decode($site['secret'], true);
@@ -249,6 +253,7 @@ function submission_screen(): void {
     field('Title', 'title', 'text', true);
     field('Slug', 'slug');
     echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p>';
+    inline_image_button('grit_content');
     wp_editor('', 'grit_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
     echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Plain text (.txt)</small><input name="document" type="file" accept=".txt,text/plain"></label>';
@@ -318,6 +323,7 @@ function normalize_article(string $source): string {
         unset($attributes['style'], $attributes['class'], $attributes['id']);
     }
     unset($attributes);
+    $allowed['img']['data-grit-inline'] = true;
     return wp_kses(wpautop($source), $allowed);
 }
 
@@ -399,7 +405,7 @@ function submit(): void {
         finish('submit', 'Upload a UTF-8 plain-text (.txt) document.');
     }
     $source = trim($raw) !== '' ? $raw : ($document ? esc_html($document['bytes']) : '');
-    $content = normalize_article($source);
+    $content = normalize_article(mark_inline_images($source));
     if (trim(wp_strip_all_tags($content)) === '') {
         finish('submit', 'Enter an article body or upload a text document.');
     }
@@ -423,6 +429,13 @@ function submit(): void {
         $job = delivery_job($accounts[$id], $fields, $title, $content, input('excerpt'), input('slug'));
         if (is_wp_error($job)) {
             finish('submit', $job->get_error_message());
+        }
+        $refs = destination_inline_refs($content, $id);
+        if (is_wp_error($refs)) {
+            finish('submit', $refs->get_error_message());
+        }
+        if ($refs) {
+            $job['inline_refs'] = $refs;
         }
         $jobs[$id] = $job;
     }
@@ -486,7 +499,11 @@ function dispatch(int $record, string $id): void {
         update_post_meta($record, $meta, wp_slash($job));
         return;
     }
-    $result = $site ? request($site, 'deliver/' . $job['key'], ['post' => $job['post'], 'image' => $image ?: null]) :
+    $payload = ['post' => $job['post'], 'image' => $image ?: null];
+    if (!empty($job['inline_refs'])) {
+        $payload['inline_refs'] = $job['inline_refs'];
+    }
+    $result = $site ? request($site, 'deliver/' . $job['key'], $payload) :
         new \WP_Error('grit_missing', 'Destination was removed.');
     if (is_wp_error($result) || empty($result['id'])) {
         $job['state'] = 'Needs review';

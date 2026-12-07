@@ -13,6 +13,12 @@ The image becomes an attachment in each selected destination's Media Library and
 
 **Recent Publications** shows the live destination links for recent submissions. It uses the permalink returned by WordPress and checks delivered drafts and scheduled posts in the background when you open the tab. Refresh the tab after WordPress has had time to run its queue.
 
+## Inline images from your computer
+
+In **Submit Article** or **Edit and resend**, use **Insert image from computer** to place JPEG, PNG, GIF, or WebP files in the article body. Select the destinations and queue the article. The browser sends the image files directly to the selected sites over HTTPS. The dashboard keeps references for the queue and does not create a central Media Library copy. The destination connector inserts its own attachment URLs into the article.
+
+Inline images require Connector 0.6.0 on each selected site, and the destination must allow the dashboard browser to reach its WordPress REST API. Each article can have up to eight inline images totaling 5 MB. Keep the editor open until the uploads finish. External image URLs already in the body retain their existing URLs.
+
 ## Batch uploads
 
 Open **Batch Upload** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 2 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, and basic emphasis. Review complex layouts, tables, links, and embedded media before queueing, and provide featured images separately.
@@ -41,6 +47,6 @@ Run `bash scripts/package.sh` to build both installable ZIPs. Push a matching ve
 
 This release uses the classic WordPress editor, pasted text or HTML, UTF-8 text uploads, per-site post settings, background delivery, connector-based replay protection, and a featured image. Confirm the destinations and settings before queueing. Author and category IDs are destination-specific. Upgrade both plugins to use category and author lookup and to send tag names or manual category names.
 
-Automatic transfer of inline image URLs, per-site image overrides, additional SEO fields, and automatic retries are follow-up work. The connector reports Yoast and Rank Math presence. If a connector write fails after claiming an operation, it stops replayed writes until an operator checks the destination. Drafts and media created before an error can require cleanup on the destination.
+Importing externally hosted images, per-site image overrides, additional SEO fields, and automatic retries are follow-up work. The connector reports Yoast and Rank Math presence. If a connector write fails after claiming an operation, it stops replayed writes until an operator checks the destination. Drafts and media created before an error can require cleanup on the destination.
 
 Validate deployments on authorized staging sites before connecting production.

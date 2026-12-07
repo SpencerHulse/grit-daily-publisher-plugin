@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Added inline image insertion from local files in the article and revision editors.
+- Uploaded inline files directly to the selected destination Media Libraries and stored only attachment references on the dashboard.
+
 ## 0.5.0
 
 - Added Edit by URL for existing posts on connected sites, including posts created outside the dashboard.

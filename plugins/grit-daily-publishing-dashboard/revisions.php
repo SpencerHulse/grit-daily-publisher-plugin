@@ -19,6 +19,8 @@ function delivery_failure(int $code, string $remote): string {
         $remote === 'grit_conflict' => 'This delivery already has a claim or uses a different account or payload. Check the destination before resubmitting.',
         $remote === 'grit_unknown_category' => 'A selected category no longer exists on the destination.',
         $remote === 'grit_create_tag' => 'The publishing account cannot create one or more new tags.',
+        $remote === 'grit_inline_missing' => 'An inline image could not be found on the destination. Check its Media Library.',
+        $remote === 'grit_inline_ticket' => 'The inline image upload ticket expired or was refused.',
         $remote === 'grit_seo' => 'The destination needs Yoast SEO or Rank Math to save a meta description.',
         $code === 401 => 'The destination rejected the Application Password. Reconnect the same account in Settings.',
         $code === 403 => 'The publishing account lacks permission for this operation. Check its role and publishing permissions.',
@@ -138,6 +140,7 @@ function revision_screen(): void {
         $record, esc_attr($destination), esc_attr($remote['version']));
     printf('<p class="grit-field"><label><span>Title</span><input required name="title" value="%s"></label></p>', esc_attr($remote['title'] ?? ''));
     echo '<p class="grit-editor-label"><label for="grit_revision_content">Destination article body</label></p>';
+    inline_image_button('grit_revision_content');
     wp_editor($remote['content'] ?? '', 'grit_revision_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<label class="grit-check"><input type="checkbox" name="replace_body" value="1"> Apply changes to the article body</label>';
     if (!empty($remote['supports_seo'])) {
@@ -166,7 +169,7 @@ function queue_revision(): void {
     }
     $title = sanitize_text_field(input('title'));
     $replace_body = input('replace_body') === '1';
-    $content = $replace_body ? wp_kses_post(input('content')) : '';
+    $content = $replace_body ? wp_kses_post(mark_inline_images(input('content'))) : '';
     if (input('confirm') !== '1' || !$title || ($replace_body && (strlen($content) > MB_IN_BYTES || trim(wp_strip_all_tags($content)) === '')) ||
         !preg_match('/^[a-f0-9]{64}$/D', $version)) {
         finish('submit', 'Review the current post and supply a title and an article body under 1 MB.');
@@ -182,8 +185,15 @@ function queue_revision(): void {
     if (isset($_POST['seo']) && is_string($_POST['seo'])) {
         $post['seo_description'] = sanitize_text_field(input('seo'));
     }
+    $refs = destination_inline_refs($content, $destination);
+    if (is_wp_error($refs)) {
+        finish('submit', $refs->get_error_message());
+    }
     $stored = ['key' => wp_generate_uuid4(), 'version' => $version, 'remote_id' => $job['remote_id'],
         'state' => 'Queued', 'detail' => '', 'post' => $post, 'image' => $asset];
+    if ($refs) {
+        $stored['inline_refs'] = $refs;
+    }
     $lock = 'grit_revision_' . hash('sha256', $record . ':' . $destination);
     if (!add_option($lock, '1', '', false)) {
         finish('submit', 'Another edit is being queued.');
@@ -218,9 +228,12 @@ function dispatch_revision(int $record, string $destination): void {
     if (!$job || !is_array($pending) || $pending['state'] !== 'Queued') {
         return;
     }
-    $result = $site ? request($site, 'post/' . $pending['remote_id'] . '/' . $pending['key'], [
-        'version' => $pending['version'], 'post' => $pending['post'], 'image' => $pending['image'],
-    ]) : new \WP_Error('grit_missing', 'The destination account was removed.');
+    $payload = ['version' => $pending['version'], 'post' => $pending['post'], 'image' => $pending['image']];
+    if (!empty($pending['inline_refs'])) {
+        $payload['inline_refs'] = $pending['inline_refs'];
+    }
+    $result = $site ? request($site, 'post/' . $pending['remote_id'] . '/' . $pending['key'], $payload) :
+        new \WP_Error('grit_missing', 'The destination account was removed.');
     $revision = $pending;
     if (is_wp_error($result) || (int) ($result['id'] ?? 0) !== (int) $pending['remote_id']) {
         $revision['state'] = 'Needs review';
