@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.4
+
+- Added searchable author names in Batch Upload, including live results from the selected outlet.
+- Fixed author discovery across editorial roles and made author pagination deterministic.
+
 ## 0.8.3
 
 - Show queued and unpublished deliveries alongside live links in Recent Publications.

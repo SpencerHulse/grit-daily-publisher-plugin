@@ -297,7 +297,8 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     field('Slug', $prefix . '[slug]', value: $saved['slug'] ?? sanitize_title($title));
     printf('<p class="grit-field"><label><span>Featured image</span><input type="file" name="images[%d]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p></div>', $id);
     if ($sites) {
-        printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json>', esc_attr($prefix));
+        printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json data-grit-author-nonce="%s">',
+            esc_attr($prefix), esc_attr(wp_create_nonce('grit_search_authors')));
         destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true);
     }
     if (!empty($source['images'])) {

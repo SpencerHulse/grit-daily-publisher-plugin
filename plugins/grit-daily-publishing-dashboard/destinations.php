@@ -25,6 +25,25 @@ function saved_choices(): array {
     return (array) get_option('grit_destination_choices', []);
 }
 
+add_action('wp_ajax_grit_search_authors', __NAMESPACE__ . '\search_destination_authors');
+
+function search_destination_authors(): void {
+    if (!current_user_can(CAPABILITY)) {
+        wp_send_json_error('Administrator access is required.', 403);
+    }
+    check_ajax_referer('grit_search_authors', 'nonce');
+    $site = sites()[input('account')] ?? null;
+    $search = sanitize_text_field(input('search'));
+    if (!$site || strlen($search) < 2 || strlen($search) > 120) {
+        wp_send_json_error('Choose an account and enter an author name.', 400);
+    }
+    $response = request($site, 'authors', query: ['search' => $search]);
+    if (is_wp_error($response) || !is_array($response['items'] ?? null)) {
+        wp_send_json_error('Live search is unavailable. Check the destination Connector or use the saved author list.', 400);
+    }
+    wp_send_json_success($response);
+}
+
 function save_choices(array $sites): void {
     $group = input('group');
     $accounts = destination_groups($sites)[$group] ?? [];
@@ -39,6 +58,7 @@ function save_choices(array $sites): void {
             finish('settings', 'Choose a connected account.');
         }
         $library = [];
+        $truncated = false;
         foreach (['categories', 'authors'] as $kind) {
             for ($page = 1; $page <= 10; $page++) {
                 $result = request($account, 'choices/' . $kind . '/' . $page);
@@ -50,13 +70,20 @@ function save_choices(array $sites): void {
                         $library[$kind][absint($item['id'])] = sanitize_text_field($item['name']);
                     }
                 }
-                if (count($result['items']) < 100) {
+                $more = array_key_exists('next_page', $result) ?
+                    (int) $result['next_page'] === $page + 1 : count($result['items']) === 100;
+                if (!$more) {
                     break;
                 }
+                $truncated = $truncated || ($kind === 'authors' && $page === 10);
+
             }
         }
         $choices['library'] = $library;
         $message = 'WordPress categories and authors refreshed.';
+        if ($truncated) {
+            $message .= ' This outlet has more choices than the saved list can display. Use live author search in Batch Upload.';
+        }
     } else {
         $authors = [];
         foreach (preg_split('/\R/', trim(input('authors'))) as $line) {
@@ -139,10 +166,17 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
         }
         $authors = array_replace($saved['library']['authors'] ?? [], $saved['authors'] ?? []);
         asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
-        printf('<p class="grit-field"><label><span>Post author</span><select name="%s"><option value="">Use the connected account</option>', esc_attr($prefix . '[author]'));
+        if ($seo) {
+            echo '<p class="grit-field" data-grit-author-search hidden><label><span>Search authors by name</span><input type="search" autocomplete="off" maxlength="120" data-grit-author-query></label><small aria-live="polite" data-grit-author-status></small></p>';
+        }
+        printf('<p class="grit-field"><label><span>Post author</span><select name="%s" data-grit-author-select><option value="">Use the connected account</option>', esc_attr($prefix . '[author]'));
         foreach ($authors as $id => $name) {
             printf('<option value="%s"%s>%s</option>', esc_attr($id), selected($current('author'), $id, false),
                 esc_html($name . ' (#' . $id . ')'));
+        }
+        $current_author = $current('author');
+        if ($current_author !== '' && !isset($authors[$current_author]) && ctype_digit($current_author)) {
+            printf('<option value="%s" selected>%s</option>', esc_attr($current_author), esc_html('Author #' . $current_author));
         }
         echo '</select></label></p>';
         $categories = $saved['library']['categories'] ?? [];

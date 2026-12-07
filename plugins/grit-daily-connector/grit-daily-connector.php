@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.7.0
+ * Version: 0.8.4
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -48,6 +48,11 @@ add_action('rest_api_init', static function () {
         'methods' => 'POST',
         'permission_callback' => __NAMESPACE__ . '\require_admin',
         'callback' => __NAMESPACE__ . '\resolve_post_url',
+    ]);
+    register_rest_route('grit-daily/v1', '/authors', [
+        'methods' => 'GET',
+        'permission_callback' => __NAMESPACE__ . '\require_admin',
+        'callback' => __NAMESPACE__ . '\search_authors',
     ]);
     register_rest_route('grit-daily/v1', '/post/(?P<id>[1-9][0-9]*)', [
         'methods' => 'GET',
@@ -125,15 +130,37 @@ function choices(\WP_REST_Request $request) {
         }
         return ['items' => array_map(static fn($term) => ['id' => $term->term_id, 'name' => $term->name], $terms)];
     }
+    return author_choices($page);
+}
+
+function search_authors(\WP_REST_Request $request): array {
+    $term = sanitize_text_field($request->get_param('search'));
+    $term = str_replace('*', '', $term);
+    if (strlen($term) < 2) {
+        return ['items' => [], 'next_page' => null];
+    }
+    return author_choices(1, $term, 30);
+}
+
+function author_choices(int $page, string $term = '', int $count = 100): array {
     if (!current_user_can('edit_others_posts')) {
         $user = wp_get_current_user();
-        return ['items' => [['id' => $user->ID, 'name' => $user->display_name]]];
+        $matches = $term === '' || stripos($user->display_name, $term) !== false;
+        return ['items' => $matches ? [['id' => $user->ID, 'name' => $user->display_name]] : [], 'next_page' => null];
     }
-    $authors = get_users([
-        'capability' => 'edit_posts', 'number' => 100, 'paged' => $page, 'orderby' => 'display_name',
+    $args = [
+        'capability__in' => ['edit_posts'], 'number' => $count, 'paged' => $page,
+        'orderby' => ['display_name' => 'ASC', 'ID' => 'ASC'], 'count_total' => true,
         'fields' => ['ID', 'display_name'],
-    ]);
-    return ['items' => array_map(static fn($author) => ['id' => $author->ID, 'name' => $author->display_name], $authors)];
+    ];
+    if ($term !== '') {
+        $args['search'] = '*' . $term . '*';
+        $args['search_columns'] = ['display_name'];
+    }
+    $query = new \WP_User_Query($args);
+    $items = array_map(static fn($author) => ['id' => (int) $author->ID, 'name' => $author->display_name], $query->get_results());
+    $per_page = max(1, (int) $query->get('number'));
+    return ['items' => $items, 'next_page' => $items && $page * $per_page < $query->get_total() ? $page + 1 : null];
 }
 
 function apply_named_terms(array $post) {
