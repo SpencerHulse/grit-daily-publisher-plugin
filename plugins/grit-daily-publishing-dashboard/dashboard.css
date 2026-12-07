@@ -502,3 +502,11 @@
     border-color: var(--grit-accent);
     background: var(--grit-tint);
 }
+
+.grit-dashboard .grit-publication-actions:not(:empty) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}

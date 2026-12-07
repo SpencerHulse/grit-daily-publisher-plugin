@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3
+
+- Show queued and unpublished deliveries alongside live links in Recent Publications.
+- Added Refresh to check destination statuses and Send now to start individual queued deliveries from the tab.
+
 ## 0.8.2
 
 - Preserved external links, Word hyperlink fields, and document bookmark links when importing Word articles.

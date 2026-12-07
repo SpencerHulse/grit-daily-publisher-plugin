@@ -46,7 +46,7 @@ function revision_url(int $record, string $destination): string {
     ], admin_url('admin.php'));
 }
 
-function delivery_actions(int $record, string $destination, array $job): void {
+function delivery_actions(int $record, string $destination, array $job, string $return_to = 'submit'): void {
     if (!isset(sites()[$destination])) {
         return;
     }
@@ -55,7 +55,7 @@ function delivery_actions(int $record, string $destination, array $job): void {
         printf('<small>Edit: %s</small>', esc_html($revision['detail'] ?: $revision['state']));
     }
     if ($job['state'] === 'Queued' || (is_array($revision) && $revision['state'] === 'Queued')) {
-        send_now_button($record, $destination);
+        send_now_button($record, $destination, $return_to);
         return;
     }
     if (in_array($job['state'], ['Needs review', 'Failed'], true) ||

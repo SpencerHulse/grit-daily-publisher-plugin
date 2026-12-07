@@ -11,7 +11,7 @@ Install the dashboard ZIP on the central WordPress site and the connector ZIP on
 
 The image becomes an attachment in each selected destination's Media Library and is assigned as the featured image. WordPress handles the destination's permission and file checks. This release supports JPEG, PNG, GIF and WebP up to 5 MB. Images pasted in the editor remain links to their existing URLs.
 
-**Recent Publications** shows the live destination links for recent submissions. It uses the permalink returned by WordPress and checks delivered drafts and scheduled posts in the background when you open the tab. Refresh the tab after WordPress has had time to run its queue.
+**Recent Publications** shows queued deliveries, drafts, scheduled posts, and live destination links for recent submissions. Use **Refresh** to check destination statuses or **Send now** to start a queued delivery from this tab. Live links use the permalink returned by WordPress.
 
 ## Inline images from your computer
 
