@@ -23,9 +23,14 @@ function docx_xml(?string $xml): ?\DOMDocument {
 function docx_relationships(\ZipArchive $zip): array {
     $xml = docx_xml(docx_part($zip, 'word/_rels/document.xml.rels', 256 * 1024));
     $paths = [];
+    $links = [];
     if ($xml) {
         foreach ($xml->getElementsByTagNameNS('http://schemas.openxmlformats.org/package/2006/relationships', 'Relationship') as $relation) {
             $target = $relation->getAttribute('Target');
+            if (str_ends_with($relation->getAttribute('Type'), '/hyperlink')) {
+                $links[$relation->getAttribute('Id')] = $target;
+                continue;
+            }
             if (!str_ends_with($relation->getAttribute('Type'), '/image') ||
                 strcasecmp($relation->getAttribute('TargetMode'), 'External') === 0 ||
                 !preg_match('~^(?:/word/)?media/([^/\\\\]+)$~D', $target, $match) ||
@@ -41,7 +46,7 @@ function docx_relationships(\ZipArchive $zip): array {
             $paths[$relation->getAttribute('Id')] = $path;
         }
     }
-    return $paths;
+    return [$paths, $links];
 }
 
 function read_docx(string $path, bool $legacy_order = false) {
@@ -103,14 +108,14 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
     foreach ($namespaces as $prefix => $namespace) {
         $xpath->registerNamespace($prefix, $namespace);
     }
-    $paths = docx_relationships($zip);
+    [$paths, $links] = docx_relationships($zip);
     $assets = [];
     $seen = [];
     $keys = [];
     $total = 0;
     $featured = '';
     $body = [];
-    $run_query = $legacy_order ? 'w:r | w:hyperlink/w:r' : './/w:r';
+    $run_query = $legacy_order ? 'w:r | w:hyperlink/w:r' : './/w:r | .//w:bookmarkStart';
     $node_query = $legacy_order ? 'w:t | w:br | w:tab | w:drawing | w:pict' :
         './/w:t[not(ancestor::w:drawing or ancestor::w:pict)] |
         .//w:br[not(ancestor::w:drawing or ancestor::w:pict)] |
@@ -123,10 +128,24 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
         $style = $xpath->evaluate('string(w:pPr/w:pStyle/@w:val)', $paragraph);
         $element = preg_match('/^Heading([1-6])$/iD', $style, $heading) ? 'h' . $heading[1] : 'p';
         $text = '';
+        $open_link = '';
+        $fields = [];
         foreach ($xpath->query($run_query, $paragraph) as $run) {
             if (!$legacy_order && !docx_is_visible($run, $paragraph, $xpath)) {
                 continue;
             }
+            if ($run->localName === 'bookmarkStart') {
+                $name = $xpath->evaluate('string(@w:name)', $run);
+                if ($name !== '') {
+                    if ($open_link !== '') {
+                        $text .= '</a>';
+                        $open_link = '';
+                    }
+                    $text .= '<a id="' . esc_attr(docx_bookmark($name)) . '"></a>';
+                }
+                continue;
+            }
+            $link = $legacy_order ? '' : docx_run_link($run, $paragraph, $xpath, $links, $fields);
             $part = '';
             foreach ($xpath->query($node_query, $run) as $node) {
                 if (!$legacy_order && !docx_is_visible($node, $run, $xpath)) {
@@ -179,7 +198,22 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
             if ($part !== '' && $xpath->query('w:rPr/w:i[not(@w:val="false" or @w:val="0" or @w:val="off")]', $run)->length) {
                 $part = '<em>' . $part . '</em>';
             }
+            if ($part === '') {
+                continue;
+            }
+            if ($link !== $open_link) {
+                if ($open_link !== '') {
+                    $text .= '</a>';
+                }
+                if ($link !== '') {
+                    $text .= '<a href="' . esc_url($link, ['http', 'https', 'mailto', 'tel']) . '">';
+                }
+                $open_link = $link;
+            }
             $text .= $part;
+        }
+        if ($open_link !== '') {
+            $text .= '</a>';
         }
         if ($text !== '') {
             $body[] = '<' . $element . '>' . $text . '</' . $element . '>';

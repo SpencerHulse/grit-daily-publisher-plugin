@@ -21,7 +21,7 @@ Inline images require Connector 0.6.0 on each selected site, and the destination
 
 ## Batch uploads
 
-Open **Batch Upload** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 2 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, basic emphasis, and embedded images. Review complex layouts, tables, and links before queueing.
+Open **Batch Upload** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 2 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, basic emphasis, hyperlinks, and embedded images. Review complex layouts and tables before queueing.
 
 When you upload a Word file in **Submit Article** or **Batch Upload**, its first embedded image becomes the featured image and is removed from the body. The remaining images stay in document order. You can explicitly choose a different featured image during review. Word images require Connector 0.7.0. The original document is retained as before, and extracted images become Media Library attachments on the destinations only. Use JPEG, PNG, GIF, or WebP for up to nine distinct embedded images with a combined limit of 5 MB.
 

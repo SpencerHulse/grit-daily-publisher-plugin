@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2
+
+- Preserved external links, Word hyperlink fields, and document bookmark links when importing Word articles.
+
 ## 0.8.1
 
 - Added Send now for individual queued deliveries and revisions.
