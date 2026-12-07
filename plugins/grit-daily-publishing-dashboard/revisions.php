@@ -54,6 +54,10 @@ function delivery_actions(int $record, string $destination, array $job): void {
     if (is_array($revision)) {
         printf('<small>Edit: %s</small>', esc_html($revision['detail'] ?: $revision['state']));
     }
+    if ($job['state'] === 'Queued' || (is_array($revision) && $revision['state'] === 'Queued')) {
+        send_now_button($record, $destination);
+        return;
+    }
     if (in_array($job['state'], ['Needs review', 'Failed'], true) ||
         (is_array($revision) && $revision['state'] === 'Needs review' && ($revision['error'] ?? '') !== 'grit_remote_changed')) {
         if (!in_array($revision['error'] ?? $job['error'] ?? '', ['grit_uncertain', 'grit_conflict'], true)) {
@@ -169,7 +173,7 @@ function queue_revision(): void {
     }
     $title = sanitize_text_field(input('title'));
     $replace_body = input('replace_body') === '1';
-    $content = $replace_body ? wp_kses_post(mark_inline_images(input('content'))) : '';
+    $content = $replace_body ? strip_repeated_title(wp_kses_post(mark_inline_images(input('content'))), $title, $job['post']['title'] ?? '') : '';
     if (input('confirm') !== '1' || !$title || ($replace_body && (strlen($content) > MB_IN_BYTES || trim(wp_strip_all_tags($content)) === '')) ||
         !preg_match('/^[a-f0-9]{64}$/D', $version)) {
         finish('submit', 'Review the current post and supply a title and an article body under 1 MB.');
@@ -220,7 +224,11 @@ function queue_revision(): void {
     finish('submit', 'Edit queued for the existing destination post.');
 }
 
-function dispatch_revision(int $record, string $destination): void {
+function dispatch_revision(int $record, string $destination): bool {
+    return run_locked_delivery($record, $destination, __NAMESPACE__ . '\dispatch_queued_revision');
+}
+
+function dispatch_queued_revision(int $record, string $destination): void {
     $site = sites()[$destination] ?? null;
     $job = delivery_job_for($record, $destination);
     $key = '_grit_revision_' . $destination;

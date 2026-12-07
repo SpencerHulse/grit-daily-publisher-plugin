@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.0
+ * Version: 0.8.1
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -97,6 +97,7 @@ require __DIR__ . '/publications.php';
 require __DIR__ . '/docx.php';
 require __DIR__ . '/batch.php';
 require __DIR__ . '/revisions.php';
+require __DIR__ . '/send-now.php';
 require __DIR__ . '/edit-by-url.php';
 require __DIR__ . '/inline-media.php';
 
@@ -284,7 +285,7 @@ function submission_history(): void {
         echo '<p>Submitted articles and their delivery status will appear here.</p></section>';
         return;
     }
-    echo '<p>Queued articles are waiting for WordPress to send them. Refresh this page to check for updates.</p>';
+    echo '<p>Queued articles are waiting for WordPress. Use Send now to start a delivery immediately.</p>';
     foreach ($records as $record) {
         echo '<article class="grit-history-entry"><h3>' . esc_html($record->post_title) . '</h3><ul>';
         foreach ((array) get_post_meta($record->ID, '_grit_deliveries', true) as $id) {
@@ -345,12 +346,42 @@ function image_asset(?array $image) {
     return $asset;
 }
 
+function title_text_key(string $text): string {
+    $text = preg_replace('~<br\s*/?>~i', ' ', $text);
+    $text = remove_accents(html_entity_decode(wp_strip_all_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    $text = str_replace(["'", '’', '‘', 'ʼ'], '', $text);
+    $text = function_exists('mb_strtolower') ? mb_strtolower($text, 'UTF-8') : strtolower($text);
+    return trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', $text) ?? '');
+}
+
+function strip_repeated_title(string $content, string ...$titles): string {
+    if (!preg_match('~\A(?:\s|<p\b[^>]*>(?:\s|&nbsp;|<br\s*/?>)*</p>)*' .
+        '(?:<!--\s*wp:(?<block>heading|paragraph)\b[^>]*-->\s*)?' .
+        '<(?<tag>h[1-6]|p)\b[^>]*>(?<text>.*?)</\k<tag>\s*>~is', $content, $first) ||
+        preg_match('~<(?!/?(?:a|abbr|b|br|cite|code|em|i|mark|small|span|strong|sub|sup|u)\b)~i', $first['text'])) {
+        return $content;
+    }
+    $lead = title_text_key($first['text']);
+    if ($lead === '' || !in_array($lead, array_map(__NAMESPACE__ . '\title_text_key', $titles), true)) {
+        return $content;
+    }
+    $remaining = substr($content, strlen($first[0]));
+    if (!empty($first['block'])) {
+        $remaining = preg_replace('~\A\s*<!--\s*/wp:' . $first['block'] . '\s*-->~i', '', $remaining);
+    }
+    return ltrim($remaining);
+}
+
 function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '') {
     $status = $fields['status'] ?? '';
     if (!in_array($status, ['draft', 'pending', 'future', 'publish'], true)) {
         return new \WP_Error('grit_job', 'Choose a valid destination status.');
     }
     $override = sanitize_text_field($fields['title'] ?? '');
+    $content = strip_repeated_title($content, $title, $override);
+    if (trim(wp_strip_all_tags($content)) === '' && !preg_match('~<(?:img|video|audio|iframe)\b~i', $content)) {
+        return new \WP_Error('grit_job', 'Add article content after the title.');
+    }
     $post = [
         'title' => $override ?: $title,
         'content' => $content,
@@ -501,7 +532,11 @@ function submit(): void {
     finish('submit', $notice);
 }
 
-function dispatch(int $record, string $id): void {
+function dispatch(int $record, string $id): bool {
+    return run_locked_delivery($record, $id, __NAMESPACE__ . '\dispatch_queued_post');
+}
+
+function dispatch_queued_post(int $record, string $id): void {
     $meta = '_grit_job_' . $id;
     $job = get_post_meta($record, $meta, true);
     if (!is_array($job) || $job['state'] !== 'Queued') {

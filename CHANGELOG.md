@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- Added Send now for individual queued deliveries and revisions.
+- Removed a duplicate leading title from outgoing article bodies without changing the post title.
+
 ## 0.8.0
 
 - Added the outlet checklist to Batch Upload so one document can queue independently configured deliveries to multiple outlets.
