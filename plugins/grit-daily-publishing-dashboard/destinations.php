@@ -106,34 +106,43 @@ function destination_settings(): void {
     }
 }
 
-function destination_picker(array $sites): void {
+function destination_picker(array $sites, string $field_root = 'destination', array $values = [], bool $seo = false): void {
     $all = saved_choices();
     $groups = destination_groups($sites);
+    $scope = str_replace(['[', ']'], ['-', ''], $field_root);
     echo '<div data-grit-destinations><fieldset class="grit-outlet-list" data-grit-outlets hidden><legend>Choose outlets</legend><div class="grit-outlet-grid">';
     foreach ($groups as $group => $accounts) {
         $site = reset($accounts);
-        printf('<label class="grit-check"><input type="checkbox" data-grit-outlet aria-controls="grit-destination-%s"><span>%s</span></label>',
-            esc_attr($group), esc_html($site['label']));
+        printf('<label class="grit-check"><input type="checkbox" data-grit-outlet aria-controls="grit-destination-%s-%s"%s><span>%s</span></label>',
+            esc_attr($scope), esc_attr($group), checked(!empty($values[$group]['include']), true, false), esc_html($site['label']));
     }
     echo '</div><p class="description" data-grit-outlet-count aria-live="polite"></p></fieldset>';
     foreach ($groups as $group => $accounts) {
         $site = reset($accounts);
-        $prefix = 'destination[' . $group . ']';
+        $prefix = $field_root . '[' . $group . ']';
+        $value = is_array($values[$group] ?? null) ? $values[$group] : [];
+        $current = static fn(string $key, string $default = ''): string =>
+            is_string($value[$key] ?? null) ? $value[$key] : $default;
         $saved = $all[$group] ?? [];
-        printf('<fieldset class="grit-destination" id="grit-destination-%s"><legend>%s</legend>', esc_attr($group), esc_html($site['label']));
+        printf('<fieldset class="grit-destination" id="grit-destination-%s-%s" data-grit-group="%s"><legend>%s</legend>', esc_attr($scope), esc_attr($group), esc_attr($group), esc_html($site['label']));
         printf('<p class="grit-field"><label><span>Publishing account <small>%s</small></span><select name="%s" data-grit-publishing-account><option value="">Skip this site</option>',
             esc_html($site['url']), esc_attr($prefix . '[account]'));
         foreach ($accounts as $id => $account) {
-            printf('<option value="%s">%s</option>', esc_attr($id), esc_html($account['label'] . ' — ' . $account['user']));
+            printf('<option value="%s"%s>%s</option>', esc_attr($id), selected($current('account'), $id, false),
+                esc_html($account['label'] . ' — ' . $account['user']));
         }
         echo '</select></label></p><details class="grit-destination-options"><summary>Publishing options</summary>';
-        field('Title override', $prefix . '[title]');
-        field('Slug override', $prefix . '[slug]');
+        field('Title override', $prefix . '[title]', value: $current('title'));
+        field('Slug override', $prefix . '[slug]', value: $current('slug'));
+        if ($seo) {
+            field('SEO meta description', $prefix . '[meta]', value: $current('meta'));
+        }
         $authors = array_replace($saved['library']['authors'] ?? [], $saved['authors'] ?? []);
         asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
         printf('<p class="grit-field"><label><span>Post author</span><select name="%s"><option value="">Use the connected account</option>', esc_attr($prefix . '[author]'));
         foreach ($authors as $id => $name) {
-            printf('<option value="%s">%s</option>', esc_attr($id), esc_html($name . ' (#' . $id . ')'));
+            printf('<option value="%s"%s>%s</option>', esc_attr($id), selected($current('author'), $id, false),
+                esc_html($name . ' (#' . $id . ')'));
         }
         echo '</select></label></p>';
         $categories = $saved['library']['categories'] ?? [];
@@ -146,15 +155,19 @@ function destination_picker(array $sites): void {
         if ($categories) {
             echo '<details class="grit-categories"><summary>Choose categories</summary>';
             foreach ($categories as $id => $name) {
-                printf('<label class="grit-check"><input type="checkbox" name="%s" value="%s"> %s</label>',
-                    esc_attr($prefix . '[categories][]'), esc_attr($id), esc_html($name . (is_int($id) ? ' (#' . $id . ')' : '')));
+                printf('<label class="grit-check"><input type="checkbox" name="%s" value="%s"%s> %s</label>',
+                    esc_attr($prefix . '[categories][]'), esc_attr($id),
+                    checked(in_array((string) $id, (array) ($value['categories'] ?? []), true), true, false), esc_html($name . (is_int($id) ? ' (#' . $id . ')' : '')));
             }
             echo '</details>';
         }
-        field('Tags, separated by commas', $prefix . '[tags]');
-        printf('<p class="grit-field"><label><span>Status</span><select name="%s"><option value="draft">Draft</option><option value="pending">Pending review</option><option value="future">Scheduled</option><option value="publish">Published</option></select></label></p>',
-            esc_attr($prefix . '[status]'));
-        field('Scheduled date and time (UTC)', $prefix . '[date]', 'datetime-local');
+        field('Tags, separated by commas', $prefix . '[tags]', value: $current('tags'));
+        printf('<p class="grit-field"><label><span>Status</span><select name="%s">', esc_attr($prefix . '[status]'));
+        foreach (['draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'publish' => 'Published'] as $status => $label) {
+            printf('<option value="%s"%s>%s</option>', esc_attr($status), selected($current('status', 'draft'), $status, false), esc_html($label));
+        }
+        echo '</select></label></p>';
+        field('Scheduled date and time (UTC)', $prefix . '[date]', 'datetime-local', value: $current('date'));
         echo '</details></fieldset>';
     }
     echo '</div>';

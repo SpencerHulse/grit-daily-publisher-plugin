@@ -25,7 +25,7 @@ Open **Batch Upload** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) f
 
 When you upload a Word file in **Submit Article** or **Batch Upload**, its first embedded image becomes the featured image and is removed from the body. The remaining images stay in document order. You can explicitly choose a different featured image during review. Word images require Connector 0.7.0. The original document is retained as before, and extracted images become Media Library attachments on the destinations only. Use JPEG, PNG, GIF, or WebP for up to nine distinct embedded images with a combined limit of 5 MB.
 
-For each article, select a destination account, title, slug, category, author, publishing status, and optional featured image. Categories and authors come from the choices saved under Settings for that destination. An optional SEO meta description requires Connector 0.3.0 or later and Yoast SEO or Rank Math on the destination. Each selected article is queued independently after you confirm the review.
+For each article, select one or more outlets. Review each selected outlet’s publishing account, title or slug override, categories, author, SEO description, and status. The article body and optional featured image are shared across those deliveries. Categories and authors come from the choices saved under Settings for that destination. An optional SEO meta description requires Connector 0.3.0 or later and Yoast SEO or Rank Math on the destination. Each selected article is queued independently after you confirm the review.
 
 ## Edit by URL
 

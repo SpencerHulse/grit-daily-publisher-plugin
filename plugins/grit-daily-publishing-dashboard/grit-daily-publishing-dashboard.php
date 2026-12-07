@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.7.2
+ * Version: 0.8.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -32,11 +32,11 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'edit'], true)) {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.2', true);
             }
-            if (($_GET['tab'] ?? 'submit') === 'submit') {
-                wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.7.2', true);
+            if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch'], true)) {
+                wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.0', true);
             }
             if (($_GET['tab'] ?? '') === 'batch') {
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), [], '0.3.0', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.0', true);
             }
         }
     });
@@ -182,9 +182,9 @@ function settings(): void {
     finish('settings', 'Destination connected.');
 }
 
-function field(string $label, string $name, string $type = 'text', bool $required = false): void {
-    printf('<p class="grit-field"><label><span>%s</span><input name="%s" type="%s" %s></label></p>',
-        esc_html($label), esc_attr($name), esc_attr($type), $required ? 'required' : '');
+function field(string $label, string $name, string $type = 'text', bool $required = false, string $value = ''): void {
+    printf('<p class="grit-field"><label><span>%s</span><input name="%s" type="%s" value="%s" %s></label></p>',
+        esc_html($label), esc_attr($name), esc_attr($type), esc_attr($value), $required ? 'required' : '');
 }
 
 function screen(): void {

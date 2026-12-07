@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Added the outlet checklist to Batch Upload so one document can queue independently configured deliveries to multiple outlets.
+
 ## 0.7.2
 
 - Start with a compact outlet checklist and reveal publishing settings for the selected sites.

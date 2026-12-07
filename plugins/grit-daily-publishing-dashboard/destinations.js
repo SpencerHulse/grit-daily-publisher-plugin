@@ -7,7 +7,7 @@
             const account = card.querySelector('[data-grit-publishing-account]');
             const options = card.querySelector('.grit-destination-options');
             account.options[0].textContent = 'Choose a publishing account';
-            account.required = true;
+            account.required = !picker.closest('.grit-batch-article');
             control.checked = Boolean(account.value) || control.checked;
             return {control, card, account, options};
         });

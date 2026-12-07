@@ -1,32 +1,32 @@
-const batchChoices = JSON.parse(document.getElementById('grit-batch-choices')?.textContent || '{}');
+(() => {
+    const cards = Array.from(document.querySelectorAll('.grit-batch-article'));
+    if (!cards.length) return;
 
-for (const card of document.querySelectorAll('.grit-batch-article')) {
-    const account = card.querySelector('[data-grit-account]');
-    const author = card.querySelector('[data-grit-author]');
-    const categories = card.querySelector('[data-grit-category]');
-    const status = card.querySelector('[data-grit-status]');
-    const date = card.querySelector('[data-grit-date]');
+    const form = cards[0].closest('form');
+    form.addEventListener('submit', event => {
+        if (event.submitter?.name === 'discard') return;
 
-    function fillChoices(authorValue = '', categoryValues = []) {
-        const group = account.selectedOptions[0]?.dataset.group;
-        const choices = batchChoices[group];
-        author.replaceChildren(new Option('Use connected account', ''));
-        categories.replaceChildren();
-        for (const [value, label] of choices?.authors || []) {
-            author.add(new Option(label, value, false, value === authorValue));
+        for (const card of cards) {
+            const output = card.querySelector('[data-grit-destination-json]');
+            if (!output) continue;
+            const destinations = {};
+
+            for (const outlet of card.querySelectorAll('.grit-destination:enabled')) {
+                const settings = {include: '1'};
+                for (const control of outlet.querySelectorAll('[name]:enabled')) {
+                    if (control.type === 'checkbox' && !control.checked) continue;
+                    const name = control.name.match(/\[([a-z_]+)\](\[\])?$/);
+                    if (!name) continue;
+                    if (name[2]) {
+                        (settings[name[1]] ||= []).push(control.value);
+                    } else {
+                        settings[name[1]] = control.value;
+                    }
+                }
+                destinations[outlet.dataset.gritGroup] = settings;
+                outlet.disabled = true;
+            }
+            output.value = JSON.stringify(destinations);
         }
-        for (const [value, label] of choices?.categories || []) {
-            categories.add(new Option(label, value, false, categoryValues.includes(value)));
-        }
-        categories.disabled = !categories.options.length;
-    }
-
-    function showDate() {
-        date.hidden = status.value !== 'future';
-    }
-
-    fillChoices(author.dataset.value, JSON.parse(categories.dataset.values));
-    showDate();
-    account.addEventListener('change', () => fillChoices());
-    status.addEventListener('change', showDate);
-}
+    });
+})();
