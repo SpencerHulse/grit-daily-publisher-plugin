@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.4.0
+ * Version: 0.5.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -18,12 +18,16 @@ if (!function_exists('GritDailyReleaseUpdates\register')) {
     $release_updates = __DIR__ . '/release-updates.php';
     require is_readable($release_updates) ? $release_updates : dirname(__DIR__) . '/shared/release-updates.php';
 }
+if (!function_exists('GritDailyArticleUrls\matches_site')) {
+    $url_scope = __DIR__ . '/article-url-scope.php';
+    require is_readable($url_scope) ? $url_scope : dirname(__DIR__) . '/shared/article-url-scope.php';
+}
 \GritDailyReleaseUpdates\register(__FILE__, 'connector_version');
 
 add_action('rest_api_init', static function () {
     register_rest_route('grit-daily/v1', '/connection', [
         'methods' => 'GET',
-        'permission_callback' => static fn() => current_user_can('edit_posts'),
+        'permission_callback' => __NAMESPACE__ . '\require_admin',
         'callback' => static fn() => [
             'named_terms' => true,
             'edit_delivery' => true,
@@ -35,8 +39,13 @@ add_action('rest_api_init', static function () {
     ]);
     register_rest_route('grit-daily/v1', '/choices/(?P<kind>categories|authors)/(?P<page>[1-9][0-9]*)', [
         'methods' => 'GET',
-        'permission_callback' => static fn() => current_user_can('edit_posts'),
+        'permission_callback' => __NAMESPACE__ . '\require_admin',
         'callback' => __NAMESPACE__ . '\choices',
+    ]);
+    register_rest_route('grit-daily/v1', '/resolve-post', [
+        'methods' => 'POST',
+        'permission_callback' => __NAMESPACE__ . '\require_admin',
+        'callback' => __NAMESPACE__ . '\resolve_post_url',
     ]);
     register_rest_route('grit-daily/v1', '/post/(?P<id>[1-9][0-9]*)', [
         'methods' => 'GET',
@@ -50,10 +59,54 @@ add_action('rest_api_init', static function () {
     ]);
     register_rest_route('grit-daily/v1', '/deliver/(?P<key>[a-f0-9-]{36})', [
         'methods' => 'POST',
-        'permission_callback' => static fn() => current_user_can('edit_posts'),
+        'permission_callback' => __NAMESPACE__ . '\require_admin',
         'callback' => __NAMESPACE__ . '\deliver',
     ]);
 });
+
+add_filter('rest_index', static function (\WP_REST_Response $response): \WP_REST_Response {
+    if (!current_user_can('manage_options')) {
+        $data = $response->get_data();
+        $data['namespaces'] = array_values(array_diff($data['namespaces'] ?? [], ['grit-daily/v1']));
+        foreach (array_keys($data['routes'] ?? []) as $route) {
+            if ($route === '/grit-daily/v1' || str_starts_with($route, '/grit-daily/v1/')) {
+                unset($data['routes'][$route]);
+            }
+        }
+        $response->set_data($data);
+    }
+    return $response;
+});
+
+add_filter('rest_namespace_index', static function (\WP_REST_Response $response, \WP_REST_Request $request): \WP_REST_Response {
+    if (strtolower(untrailingslashit($request->get_route())) === '/grit-daily/v1' && !current_user_can('manage_options')) {
+        return new \WP_REST_Response(['code' => 'rest_no_route', 'message' => 'No route found.'], 404);
+    }
+    return $response;
+}, 10, 2);
+
+function require_admin() {
+    if (current_user_can('manage_options')) {
+        return true;
+    }
+    return delivery_error('grit_admin_required', 'This connector requires an administrator account.', rest_authorization_required_code());
+}
+
+function resolve_post_url(\WP_REST_Request $request) {
+    $url = $request->get_param('url');
+    if (!is_string($url) || strlen($url) > 2048 ||
+        (!\GritDailyArticleUrls\matches_site($url, home_url('/')) && !\GritDailyArticleUrls\matches_site($url, site_url('/')))) {
+        return delivery_error('grit_invalid_article_url', 'Use the current article URL for this WordPress site.', 400);
+    }
+    $id = url_to_postid($url);
+    if (!$id || get_post_type($id) !== 'post' || in_array(get_post_status($id), ['trash', 'auto-draft'], true)) {
+        return delivery_error('grit_article_not_found', 'No standard WordPress post matched that permalink.', 404);
+    }
+    if (!current_user_can('edit_post', $id)) {
+        return delivery_error('grit_article_no_access', 'The account cannot edit this post.', 403);
+    }
+    return delivery_result($id) + ['title' => get_post_field('post_title', $id, 'raw')];
+}
 
 function choices(\WP_REST_Request $request) {
     $page = (int) $request['page'];

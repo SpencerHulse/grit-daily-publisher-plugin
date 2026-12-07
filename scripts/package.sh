@@ -8,7 +8,7 @@ root="$PWD"
 for plugin in grit-daily-publishing-dashboard grit-daily-connector; do
   rm -f "dist/$plugin.zip"
   cp -R "plugins/$plugin" "$staging/"
-  cp plugins/shared/release-updates.php "$staging/$plugin/"
+  cp plugins/shared/{release-updates,article-url-scope}.php "$staging/$plugin/"
   chmod -R a+rX "$staging/$plugin"
   (cd "$staging" && zip -qr "$root/dist/$plugin.zip" "$plugin")
   unzip -tq "dist/$plugin.zip"

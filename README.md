@@ -3,7 +3,7 @@
 Install the dashboard ZIP on the central WordPress site and the connector ZIP on each independent destination. Both require WordPress 6.6 or later and PHP 8.1 or later. The central site also needs PHP Sodium and working WP-Cron. For reliable processing on low-traffic sites, configure the host to run `wp cron event run --due-now` regularly.
 
 1. Activate both plugins on their respective installations.
-2. On an authorized staging destination, create an Application Password for a WordPress account with only the post and media permissions required for that destination.
+2. On an authorized staging destination, create an Application Password for a WordPress administrator account on that site.
 3. On the central site, open **Grit Daily Publishing Dashboard → Settings** inside the dashboard page. Enter the canonical HTTPS WordPress URL, username, and Application Password. Reconnect the same URL and username to rotate that account’s password. Use a different username to add another account to the same site. Rotating central WordPress authentication salts also requires reconnecting.
 4. In **Settings**, expand a destination and use **Fetch categories and authors** to load its current choices. If lookup is unavailable, save existing category names separated by commas and author shortcuts one per line as `ID: Name`. Shortcuts are shared by all connected accounts on that site.
 5. In **Submit Article**, enter the article, optionally attach a UTF-8 text document and one featured image, and select a publishing account for each destination. Pick categories and a byline, and enter tags by name separated by commas. The destination account must be permitted to assign terms or a different author, and needs permission to create any missing tags. Review the settings, check the confirmation box, and click **Submit article**. An entered body takes precedence over document text. Both originals are retained.
@@ -18,6 +18,12 @@ The image becomes an attachment in each selected destination's Media Library and
 Open **Batch Upload** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 2 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, and basic emphasis. Review complex layouts, tables, links, and embedded media before queueing, and provide featured images separately.
 
 For each article, select a destination account, title, slug, category, author, publishing status, and optional featured image. Categories and authors come from the choices saved under Settings for that destination. An optional SEO meta description requires Connector 0.3.0 or later and Yoast SEO or Rank Math on the destination. Each selected article is queued independently after you confirm the review.
+
+## Edit by URL
+
+Open **Grit Daily Plugins → Publishing Dashboard → Edit by URL** and paste the current permalink for a standard WordPress post on a connected site. If more than one account is connected to the site, select the account to use. Review the current post, then queue your changes. The existing post keeps its ID and permalink. A change on the destination after you open the editor pauses the update for review.
+
+The dashboard, plugin listings, and connector operations are restricted to accounts with the WordPress `manage_options` capability. Reconnect any existing accounts that lack administrator permissions before using Connector 0.5.0.
 
 ## Delivery recovery and corrections
 

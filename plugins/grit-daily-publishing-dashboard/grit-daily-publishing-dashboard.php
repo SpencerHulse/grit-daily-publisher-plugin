@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.4.0
+ * Version: 0.5.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -54,6 +54,10 @@ if (!function_exists('GritDailyReleaseUpdates\register')) {
     $release_updates = __DIR__ . '/release-updates.php';
     require is_readable($release_updates) ? $release_updates : dirname(__DIR__) . '/shared/release-updates.php';
 }
+if (!function_exists('GritDailyArticleUrls\matches_site')) {
+    $url_scope = __DIR__ . '/article-url-scope.php';
+    require is_readable($url_scope) ? $url_scope : dirname(__DIR__) . '/shared/article-url-scope.php';
+}
 \GritDailyReleaseUpdates\register(__FILE__, 'version');
 
 add_filter('auto_update_plugin', static function ($decision, $item) {
@@ -86,6 +90,7 @@ require __DIR__ . '/destinations.php';
 require __DIR__ . '/publications.php';
 require __DIR__ . '/batch.php';
 require __DIR__ . '/revisions.php';
+require __DIR__ . '/edit-by-url.php';
 
 function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1') {
     $secret = base64_decode($site['secret'], true);
@@ -178,7 +183,7 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article', 'batch' => 'Batch Upload', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
+    $tabs = ['submit' => 'Submit Article', 'batch' => 'Batch Upload', 'open' => 'Edit by URL', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || $requested_tab === 'edit') ? $requested_tab : 'submit';
     $notice = get_transient('grit_notice_' . get_current_user_id());
@@ -195,6 +200,8 @@ function screen(): void {
     }
     if ($tab === 'settings') {
         settings_screen();
+    } elseif ($tab === 'open') {
+        edit_by_url_screen();
     } elseif ($tab === 'edit') {
         revision_screen();
     } elseif ($tab === 'batch') {

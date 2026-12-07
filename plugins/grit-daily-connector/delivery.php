@@ -3,7 +3,11 @@ namespace GritDailyConnector;
 
 defined('ABSPATH') || exit;
 
-function can_edit_delivery(\WP_REST_Request $request): bool {
+function can_edit_delivery(\WP_REST_Request $request) {
+    $admin = require_admin();
+    if (is_wp_error($admin)) {
+        return $admin;
+    }
     $id = (int) $request['id'];
     return get_post_type($id) === 'post' && current_user_can('edit_post', $id);
 }

@@ -40,12 +40,21 @@ function register(string $path, string $version_key): void {
         'name' => 'Plugin Name', 'version' => 'Version', 'description' => 'Description', 'uri' => 'Update URI',
     ]);
 
+    add_filter('all_plugins', static function (array $plugins) use ($file): array {
+        if (!current_user_can('manage_options')) {
+            unset($plugins[$file],
+                $plugins['grit-daily-publishing-dashboard/grit-daily-publishing-dashboard.php'],
+                $plugins['grit-daily-connector/grit-daily-connector.php']);
+        }
+        return $plugins;
+    });
+
     add_filter('update_plugins_github.com', static function ($update, $plugin, $candidate) use ($file, $slug, $version_key) {
         return $candidate === $file ? release($slug, $version_key) : $update;
     }, 10, 3);
 
     $row_links = static function (array $links) use ($file, $slug): array {
-        if (!current_user_can('update_plugins')) {
+        if (!current_user_can('manage_options') || !current_user_can('update_plugins')) {
             return $links;
         }
         $check_url = wp_nonce_url(add_query_arg([
@@ -68,7 +77,7 @@ function register(string $path, string $version_key): void {
     add_filter('network_admin_plugin_action_links_' . $file, $row_links);
 
     add_action('admin_post_' . CHECK_ACTION . '_' . $slug, static function () use ($file, $slug, $version_key, $headers) {
-        if (!current_user_can('update_plugins')) {
+        if (!current_user_can('manage_options') || !current_user_can('update_plugins')) {
             wp_die('You do not have permission to update plugins.', '', ['response' => 403]);
         }
         check_admin_referer(CHECK_ACTION . '_' . $slug);
@@ -93,7 +102,7 @@ function register(string $path, string $version_key): void {
 
     $notice = static function () use ($slug, $headers): void {
         $screen = get_current_screen();
-        if (!$screen || $screen->base !== 'plugins' || !current_user_can('update_plugins') ||
+        if (!$screen || $screen->base !== 'plugins' || !current_user_can('manage_options') || !current_user_can('update_plugins') ||
             ($_GET['grit_plugin'] ?? '') !== $slug) {
             return;
         }
@@ -114,6 +123,9 @@ function register(string $path, string $version_key): void {
     add_filter('plugins_api', static function ($result, $action, $args) use ($file, $slug, $headers) {
         if ($action !== 'plugin_information' || ($args->slug ?? '') !== $slug) {
             return $result;
+        }
+        if (!current_user_can('manage_options')) {
+            return new \WP_Error('grit_admin_required', 'Plugin details require administrator access.');
         }
         $info = $headers();
         $cached = get_site_transient('update_plugins');

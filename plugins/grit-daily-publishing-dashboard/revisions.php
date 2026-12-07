@@ -9,6 +9,10 @@ add_action('grit_dispatch_revision', __NAMESPACE__ . '\dispatch_revision', 10, 2
 
 function delivery_failure(int $code, string $remote): string {
     return match (true) {
+        $remote === 'grit_admin_required' => 'Reconnect this destination using an administrator’s WordPress Application Password.',
+        $remote === 'grit_invalid_article_url' => 'That URL does not belong to the destination site. Paste its current article permalink.',
+        $remote === 'grit_article_not_found' => 'No standard WordPress post matched that permalink.',
+        $remote === 'rest_no_route' => 'The destination connector does not support this operation. Check that it is active and up to date.',
         $remote === 'grit_remote_changed' => 'The destination changed after review. Open Edit and resend to review its current content.',
         $remote === 'grit_uncertain' => 'The destination could not verify a previous write. Check its Posts and Media Library before resubmitting.',
         $remote === 'grit_busy' => 'The destination is already processing a request. Retry shortly.',

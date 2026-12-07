@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Added Edit by URL for existing posts on connected sites, including posts created outside the dashboard.
+- Restricted dashboard and connector access to WordPress administrator-level accounts.
+
 ## 0.4.0
 
 - Added manual per-destination retry with operation reconciliation and readable failure messages.
