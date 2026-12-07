@@ -30,6 +30,9 @@ jobs:
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: package
+    concurrency:
+      group: publish-release-${{ inputs.release_tag || github.ref_name }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -45,4 +48,24 @@ jobs:
         run: |
           version="$(jq -r .version dist/dashboard-update.json)"
           test "$RELEASE_TAG" = "v$version"
-          gh release create "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          release_info() {
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets
+          }
+          release_complete() {
+            jq -e '
+              .isDraft == false and
+              ([.assets[] | select(.state == "uploaded") | .name] |
+                contains(["dashboard-update.json", "grit-daily-connector.zip", "grit-daily-publishing-dashboard.zip"]))
+            ' >/dev/null
+          }
+          if existing="$(release_info)"; then
+            if release_complete <<< "$existing"; then
+              echo "$RELEASE_TAG is already published with all expected assets."
+              exit 0
+            fi
+            echo "::error::$RELEASE_TAG already exists but is a draft or is missing release assets."
+            exit 1
+          fi
+          if ! gh release create "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes; then
+            release_info | release_complete
+          fi
