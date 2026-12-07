@@ -1,7 +1,9 @@
 <?php
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
- * Version: 0.2.1
+ * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
+ * Version: 0.2.2
+ * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
  * Update URI: https://github.com/SpencerHulse/grit-daily-publisher-plugin
@@ -12,7 +14,6 @@ defined('ABSPATH') || exit;
 
 const PAGE = 'grit-daily-publishing-dashboard';
 const CAPABILITY = 'manage_options';
-const RELEASE = 'https://github.com/SpencerHulse/grit-daily-publisher-plugin/releases/latest/download/';
 
 add_action('init', static function () {
     register_post_type('grit_submission', ['public' => false, 'show_ui' => false, 'supports' => ['title']]);
@@ -28,7 +29,16 @@ add_action('admin_enqueue_scripts', static function (string $hook) {
 add_action('admin_post_grit_settings', __NAMESPACE__ . '\settings');
 add_action('admin_post_grit_submit', __NAMESPACE__ . '\submit');
 add_action('grit_dispatch', __NAMESPACE__ . '\dispatch', 10, 2);
-require __DIR__ . '/updates.php';
+if (!function_exists('GritDailyReleaseUpdates\register')) {
+    $release_updates = __DIR__ . '/release-updates.php';
+    require is_readable($release_updates) ? $release_updates : dirname(__DIR__) . '/shared/release-updates.php';
+}
+\GritDailyReleaseUpdates\register(__FILE__, 'version');
+
+add_filter('auto_update_plugin', static function ($decision, $item) {
+    return ($item->plugin ?? '') === plugin_basename(__FILE__)
+        ? (bool) get_option('grit_github_updates') : $decision;
+}, 10, 2);
 
 function input(string $key): string {
     return isset($_POST[$key]) && is_string($_POST[$key]) ? wp_unslash($_POST[$key]) : '';

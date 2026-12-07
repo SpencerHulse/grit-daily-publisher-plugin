@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Added author and description metadata to both plugins in WordPress.
+- Added release checks and native WordPress update links for both plugins in Installed Plugins.
+
 ## 0.2.1
 
 - Restyled the dashboard with a newspaper-inspired masthead, responsive article and destination layout, attachment cards, and clearer delivery status.

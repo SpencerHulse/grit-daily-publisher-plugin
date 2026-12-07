@@ -13,7 +13,7 @@ The image becomes an attachment in each selected destination's Media Library and
 
 ## Releases
 
-Run `bash scripts/package.sh` to build both installable ZIPs. Push a matching version tag such as `v0.1.0` to trigger the GitHub release workflow. Main branch pushes validate and package the plugins. The dashboard's opt-in GitHub updater uses public release assets and requires the central WordPress host to reach GitHub and its release asset servers. Private GitHub releases need a separate deployment method.
+Run `bash scripts/package.sh` to build both installable ZIPs. Push a matching version tag such as `v0.1.0` to trigger the GitHub release workflow. Main branch pushes validate and package the plugins. Both active plugins offer **Check for updates** under **Plugins → Installed Plugins**. When a compatible update is available, use **Update now** on the plugin row. Update checks and downloads use public release assets and require the WordPress host to reach GitHub and its release asset servers. The dashboard also offers an opt-in setting for automatic updates. Private GitHub releases need a separate deployment method.
 
 ## MVP scope
 
