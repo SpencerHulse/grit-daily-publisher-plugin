@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Restyled the dashboard with a newspaper-inspired masthead, responsive article and destination layout, attachment cards, and clearer delivery status.
+- Reorganized Settings around connected sites, account setup, and release updates.
+
 ## 0.2.0
 
 - Grouped destinations by site and sorted them by label. Sites can store multiple distinct WordPress accounts.

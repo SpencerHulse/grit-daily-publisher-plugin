@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
- * Version: 0.2.0
+ * Version: 0.2.1
  * Requires PHP: 8.1
  * Requires at least: 6.6
  * Update URI: https://github.com/SpencerHulse/grit-daily-publisher-plugin
@@ -19,6 +19,11 @@ add_action('init', static function () {
 });
 add_action('admin_menu', static function () {
     add_menu_page('Grit Daily Publishing Dashboard', 'Grit Daily Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen', 'dashicons-edit-page');
+});
+add_action('admin_enqueue_scripts', static function (string $hook) {
+    if ($hook === 'toplevel_page_' . PAGE) {
+        wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.2.1');
+    }
 });
 add_action('admin_post_grit_settings', __NAMESPACE__ . '\settings');
 add_action('admin_post_grit_submit', __NAMESPACE__ . '\submit');
@@ -130,7 +135,7 @@ function settings(): void {
 }
 
 function field(string $label, string $name, string $type = 'text', bool $required = false): void {
-    printf('<p><label>%s<br><input class="regular-text" name="%s" type="%s" %s></label></p>',
+    printf('<p class="grit-field"><label><span>%s</span><input name="%s" type="%s" %s></label></p>',
         esc_html($label), esc_attr($name), esc_attr($type), $required ? 'required' : '');
 }
 
@@ -141,12 +146,13 @@ function screen(): void {
     $tab = isset($_GET['tab']) && $_GET['tab'] === 'settings' ? 'settings' : 'submit';
     $notice = get_transient('grit_notice_' . get_current_user_id());
     delete_transient('grit_notice_' . get_current_user_id());
-    echo '<div class="wrap"><h1>Grit Daily Publishing Dashboard</h1><nav class="nav-tab-wrapper" aria-label="Publishing dashboard">';
+    echo '<div class="wrap grit-dashboard"><header class="grit-masthead"><h1><span>Grit Daily</span> Publishing Dashboard</h1></header>';
+    echo '<nav class="grit-nav" aria-label="Publishing dashboard">';
     foreach (['submit' => 'Submit Article', 'settings' => 'Settings'] as $id => $title) {
-        printf('<a class="nav-tab%s" href="%s">%s</a>', $tab === $id ? ' nav-tab-active' : '',
-            esc_url(admin_url('admin.php?page=' . PAGE . '&tab=' . $id)), esc_html($title));
+        printf('<a href="%s"%s>%s</a>', esc_url(admin_url('admin.php?page=' . PAGE . '&tab=' . $id)),
+            $tab === $id ? ' aria-current="page"' : '', esc_html($title));
     }
-    echo '</nav>';
+    echo '<a class="grit-nav-history" href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=submit#grit-history')) . '">Recent submissions</a></nav>';
     if ($notice) {
         echo '<div class="notice notice-info"><p>' . esc_html($notice) . '</p></div>';
     }
@@ -165,56 +171,79 @@ function form(string $action): void {
 }
 
 function settings_screen(): void {
-    echo '<h2>GitHub release updates</h2><p>Updates come from the dashboard’s official GitHub Releases. The WordPress update scheduler installs them when enabled.</p>';
-    form('grit_settings');
-    echo '<label><input type="checkbox" name="github_updates" value="1" ' . checked((bool) get_option('grit_github_updates'), true, false) . '> Enable automatic dashboard updates</label>';
-    submit_button('Save update preference', 'secondary', 'save_updates');
-    echo '</form><h2>WordPress destinations</h2><p>Install and activate Grit Daily Connector on the destination, then create an Application Password for the publishing account.</p>';
-    destination_settings();
+    echo '<div class="grit-layout grit-settings-layout"><section class="grit-panel"><h2>WordPress destinations</h2>';
+    if (sites()) {
+        destination_settings();
+    } else {
+        echo '<p>No destinations connected yet.</p>';
+    }
+    echo '</section><div class="grit-stack"><section class="grit-panel"><h2>Connect a site</h2>';
+    echo '<p>Activate Grit Daily Connector on the destination, then create an Application Password for its publishing account.</p>';
     form('grit_settings');
     field('Site label', 'label', 'text', true);
     field('WordPress HTTPS URL', 'url', 'url', true);
     field('WordPress username', 'user', 'text', true);
     field('Application Password', 'password', 'password', true);
     submit_button('Connect site');
-    echo '</form>';
+    echo '</form></section><section class="grit-panel"><h2>GitHub release updates</h2>';
+    form('grit_settings');
+    echo '<label class="grit-check"><input type="checkbox" name="github_updates" value="1" ' . checked((bool) get_option('grit_github_updates'), true, false) . '> Enable automatic dashboard updates</label>';
+    submit_button('Save update preference', 'secondary', 'save_updates');
+    echo '</form></section></div></div>';
 }
 
 function submission_screen(): void {
     $sites = sites();
-    echo '<h2>Article</h2>';
     form('grit_submit');
+    echo '<div class="grit-layout"><section class="grit-panel grit-article"><h2>Article</h2>';
     field('Title', 'title', 'text', true);
     field('Slug', 'slug');
-    echo '<p><label for="grit_content">Article body</label></p>';
+    echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p>';
     wp_editor('', 'grit_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
-    echo '<p><label>Excerpt<br><textarea name="excerpt" rows="3" cols="60"></textarea></label></p>';
-    echo '<p><label>Optional plain-text document (.txt)<br><input name="document" type="file" accept=".txt,text/plain"></label></p>';
-    echo '<p><label>Featured image (JPEG, PNG, GIF, WebP, up to 5 MB)<br><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
-    echo '<h2>Destinations</h2><p>Choose one connected account per site, review the settings, then click Submit article. WordPress will send the article in the background.</p>';
-    destination_picker($sites);
+    echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
+    echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Plain text (.txt)</small><input name="document" type="file" accept=".txt,text/plain"></label>';
+    echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · Up to 5 MB</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div></section>';
+    echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';
     if ($sites) {
-        echo '<p><label><input type="checkbox" name="confirm" value="1" required> I reviewed this article and its destination settings.</label></p>';
+        echo '<p>Choose a publishing account for each site receiving this article.</p>';
+        destination_picker($sites);
+        echo '<div class="grit-submit"><label class="grit-check"><input type="checkbox" name="confirm" value="1" required> I reviewed this article and its destination settings.</label>';
         submit_button('Submit article');
+        echo '</div>';
     } else {
-        echo '<p>Connect a destination in Settings to queue an article.</p>';
+        echo '<p>Connect a WordPress destination to submit an article.</p><a class="button" href="' .
+            esc_url(admin_url('admin.php?page=' . PAGE . '&tab=settings')) . '">Connect a site</a>';
     }
-    echo '</form><h2>Recent submissions</h2><p><strong>Queued</strong> means the dashboard saved the article and is waiting for WordPress to send it. Refresh this page to see the result. A delivered draft is available in the destination’s Posts screen.</p>';
-    foreach (get_posts(['post_type' => 'grit_submission', 'post_status' => 'private', 'numberposts' => 10]) as $record) {
-        echo '<h3>' . esc_html($record->post_title) . '</h3><ul>';
+    echo '</section></div></form>';
+    submission_history();
+}
+
+function submission_history(): void {
+    echo '<section id="grit-history" class="grit-panel grit-history"><h2>Recent submissions</h2>';
+    $records = get_posts(['post_type' => 'grit_submission', 'post_status' => 'private', 'numberposts' => 10]);
+    if (!$records) {
+        echo '<p>Submitted articles and their delivery status will appear here.</p></section>';
+        return;
+    }
+    echo '<p>Queued articles are waiting for WordPress to send them. Refresh this page to check for updates.</p>';
+    foreach ($records as $record) {
+        echo '<article class="grit-history-entry"><h3>' . esc_html($record->post_title) . '</h3><ul>';
         foreach ((array) get_post_meta($record->ID, '_grit_deliveries', true) as $id) {
             $job = get_post_meta($record->ID, '_grit_job_' . $id, true);
             if (!is_array($job)) {
                 continue;
             }
-            echo '<li>' . esc_html($job['label'] . ': ' . $job['state'] . ($job['detail'] ? ' — ' . $job['detail'] : ''));
+            printf('<li><span class="grit-status" data-state="%s">%s</span><span><strong>%s</strong>%s</span>',
+                esc_attr(sanitize_title($job['state'])), esc_html($job['state']), esc_html($job['label']),
+                $job['detail'] ? '<small>' . esc_html($job['detail']) . '</small>' : '');
             if (!empty($job['link'])) {
-                echo ' <a href="' . esc_url($job['link']) . '">View post</a>';
+                echo '<a href="' . esc_url($job['link']) . '">View post</a>';
             }
             echo '</li>';
         }
-        echo '</ul>';
+        echo '</ul></article>';
     }
+    echo '</section>';
 }
 
 function uploaded(string $field, int $limit): ?array {
