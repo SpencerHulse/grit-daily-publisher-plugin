@@ -32,13 +32,19 @@ function docx_relationships(\ZipArchive $zip): array {
                 in_array($match[1], ['.', '..'], true)) {
                 continue;
             }
-            $paths[$relation->getAttribute('Id')] = 'word/media/' . $match[1];
+            $path = 'word/media/' . $match[1];
+            $decoded = rawurldecode($match[1]);
+            if (!$zip->statName($path) && $decoded !== $match[1] && !str_contains($decoded, '/') && !str_contains($decoded, chr(92)) && !str_contains($decoded, chr(0)) &&
+                !in_array($decoded, ['.', '..'], true)) {
+                $path = 'word/media/' . $decoded;
+            }
+            $paths[$relation->getAttribute('Id')] = $path;
         }
     }
     return $paths;
 }
 
-function read_docx(string $path) {
+function read_docx(string $path, bool $legacy_order = false) {
     if (!class_exists('ZipArchive') || !class_exists('DOMDocument')) {
         return new \WP_Error('grit_docx', 'DOCX import requires PHP ZIP and DOM.');
     }
@@ -51,37 +57,81 @@ function read_docx(string $path) {
         if (!$xml) {
             return new \WP_Error('grit_docx', 'The Word document has unreadable or oversized content.');
         }
-        return docx_article($zip, $xml);
+        return docx_article($zip, $xml, $legacy_order);
     } finally {
         $zip->close();
     }
 }
 
-function docx_article(\ZipArchive $zip, \DOMDocument $doc) {
+function docx_is_visible(\DOMNode $node, \DOMNode $scope, \DOMXPath $xpath): bool {
+    for ($parent = $node->parentNode; $parent && $parent !== $scope; $parent = $parent->parentNode) {
+        if (in_array($parent->localName, ['del', 'moveFrom', 'txbxContent'], true)) {
+            return false;
+        }
+        if (in_array($parent->localName, ['Choice', 'Fallback'], true) &&
+            $parent->parentNode?->localName === 'AlternateContent') {
+            $alternate = $parent->parentNode;
+            $choice = $xpath->query('mc:Choice[.//a:blip/@r:embed or .//v:imagedata/@r:id][1]', $alternate)->item(0) ??
+                $xpath->query('mc:Fallback[1] | mc:Choice[1][not(../mc:Fallback)]', $alternate)->item(0);
+            if ($choice !== $parent) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
     $xpath = new \DOMXPath($doc);
+    $strict = $doc->documentElement?->namespaceURI === 'http://purl.oclc.org/ooxml/wordprocessingml/main';
     $namespaces = [
+        'mc' => 'http://schemas.openxmlformats.org/markup-compatibility/2006',
         'w' => 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
         'a' => 'http://schemas.openxmlformats.org/drawingml/2006/main',
         'wp' => 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
         'v' => 'urn:schemas-microsoft-com:vml',
         'r' => 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
     ];
+    if ($strict) {
+        $namespaces = array_replace($namespaces, [
+            'w' => 'http://purl.oclc.org/ooxml/wordprocessingml/main',
+            'a' => 'http://purl.oclc.org/ooxml/drawingml/main',
+            'wp' => 'http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing',
+            'r' => 'http://purl.oclc.org/ooxml/officeDocument/relationships',
+        ]);
+    }
     foreach ($namespaces as $prefix => $namespace) {
         $xpath->registerNamespace($prefix, $namespace);
     }
     $paths = docx_relationships($zip);
     $assets = [];
+    $seen = [];
     $keys = [];
     $total = 0;
     $featured = '';
     $body = [];
+    $run_query = $legacy_order ? 'w:r | w:hyperlink/w:r' : './/w:r';
+    $node_query = $legacy_order ? 'w:t | w:br | w:tab | w:drawing | w:pict' :
+        './/w:t[not(ancestor::w:drawing or ancestor::w:pict)] |
+        .//w:br[not(ancestor::w:drawing or ancestor::w:pict)] |
+        .//w:tab[not(ancestor::w:drawing or ancestor::w:pict)] |
+        .//w:drawing | .//w:pict';
     foreach ($xpath->query('/w:document/w:body//w:p[not(ancestor::w:txbxContent)]') as $paragraph) {
+        if (!$legacy_order && !docx_is_visible($paragraph, $doc, $xpath)) {
+            continue;
+        }
         $style = $xpath->evaluate('string(w:pPr/w:pStyle/@w:val)', $paragraph);
         $element = preg_match('/^Heading([1-6])$/iD', $style, $heading) ? 'h' . $heading[1] : 'p';
         $text = '';
-        foreach ($xpath->query('w:r | w:hyperlink/w:r', $paragraph) as $run) {
+        foreach ($xpath->query($run_query, $paragraph) as $run) {
+            if (!$legacy_order && !docx_is_visible($run, $paragraph, $xpath)) {
+                continue;
+            }
             $part = '';
-            foreach ($xpath->query('w:t | w:br | w:tab | w:drawing | w:pict', $run) as $node) {
+            foreach ($xpath->query($node_query, $run) as $node) {
+                if (!$legacy_order && !docx_is_visible($node, $run, $xpath)) {
+                    continue;
+                }
                 if (!in_array($node->localName, ['drawing', 'pict'], true)) {
                     $part .= match ($node->localName) {
                         'br' => '<br>',
@@ -92,6 +142,10 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc) {
                 }
                 $alt = $xpath->evaluate('string(.//wp:docPr/@descr)', $node);
                 foreach ($xpath->query('.//a:blip/@r:embed | .//v:imagedata/@r:id', $node) as $relation) {
+                    if (!$legacy_order && !docx_is_visible($relation->ownerElement, $doc, $xpath)) {
+                        continue;
+                    }
+                    $seen[$relation->getNodePath()] = true;
                     $path = $paths[$relation->nodeValue] ?? '';
                     if (!$path) {
                         return new \WP_Error('grit_docx_image', 'An embedded Word image could not be found.');
@@ -106,7 +160,8 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc) {
                         $key = 'doc-' . (count($assets) + 1);
                         $keys[$path] = $key;
                         $assets[$key] = [
-                            'name' => sanitize_file_name(basename($path)), 'mime' => $type,
+                            'name' => $legacy_order ? sanitize_file_name(basename($path)) : docx_image_filename($path, $type),
+                            'mime' => $type,
                             'bytes' => base64_encode($bytes), 'alt' => $alt,
                         ];
                     }
@@ -130,7 +185,24 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc) {
             $body[] = '<' . $element . '>' . $text . '</' . $element . '>';
         }
     }
+    if (!$legacy_order) {
+        foreach ($xpath->query('/w:document/w:body//a:blip/@r:embed | /w:document/w:body//v:imagedata/@r:id |
+            /w:document/w:body//a:blip[not(@r:embed)]/@r:link') as $relation) {
+            if (docx_is_visible($relation->ownerElement, $doc, $xpath) && !isset($seen[$relation->getNodePath()])) {
+                return new \WP_Error('grit_docx_image', 'A Word image could not be placed. Embed linked pictures in the file or move unsupported pictures into a regular body paragraph.');
+            }
+        }
+    }
     return ['body' => implode("\n", $body), 'featured' => $featured, 'assets' => $assets];
+}
+
+function docx_image_filename(string $path, string $mime): string {
+    $filename = sanitize_file_name(basename($path));
+    if (wp_check_filetype($filename)['type'] === $mime) {
+        return $filename;
+    }
+    $stem = pathinfo($filename, PATHINFO_FILENAME) ?: 'word-image';
+    return $stem . '.' . ($mime === 'image/jpeg' ? 'jpg' : substr($mime, 6));
 }
 
 function document_media_for_delivery(int $record, string $content, bool $has_replacement) {
@@ -143,7 +215,7 @@ function document_media_for_delivery(int $record, string $content, bool $has_rep
     }
     try {
         $doc = file_put_contents($temporary, $bytes) === strlen($bytes) ?
-            read_docx($temporary) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
+            read_docx($temporary, empty($source['document']['docx_layout'])) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
     } finally {
         unlink($temporary);
     }

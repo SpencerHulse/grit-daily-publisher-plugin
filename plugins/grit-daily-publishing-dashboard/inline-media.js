@@ -53,6 +53,8 @@
         });
 
         form.addEventListener('submit', async (event) => {
+            const documentFile = form.elements.document?.files[0];
+            if (documentFile && /\.docx$/i.test(documentFile.name)) return;
             if (ready || (form.elements.replace_body && !form.elements.replace_body.checked)) return;
             const visual = editor();
             const content = visual && !visual.isHidden() ? visual.getContent() : textarea.value;

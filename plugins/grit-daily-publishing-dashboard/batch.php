@@ -76,7 +76,7 @@ function import_batch(): void {
         $record = wp_insert_post([
             'post_type' => 'grit_submission', 'post_status' => 'draft', 'post_author' => get_current_user_id(),
             'post_title' => wp_slash($title ?: 'Untitled article'), 'post_content' => wp_slash($document['body']),
-            'meta_input' => ['_grit_batch_source' => ['name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images']]],
+            'meta_input' => ['_grit_batch_source' => ['name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'], 'docx_layout' => 2]],
         ], true);
         if (is_wp_error($record)) {
             $errors[] = $file['name'] . ': Could not save the imported document.';

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Use the uploaded Word document as the source even when the article editor contains text.
+- Preserve pictures in Word content controls and compatibility markup. Flag unrecognized pictures before submission.
+- Keep previously staged document image references compatible with the prior import order.
+
 ## 0.7.0
 
 - Added Word document import to single-article submissions and embedded image handling to both document upload workflows.

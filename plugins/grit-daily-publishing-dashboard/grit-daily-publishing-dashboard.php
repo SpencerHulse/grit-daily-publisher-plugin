@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.7.0
+ * Version: 0.7.1
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -30,7 +30,7 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.4.0');
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'edit'], true)) {
-                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.6.0', true);
+                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.1', true);
             }
             if (($_GET['tab'] ?? '') === 'batch') {
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), [], '0.3.0', true);
@@ -257,7 +257,7 @@ function submission_screen(): void {
     inline_image_button('grit_content');
     wp_editor('', 'grit_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
-    echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt)</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
+    echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). A Word file supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
     echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · Up to 5 MB</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div></section>';
     echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';
     if ($sites) {
@@ -407,14 +407,12 @@ function submit(): void {
     if ($document) {
         $extension = strtolower(pathinfo($document['name'], PATHINFO_EXTENSION));
         if ($extension === 'docx') {
-            if (trim($raw) === '') {
-                $doc = read_docx($document['path']);
-                if (is_wp_error($doc)) {
-                    finish('submit', $doc->get_error_message());
-                }
-                $source = $doc['body'];
-                $image_count = count($doc['assets']);
+            $doc = read_docx($document['path']);
+            if (is_wp_error($doc)) {
+                finish('submit', $doc->get_error_message());
             }
+            $source = $doc['body'];
+            $image_count = count($doc['assets']);
         } elseif ($extension !== 'txt' || strlen($document['bytes']) > MB_IN_BYTES ||
             str_contains($document['bytes'], chr(0)) || !preg_match('//u', $document['bytes'])) {
             finish('submit', 'Upload a Word (.docx) or UTF-8 text (.txt) document. Text files can be up to 1 MB.');
@@ -472,7 +470,7 @@ function submit(): void {
         finish('submit', 'The submission could not be saved.');
     }
     $source = ['paste' => base64_encode($raw), 'document' => $document ? [
-        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count,
+        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count, 'docx_layout' => 2,
     ] : null];
     if (!add_post_meta($record, '_grit_source', $source, true) ||
         ($asset && !add_post_meta($record, '_grit_image', $asset, true)) ||
@@ -493,7 +491,11 @@ function submit(): void {
             $failed++;
         }
     }
-    finish('submit', sprintf('Submission saved. %d waiting to send, %d scheduling failures. Check Recent submissions for delivery results.', count($jobs) - $failed, $failed));
+    $notice = sprintf('Submission saved. %d waiting to send, %d scheduling failures. Check Recent submissions for delivery results.', count($jobs) - $failed, $failed);
+    if ($image_count) {
+        $notice .= sprintf(' Found %d embedded Word image(s).', $image_count);
+    }
+    finish('submit', $notice);
 }
 
 function dispatch(int $record, string $id): void {
