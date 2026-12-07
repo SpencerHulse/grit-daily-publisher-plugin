@@ -436,3 +436,18 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+.grit-dashboard .grit-batch + .grit-batch {
+    margin-top: 22px;
+}
+
+.grit-dashboard .grit-batch-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+    align-items: start;
+    gap: 0 16px;
+}
+
+.grit-dashboard .grit-batch-fields .grit-field {
+    margin-top: 0;
+}

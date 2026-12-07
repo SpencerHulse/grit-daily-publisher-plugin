@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.2.2
+ * Version: 0.3.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -24,6 +24,7 @@ add_action('rest_api_init', static function () {
         'permission_callback' => static fn() => current_user_can('edit_posts'),
         'callback' => static fn() => [
             'named_terms' => true,
+            'seo_description' => (bool) seo_description_key(),
             'upload' => current_user_can('upload_files'),
             'publish' => current_user_can('publish_posts'),
             'seo' => defined('WPSEO_VERSION') ? 'yoast' : (defined('RANK_MATH_VERSION') ? 'rank-math' : null),
@@ -118,11 +119,23 @@ function apply_named_terms(array $post) {
     return $post;
 }
 
+function seo_description_key(): string {
+    if (defined('WPSEO_VERSION')) {
+        return '_yoast_wpseo_metadesc';
+    }
+    return defined('RANK_MATH_VERSION') ? 'rank_math_description' : '';
+}
+
 function deliver(\WP_REST_Request $request) {
     $data = $request->get_json_params();
     $post = $data['post'] ?? null;
     if (!is_array($post) || !in_array($post['status'] ?? '', ['draft', 'pending', 'future', 'publish'], true)) {
         return new \WP_Error('grit_invalid', 'Invalid post payload.', ['status' => 400]);
+    }
+    $description = sanitize_text_field($post['seo_description'] ?? '');
+    $seo_key = seo_description_key();
+    if ($description !== '' && !$seo_key) {
+        return new \WP_Error('grit_seo', 'Yoast SEO or Rank Math is required for a meta description.', ['status' => 400]);
     }
     $key = 'grit_delivery_' . hash('sha256', $request['key']);
     $fingerprint = hash('sha256', $request->get_body());
@@ -174,7 +187,18 @@ function deliver(\WP_REST_Request $request) {
     $create->set_body_params(array_intersect_key($post, array_flip([
         'title', 'content', 'excerpt', 'slug', 'status', 'date_gmt', 'categories', 'tags', 'author', 'featured_media',
     ])));
-    $response = rest_do_request($create);
+    $prepare_seo = static function ($prepared, $request) use ($create, $seo_key, $description) {
+        if ($request === $create && $description !== '') {
+            $prepared->meta_input[$seo_key] = $description;
+        }
+        return $prepared;
+    };
+    add_filter('rest_pre_insert_post', $prepare_seo, 10, 2);
+    try {
+        $response = rest_do_request($create);
+    } finally {
+        remove_filter('rest_pre_insert_post', $prepare_seo, 10);
+    }
     if ($response->is_error()) {
         return $response;
     }

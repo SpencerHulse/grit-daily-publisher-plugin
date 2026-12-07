@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.2.3
+ * Version: 0.3.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -23,7 +23,10 @@ add_action('admin_menu', static function () {
 });
 add_action('admin_enqueue_scripts', static function (string $hook) {
     if ($hook === 'toplevel_page_' . PAGE) {
-        wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.2.3');
+        wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.3.0');
+        if (($_GET['tab'] ?? '') === 'batch') {
+            wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), [], '0.3.0', true);
+        }
     }
 });
 add_action('admin_post_grit_settings', __NAMESPACE__ . '\settings');
@@ -63,6 +66,7 @@ function sites(): array {
 
 require __DIR__ . '/destinations.php';
 require __DIR__ . '/publications.php';
+require __DIR__ . '/batch.php';
 
 function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1') {
     $secret = base64_decode($site['secret'], true);
@@ -155,7 +159,7 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
+    $tabs = ['submit' => 'Submit Article', 'batch' => 'Batch Upload', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $tab = is_string($requested_tab) && isset($tabs[$requested_tab]) ? $requested_tab : 'submit';
     $notice = get_transient('grit_notice_' . get_current_user_id());
@@ -172,6 +176,8 @@ function screen(): void {
     }
     if ($tab === 'settings') {
         settings_screen();
+    } elseif ($tab === 'batch') {
+        batch_screen();
     } elseif ($tab === 'publications') {
         publications_screen();
     } else {
@@ -277,6 +283,80 @@ function uploaded(string $field, int $limit): ?array {
     return ['bytes' => $bytes, 'name' => sanitize_file_name($file['name']), 'path' => $file['tmp_name']];
 }
 
+function normalize_article(string $source): string {
+    $allowed = wp_kses_allowed_html('post');
+    foreach ($allowed as &$attributes) {
+        unset($attributes['style'], $attributes['class'], $attributes['id']);
+    }
+    unset($attributes);
+    return wp_kses(wpautop($source), $allowed);
+}
+
+function image_asset(?array $image) {
+    $asset = null;
+    if ($image) {
+        $mimes = ['jpg|jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp'];
+        $format = wp_check_filetype_and_ext($image['path'], $image['name'], $mimes);
+        if (!in_array($format['type'], $mimes, true) || wp_get_image_mime($image['path']) !== $format['type']) {
+            return new \WP_Error('grit_image', 'Use a valid JPEG, PNG, GIF, or WebP image.');
+        }
+        $asset = ['name' => $format['proper_filename'] ?: $image['name'], 'mime' => $format['type'], 'bytes' => base64_encode($image['bytes'])];
+    }
+    return $asset;
+}
+
+function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '') {
+    $status = $fields['status'] ?? '';
+    if (!in_array($status, ['draft', 'pending', 'future', 'publish'], true)) {
+        return new \WP_Error('grit_job', 'Choose a valid destination status.');
+    }
+    $override = sanitize_text_field($fields['title'] ?? '');
+    $post = [
+        'title' => $override ?: $title,
+        'content' => $content,
+        'excerpt' => sanitize_textarea_field($excerpt),
+        'status' => $status,
+    ];
+    $slug = sanitize_title($fields['slug'] ?? '') ?: sanitize_title($initial_slug);
+    if ($slug) {
+        $post['slug'] = $slug;
+    }
+    if ($status === 'future') {
+        $date = is_string($fields['date'] ?? null) ? $fields['date'] : '';
+        $time = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $date, new \DateTimeZone('UTC'));
+        if (!$time || $time->format('Y-m-d\TH:i') !== $date || $time->getTimestamp() <= time() + MINUTE_IN_SECONDS) {
+            return new \WP_Error('grit_job', 'Scheduled posts need a valid UTC time more than one minute in the future.');
+        }
+        $post['date_gmt'] = $time->format('Y-m-d\TH:i:s');
+    }
+    $author = $fields['author'] ?? '';
+    if ($author !== '') {
+        if (!is_string($author) || !preg_match('/^[1-9]\d*$/D', $author)) {
+            return new \WP_Error('grit_job', 'Choose a valid destination author.');
+        }
+        $post['author'] = (int) $author;
+    }
+    foreach ((array) ($fields['categories'] ?? []) as $category) {
+        if (!is_string($category) || $category === '') {
+            continue;
+        }
+        if (preg_match('/^[1-9]\d*$/D', $category)) {
+            $post['categories'][] = (int) $category;
+        } elseif (str_starts_with($category, 'name:')) {
+            $post['category_names'][] = sanitize_text_field(substr($category, 5));
+        }
+    }
+    $tags = $fields['tags'] ?? '';
+    if (is_string($tags) && $tags !== '') {
+        $post['tag_names'] = comma_names($tags);
+    }
+    $meta = sanitize_text_field($fields['meta'] ?? '');
+    if ($meta !== '') {
+        $post['seo_description'] = $meta;
+    }
+    return ['label' => $site['label'], 'key' => wp_generate_uuid4(), 'post' => $post, 'state' => 'Queued', 'detail' => ''];
+}
+
 function submit(): void {
     authorize('grit_submit');
     $title = sanitize_text_field(input('title'));
@@ -289,25 +369,14 @@ function submit(): void {
         str_contains($document['bytes'], chr(0)) || wp_check_invalid_utf8($document['bytes']) === '')) {
         finish('submit', 'Upload a UTF-8 plain-text (.txt) document.');
     }
-    $allowed = wp_kses_allowed_html('post');
-    foreach ($allowed as &$attributes) {
-        unset($attributes['style'], $attributes['class'], $attributes['id']);
-    }
-    unset($attributes);
     $source = trim($raw) !== '' ? $raw : ($document ? esc_html($document['bytes']) : '');
-    $content = wp_kses(wpautop($source), $allowed);
+    $content = normalize_article($source);
     if (trim(wp_strip_all_tags($content)) === '') {
         finish('submit', 'Enter an article body or upload a text document.');
     }
-    $image = uploaded('image', 5 * MB_IN_BYTES);
-    $asset = null;
-    if ($image) {
-        $mimes = ['jpg|jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp'];
-        $format = wp_check_filetype_and_ext($image['path'], $image['name'], $mimes);
-        if (!in_array($format['type'], $mimes, true) || wp_get_image_mime($image['path']) !== $format['type']) {
-            finish('submit', 'Use a valid JPEG, PNG, GIF, or WebP image.');
-        }
-        $asset = ['name' => $format['proper_filename'] ?: $image['name'], 'mime' => $format['type'], 'bytes' => base64_encode($image['bytes'])];
+    $asset = image_asset(uploaded('image', 5 * MB_IN_BYTES));
+    if (is_wp_error($asset)) {
+        finish('submit', $asset->get_error_message());
     }
 
     $jobs = [];
@@ -322,52 +391,11 @@ function submit(): void {
         if (!isset($accounts[$id])) {
             finish('submit', 'Choose a connected account for each destination.');
         }
-        $site = $accounts[$id];
-        $status = $fields['status'] ?? '';
-        if (!in_array($status, ['draft', 'pending', 'future', 'publish'], true)) {
-            finish('submit', 'Choose a valid destination status.');
+        $job = delivery_job($accounts[$id], $fields, $title, $content, input('excerpt'), input('slug'));
+        if (is_wp_error($job)) {
+            finish('submit', $job->get_error_message());
         }
-        $override = sanitize_text_field($fields['title'] ?? '');
-        $post = [
-            'title' => $override ?: $title,
-            'content' => $content,
-            'excerpt' => sanitize_textarea_field(input('excerpt')),
-            'status' => $status,
-        ];
-        $slug = sanitize_title($fields['slug'] ?? '') ?: sanitize_title(input('slug'));
-        if ($slug) {
-            $post['slug'] = $slug;
-        }
-        if ($status === 'future') {
-            $date = is_string($fields['date'] ?? null) ? $fields['date'] : '';
-            $time = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $date, new \DateTimeZone('UTC'));
-            if (!$time || $time->format('Y-m-d\TH:i') !== $date || $time->getTimestamp() <= time() + MINUTE_IN_SECONDS) {
-                finish('submit', 'Scheduled posts need a valid UTC time more than one minute in the future.');
-            }
-            $post['date_gmt'] = $time->format('Y-m-d\TH:i:s');
-        }
-        $author = $fields['author'] ?? '';
-        if ($author !== '') {
-            if (!is_string($author) || !preg_match('/^[1-9]\d*$/D', $author)) {
-                finish('submit', 'Choose a valid destination author.');
-            }
-            $post['author'] = (int) $author;
-        }
-        foreach ((array) ($fields['categories'] ?? []) as $category) {
-            if (!is_string($category) || $category === '') {
-                continue;
-            }
-            if (preg_match('/^[1-9]\d*$/D', $category)) {
-                $post['categories'][] = (int) $category;
-            } elseif (str_starts_with($category, 'name:')) {
-                $post['category_names'][] = sanitize_text_field(substr($category, 5));
-            }
-        }
-        $tags = $fields['tags'] ?? '';
-        if (is_string($tags) && $tags !== '') {
-            $post['tag_names'] = comma_names($tags);
-        }
-        $jobs[$id] = ['label' => $site['label'], 'key' => wp_generate_uuid4(), 'post' => $post, 'state' => 'Queued', 'detail' => ''];
+        $jobs[$id] = $job;
     }
     if (!$jobs) {
         finish('submit', 'Select at least one destination.');
@@ -414,11 +442,18 @@ function dispatch(int $record, string $id): void {
     }
     $site = sites()[$id] ?? null;
     $image = get_post_meta($record, '_grit_image', true);
-    $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names'])) ?
+    $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description'])) ?
         request($site, 'connection') : null;
-    if ($capabilities !== null && (is_wp_error($capabilities) || empty($capabilities['named_terms']))) {
+    if ($capabilities !== null && (is_wp_error($capabilities) ||
+        ((!empty($job['post']['tag_names']) || !empty($job['post']['category_names'])) && empty($capabilities['named_terms'])))) {
         $job['state'] = 'Needs review';
         $job['detail'] = is_wp_error($capabilities) ? $capabilities->get_error_message() : 'Update the destination connector to use named categories or tags.';
+        update_post_meta($record, $meta, wp_slash($job));
+        return;
+    }
+    if (!empty($job['post']['seo_description']) && empty($capabilities['seo_description'])) {
+        $job['state'] = 'Needs review';
+        $job['detail'] = 'A meta description requires an updated connector with Yoast SEO or Rank Math on the destination.';
         update_post_meta($record, $meta, wp_slash($job));
         return;
     }

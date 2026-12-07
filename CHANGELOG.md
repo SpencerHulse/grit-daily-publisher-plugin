@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Added batch review and delivery for up to ten Word or text files, with independent destination, slug, author, categories, status, and featured image.
+- Added optional Yoast SEO and Rank Math meta descriptions for batch articles.
+
 ## 0.2.3
 
 - Added a Recent Publications tab with a separate permalink for each destination and background checks for delivered drafts and scheduled posts.
