@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Fixed overflowing inputs and dropdowns in expanded dashboard forms.
+
 ## 0.3.0
 
 - Added batch review and delivery for up to ten Word or text files, with independent destination, slug, author, categories, status, and featured image.

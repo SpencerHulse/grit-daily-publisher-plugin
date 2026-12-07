@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.3.0
+ * Version: 0.3.1
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -23,7 +23,7 @@ add_action('admin_menu', static function () {
 });
 add_action('admin_enqueue_scripts', static function (string $hook) {
     if ($hook === 'toplevel_page_' . PAGE) {
-        wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.3.0');
+        wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.3.1');
         if (($_GET['tab'] ?? '') === 'batch') {
             wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), [], '0.3.0', true);
         }
