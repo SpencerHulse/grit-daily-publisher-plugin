@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Added manual per-destination retry with operation reconciliation and readable failure messages.
+- Added corrections to existing posts with destination change detection.
+- Adopted the Grit Daily blue-and-white palette and shared WordPress admin menu.
+
 ## 0.3.1
 
 - Fixed overflowing inputs and dropdowns in expanded dashboard forms.

@@ -1,0 +1,244 @@
+<?php
+namespace GritDailyConnector;
+
+defined('ABSPATH') || exit;
+
+function can_edit_delivery(\WP_REST_Request $request): bool {
+    $id = (int) $request['id'];
+    return get_post_type($id) === 'post' && current_user_can('edit_post', $id);
+}
+
+function delivery_snapshot(int $id): array {
+    $post = get_post($id);
+    $seo_key = seo_description_key();
+    $snapshot = [
+        'id' => $id, 'title' => $post->post_title, 'content' => $post->post_content,
+        'excerpt' => $post->post_excerpt, 'slug' => $post->post_name, 'status' => $post->post_status,
+        'date_gmt' => $post->post_date_gmt, 'author' => (int) $post->post_author,
+        'categories' => wp_get_post_categories($id), 'tags' => wp_get_post_tags($id, ['fields' => 'ids']),
+        'featured_media' => (int) get_post_thumbnail_id($id),
+        'seo_description' => $seo_key ? (string) get_post_meta($id, $seo_key, true) : '',
+        'supports_seo' => $seo_key !== '',
+    ];
+    sort($snapshot['categories']);
+    sort($snapshot['tags']);
+    $snapshot['version'] = hash('sha256', wp_json_encode($snapshot));
+    $snapshot['link'] = get_permalink($id);
+    return $snapshot;
+}
+
+function delivery_result(int $id): array {
+    return array_intersect_key(delivery_snapshot($id), array_flip(['id', 'link', 'slug', 'status', 'date_gmt', 'featured_media', 'version']));
+}
+
+function delivery_error(string $code, string $message, int $status): \WP_Error {
+    return new \WP_Error($code, $message, ['status' => $status]);
+}
+
+function find_operation_post(string $operation, string $type): int {
+    $ids = get_posts([
+        'post_type' => $type, 'post_status' => array_values(get_post_stati()), 'fields' => 'ids',
+        'meta_key' => '_grit_operation', 'meta_value' => $operation, 'numberposts' => 2,
+        'suppress_filters' => true,
+    ]);
+    return count($ids) === 1 ? (int) $ids[0] : 0;
+}
+
+function lock_delivery(string $name): bool {
+    global $wpdb;
+    return (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $name)) === 1;
+}
+
+function unlock_delivery(string $name): void {
+    global $wpdb;
+    $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $name));
+}
+
+function deliver(\WP_REST_Request $request) {
+    global $wpdb;
+    $remote_id = absint($request['id'] ?? 0);
+    $key = 'grit_delivery_' . hash('sha256', $request['key']);
+    $operation = hash('sha256', $wpdb->options . ':' . $key);
+    $operation_lock = 'grit-op-' . substr($operation, 0, 48);
+    if (!lock_delivery($operation_lock)) {
+        return delivery_error('grit_busy', 'Delivery is already being processed. Try again shortly.', 409);
+    }
+    $post_lock = $remote_id ? 'grit-post-' . substr(hash('sha256', $wpdb->posts . ':' . $remote_id), 0, 48) : '';
+    try {
+        if ($post_lock && !lock_delivery($post_lock)) {
+            return delivery_error('grit_busy', 'Another update is in progress. Try again shortly.', 409);
+        }
+        try {
+            return process_delivery($request, $key, $operation, $remote_id);
+        } finally {
+            if ($post_lock) {
+                unlock_delivery($post_lock);
+            }
+        }
+    } finally {
+        unlock_delivery($operation_lock);
+    }
+}
+
+function process_delivery(\WP_REST_Request $request, string $key, string $operation, int $remote_id) {
+    $data = $request->get_json_params();
+    $post = $data['post'] ?? null;
+    if (!is_array($post) || (!$remote_id && !in_array($post['status'] ?? '', ['draft', 'pending', 'future', 'publish'], true))) {
+        return delivery_error('grit_invalid', 'Invalid post payload.', 400);
+    }
+    $digest = hash('sha256', $request->get_body());
+    $receipt = get_option($key, '');
+    $receipt = $receipt ? json_decode($receipt, true) : ['hash' => $digest, 'user' => get_current_user_id(), 'stage' => 'ready'];
+    if (!is_array($receipt) || ($receipt['hash'] ?? '') !== $digest || ($receipt['user'] ?? 0) !== get_current_user_id()) {
+        return delivery_error('grit_conflict', 'The operation belongs to another account or payload.', 409);
+    }
+    if (isset($receipt['result'])) {
+        return $receipt['result'];
+    }
+    $stage = $receipt['stage'] ?? 'legacy';
+    if ($stage === 'post' || $stage === 'legacy') {
+        $created = $remote_id && get_post_meta($remote_id, '_grit_operation', true) === $operation ?
+            $remote_id : ($remote_id ? 0 : find_operation_post($operation, 'post'));
+        if (!$created) {
+            return delivery_error('grit_uncertain', 'The prior write could not be verified. Check the destination before sending a new operation.', 409);
+        }
+        return save_delivery_result($key, $receipt, $created);
+    }
+    if (!delivery_version_matches($remote_id, $data['version'] ?? '')) {
+        return delivery_error('grit_remote_changed', 'The destination post changed. Review its current content before sending an edit.', 409);
+    }
+
+    $description = sanitize_text_field($post['seo_description'] ?? '');
+    $seo_key = seo_description_key();
+    if (array_key_exists('seo_description', $post) && !$seo_key) {
+        return delivery_error('grit_seo', 'Yoast SEO or Rank Math is required for a meta description.', 400);
+    }
+    $allowed = $remote_id ? ['title', 'content'] : ['title', 'content', 'excerpt', 'slug', 'status',
+        'date_gmt', 'categories', 'tags', 'author', 'featured_media', 'category_names', 'tag_names'];
+    $fields = array_intersect_key($post, array_flip($allowed));
+    $write = new \WP_REST_Request('POST', '/wp/v2/posts' . ($remote_id ? '/' . $remote_id : ''));
+    if ($remote_id) {
+        $write->set_url_params(['id' => $remote_id]);
+    }
+    $write->set_body_params($fields);
+    if (!$remote_id) {
+        $permission = (new \WP_REST_Posts_Controller('post'))->create_item_permissions_check($write);
+        if (is_wp_error($permission)) {
+            return $permission;
+        }
+    }
+    $fields = apply_named_terms($fields);
+    if (is_wp_error($fields)) {
+        return $fields;
+    }
+
+    if (isset($data['image']) && is_array($data['image'])) {
+        $attachment = operation_attachment($data['image'], $key, $receipt, $operation);
+        if (is_wp_error($attachment)) {
+            return $attachment;
+        }
+        $fields['featured_media'] = $attachment;
+    }
+    if (!delivery_version_matches($remote_id, $data['version'] ?? '')) {
+        return delivery_error('grit_remote_changed', 'The destination post changed. Review it before sending an edit.', 409);
+    }
+
+    if (!save_delivery_stage($key, $receipt, 'post')) {
+        return delivery_error('grit_storage', 'Could not save the delivery state.', 503);
+    }
+    unset($fields['category_names'], $fields['tag_names']);
+    $write->set_body_params($fields);
+    $meta = ['_grit_operation' => $operation];
+    if (array_key_exists('seo_description', $post)) {
+        $meta[$seo_key] = $description;
+    }
+    $response = rest_write_with_meta($write, 'post', $meta);
+    if ($response->is_error()) {
+        $error = $response->as_error();
+        // Core rejected these requests before writing the post.
+        if (in_array($error->get_error_code(), ['rest_invalid_param', 'rest_cannot_edit', 'rest_cannot_publish',
+            'rest_cannot_create', 'rest_invalid_author', 'rest_invalid_date', 'rest_post_invalid_id',
+            'rest_cannot_assign_term'], true)) {
+            save_delivery_stage($key, $receipt, 'ready');
+        }
+        return $error;
+    }
+    return save_delivery_result($key, $receipt, (int) $response->get_data()['id']);
+}
+
+function delivery_version_matches(int $id, $version): bool {
+    return !$id || (get_post_type($id) === 'post' && is_string($version) &&
+        hash_equals(delivery_snapshot($id)['version'], $version));
+}
+
+function store_delivery_receipt(string $key, array $receipt): bool {
+    $encoded = wp_json_encode($receipt);
+    return update_option($key, $encoded, false) || get_option($key) === $encoded;
+}
+
+function save_delivery_stage(string $key, array &$receipt, string $stage): bool {
+    $receipt['stage'] = $stage;
+    return store_delivery_receipt($key, $receipt);
+}
+
+function save_delivery_result(string $key, array $receipt, int $id): array {
+    $receipt['result'] = delivery_result($id);
+    store_delivery_receipt($key, $receipt);
+    return $receipt['result'];
+}
+
+function operation_attachment(array $image, string $key, array &$receipt, string $operation) {
+    if (!empty($receipt['attachment'])) {
+        $attachment = (int) $receipt['attachment'];
+        return get_post_type($attachment) === 'attachment' ? $attachment :
+            delivery_error('grit_uncertain', 'The attachment previously uploaded for this operation was removed.', 409);
+    }
+    if ($receipt['stage'] === 'media') {
+        $attachment = find_operation_post($operation, 'attachment');
+        if (!$attachment) {
+            return delivery_error('grit_uncertain', 'Could not verify the previous image upload.', 409);
+        }
+    } else {
+        if (!current_user_can('upload_files')) {
+            return delivery_error('grit_upload_permission', 'The publishing account cannot upload images.', 403);
+        }
+        $binary = is_string($image['bytes'] ?? null) ? base64_decode($image['bytes'], true) : false;
+        $name = sanitize_file_name($image['name'] ?? '');
+        if (!$binary || strlen($binary) > 5 * MB_IN_BYTES || !$name) {
+            return delivery_error('grit_image', 'Invalid image or image exceeds 5 MB.', 400);
+        }
+        if (!save_delivery_stage($key, $receipt, 'media')) {
+            return delivery_error('grit_storage', 'Could not save the image upload state.', 503);
+        }
+        $upload = new \WP_REST_Request('POST', '/wp/v2/media');
+        $upload->set_header('Content-Disposition', 'attachment; filename="' . $name . '"');
+        $upload->set_header('Content-Type', sanitize_mime_type($image['mime'] ?? ''));
+        $upload->set_body($binary);
+        $result = rest_write_with_meta($upload, 'attachment', ['_grit_operation' => $operation]);
+        if ($result->is_error()) {
+            return $result->as_error();
+        }
+        $attachment = (int) $result->get_data()['id'];
+    }
+    $receipt['attachment'] = $attachment;
+    if (!save_delivery_stage($key, $receipt, 'ready')) {
+        return delivery_error('grit_storage', 'Could not save the uploaded attachment ID.', 503);
+    }
+    return $attachment;
+}
+
+function rest_write_with_meta(\WP_REST_Request $write, string $type, array $meta): \WP_REST_Response {
+    $hook = 'rest_pre_insert_' . $type;
+    $prepare = static function ($prepared, $request) use ($write, $meta) {
+        if ($request === $write && !is_wp_error($prepared)) {
+            $prepared->meta_input = $meta + (array) ($prepared->meta_input ?? []);
+        }
+        return $prepared;
+    };
+    add_filter($hook, $prepare, 10, 2);
+    try {
+        return rest_do_request($write);
+    } finally {
+        remove_filter($hook, $prepare, 10);
+    }
+}

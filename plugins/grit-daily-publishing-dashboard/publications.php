@@ -9,6 +9,9 @@ add_action(PUBLICATION_CHECK, __NAMESPACE__ . '\refresh_publication', 10, 2);
 
 function record_remote_post(array $job, array $site, array $post): array {
     $job['remote_id'] = absint($post['id']);
+    if (!empty($post['version'])) {
+        $job['remote_version'] = $post['version'];
+    }
     $job['remote_status'] = sanitize_key($post['status'] ?? '');
     $job['detail'] = 'Post #' . $job['remote_id'] . ' (' . $job['remote_status'] . ')';
     $job['link'] = esc_url_raw($post['link'] ?? '', ['http', 'https']);

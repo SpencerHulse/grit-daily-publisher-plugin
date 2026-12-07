@@ -19,6 +19,14 @@ Open **Batch Upload** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) f
 
 For each article, select a destination account, title, slug, category, author, publishing status, and optional featured image. Categories and authors come from the choices saved under Settings for that destination. An optional SEO meta description requires Connector 0.3.0 or later and Yoast SEO or Rank Math on the destination. Each selected article is queued independently after you confirm the review.
 
+## Delivery recovery and corrections
+
+Open **Grit Daily Plugins → Publishing Dashboard**. In **Recent submissions**, retry a failed destination with the same operation ID. If a previous write cannot be confirmed, the dashboard asks you to inspect the destination before sending a new operation. Reconnecting the same publishing account preserves its saved deliveries.
+
+Use **Edit and resend** on a delivered post to review the current destination version and queue a correction to that same post. The slug, status, author, and categories remain in place. The connector rejects the correction if the destination changes after review. Upgrade the Connector to 0.4.0 for destination edit and reconciliation support.
+
+See the [Grit Daily admin theme and sidebar guide](docs/grit-daily-admin.md) for reusable design tokens and the shared menu contract.
+
 ## Releases
 
 Run `bash scripts/package.sh` to build both installable ZIPs. Push a matching version tag such as `v0.1.0` to trigger the GitHub release workflow. Main branch pushes validate and package the plugins. Both active plugins offer **Check for updates** under **Plugins → Installed Plugins**. When a compatible update is available, use **Update now** on the plugin row. Update checks and downloads use public release assets and require the WordPress host to reach GitHub and its release asset servers. The dashboard also offers an opt-in setting for automatic updates. Private GitHub releases need a separate deployment method.
@@ -27,6 +35,6 @@ Run `bash scripts/package.sh` to build both installable ZIPs. Push a matching ve
 
 This release uses the classic WordPress editor, pasted text or HTML, UTF-8 text uploads, per-site post settings, background delivery, connector-based replay protection, and a featured image. Confirm the destinations and settings before queueing. Author and category IDs are destination-specific. Upgrade both plugins to use category and author lookup and to send tag names or manual category names.
 
-Automatic transfer of inline image URLs, per-site image overrides, additional SEO fields, remote edit reconciliation, updates to an existing post, and automatic retries are follow-up work. The connector reports Yoast and Rank Math presence. If a connector write fails after claiming an operation, it stops replayed writes until an operator checks the destination. Drafts and media created before an error can require cleanup on the destination.
+Automatic transfer of inline image URLs, per-site image overrides, additional SEO fields, and automatic retries are follow-up work. The connector reports Yoast and Rank Math presence. If a connector write fails after claiming an operation, it stops replayed writes until an operator checks the destination. Drafts and media created before an error can require cleanup on the destination.
 
 Validate deployments on authorized staging sites before connecting production.

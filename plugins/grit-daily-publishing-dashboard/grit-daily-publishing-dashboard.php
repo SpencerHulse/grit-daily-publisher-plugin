@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.3.1
+ * Version: 0.4.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -19,16 +19,34 @@ add_action('init', static function () {
     register_post_type('grit_submission', ['public' => false, 'show_ui' => false, 'supports' => ['title']]);
 });
 add_action('admin_menu', static function () {
-    add_menu_page('Grit Daily Publishing Dashboard', 'Grit Daily Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen', 'dashicons-edit-page');
-});
-add_action('admin_enqueue_scripts', static function (string $hook) {
-    if ($hook === 'toplevel_page_' . PAGE) {
-        wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.3.1');
-        if (($_GET['tab'] ?? '') === 'batch') {
-            wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), [], '0.3.0', true);
+    global $admin_page_hooks;
+    $parent = 'grit-daily-plugins';
+    if (!isset($admin_page_hooks[$parent])) {
+        add_menu_page('Grit Daily Plugins', 'Grit Daily Plugins', CAPABILITY, $parent, __NAMESPACE__ . '\suite_screen', 'dashicons-admin-plugins');
+        add_submenu_page($parent, 'Grit Daily Plugins', 'Overview', CAPABILITY, $parent, __NAMESPACE__ . '\suite_screen');
+    }
+    $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
+    add_action('admin_enqueue_scripts', static function (string $hook) use ($screen) {
+        if ($hook === $screen) {
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.4.0');
+            if (($_GET['tab'] ?? '') === 'batch') {
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), [], '0.3.0', true);
+            }
+        }
+    });
+}, 5);
+
+function suite_screen(): void {
+    global $submenu;
+    echo '<div class="wrap"><h1>Grit Daily Plugins</h1><ul>';
+    foreach ($submenu['grit-daily-plugins'] ?? [] as [$label, $capability, $slug]) {
+        if ($slug !== 'grit-daily-plugins' && current_user_can($capability)) {
+            echo '<li><a href="' . esc_url(menu_page_url($slug, false)) . '">' . esc_html(wp_strip_all_tags($label)) . '</a></li>';
         }
     }
-});
+    echo '</ul></div>';
+}
+
 add_action('admin_post_grit_settings', __NAMESPACE__ . '\settings');
 add_action('admin_post_grit_submit', __NAMESPACE__ . '\submit');
 add_action('grit_dispatch', __NAMESPACE__ . '\dispatch', 10, 2);
@@ -67,6 +85,7 @@ function sites(): array {
 require __DIR__ . '/destinations.php';
 require __DIR__ . '/publications.php';
 require __DIR__ . '/batch.php';
+require __DIR__ . '/revisions.php';
 
 function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1') {
     $secret = base64_decode($site['secret'], true);
@@ -95,8 +114,8 @@ function request(array $site, string $route, ?array $body = null, array $query =
     $code = wp_remote_retrieve_response_code($response);
     $data = json_decode(wp_remote_retrieve_body($response), true);
     if ($code < 200 || $code >= 300 || !is_array($data)) {
-        $detail = is_array($data) && is_string($data['code'] ?? null) ? ' (' . sanitize_key($data['code']) . ')' : '';
-        return new \WP_Error('grit_remote', 'Destination returned HTTP ' . $code . $detail . '.');
+        $remote = is_array($data) && is_string($data['code'] ?? null) ? sanitize_key($data['code']) : '';
+        return new \WP_Error($remote ?: 'grit_remote', delivery_failure((int) $code, $remote), ['status' => $code]);
     }
     return $data;
 }
@@ -161,7 +180,7 @@ function screen(): void {
     }
     $tabs = ['submit' => 'Submit Article', 'batch' => 'Batch Upload', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
-    $tab = is_string($requested_tab) && isset($tabs[$requested_tab]) ? $requested_tab : 'submit';
+    $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || $requested_tab === 'edit') ? $requested_tab : 'submit';
     $notice = get_transient('grit_notice_' . get_current_user_id());
     delete_transient('grit_notice_' . get_current_user_id());
     echo '<div class="wrap grit-dashboard"><header class="grit-masthead"><h1><span>Grit Daily</span> Publishing Dashboard</h1></header>';
@@ -176,6 +195,8 @@ function screen(): void {
     }
     if ($tab === 'settings') {
         settings_screen();
+    } elseif ($tab === 'edit') {
+        revision_screen();
     } elseif ($tab === 'batch') {
         batch_screen();
     } elseif ($tab === 'publications') {
@@ -261,6 +282,7 @@ function submission_history(): void {
             if (!empty($job['link'])) {
                 echo '<a href="' . esc_url($job['link']) . '">View post</a>';
             }
+            delivery_actions($record->ID, $id, $job);
             echo '</li>';
         }
         echo '</ul></article>';
@@ -461,6 +483,7 @@ function dispatch(int $record, string $id): void {
         new \WP_Error('grit_missing', 'Destination was removed.');
     if (is_wp_error($result) || empty($result['id'])) {
         $job['state'] = 'Needs review';
+        $job['error'] = is_wp_error($result) ? $result->get_error_code() : 'grit_uncertain';
         $job['detail'] = is_wp_error($result) ? $result->get_error_message() : 'Destination did not confirm a post ID.';
     } else {
         $job['state'] = 'Delivered';

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.3.0
+ * Version: 0.4.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -11,6 +11,8 @@
 namespace GritDailyConnector;
 
 defined('ABSPATH') || exit;
+
+require __DIR__ . '/delivery.php';
 
 if (!function_exists('GritDailyReleaseUpdates\register')) {
     $release_updates = __DIR__ . '/release-updates.php';
@@ -24,6 +26,7 @@ add_action('rest_api_init', static function () {
         'permission_callback' => static fn() => current_user_can('edit_posts'),
         'callback' => static fn() => [
             'named_terms' => true,
+            'edit_delivery' => true,
             'seo_description' => (bool) seo_description_key(),
             'upload' => current_user_can('upload_files'),
             'publish' => current_user_can('publish_posts'),
@@ -34,6 +37,16 @@ add_action('rest_api_init', static function () {
         'methods' => 'GET',
         'permission_callback' => static fn() => current_user_can('edit_posts'),
         'callback' => __NAMESPACE__ . '\choices',
+    ]);
+    register_rest_route('grit-daily/v1', '/post/(?P<id>[1-9][0-9]*)', [
+        'methods' => 'GET',
+        'permission_callback' => __NAMESPACE__ . '\can_edit_delivery',
+        'callback' => static fn(\WP_REST_Request $request) => delivery_snapshot((int) $request['id']),
+    ]);
+    register_rest_route('grit-daily/v1', '/post/(?P<id>[1-9][0-9]*)/(?P<key>[a-f0-9-]{36})', [
+        'methods' => 'POST',
+        'permission_callback' => __NAMESPACE__ . '\can_edit_delivery',
+        'callback' => __NAMESPACE__ . '\deliver',
     ]);
     register_rest_route('grit-daily/v1', '/deliver/(?P<key>[a-f0-9-]{36})', [
         'methods' => 'POST',
@@ -124,87 +137,4 @@ function seo_description_key(): string {
         return '_yoast_wpseo_metadesc';
     }
     return defined('RANK_MATH_VERSION') ? 'rank_math_description' : '';
-}
-
-function deliver(\WP_REST_Request $request) {
-    $data = $request->get_json_params();
-    $post = $data['post'] ?? null;
-    if (!is_array($post) || !in_array($post['status'] ?? '', ['draft', 'pending', 'future', 'publish'], true)) {
-        return new \WP_Error('grit_invalid', 'Invalid post payload.', ['status' => 400]);
-    }
-    $description = sanitize_text_field($post['seo_description'] ?? '');
-    $seo_key = seo_description_key();
-    if ($description !== '' && !$seo_key) {
-        return new \WP_Error('grit_seo', 'Yoast SEO or Rank Math is required for a meta description.', ['status' => 400]);
-    }
-    $key = 'grit_delivery_' . hash('sha256', $request['key']);
-    $fingerprint = hash('sha256', $request->get_body());
-    global $wpdb;
-    // Claim with a single insert against the unique option_name index.
-    $claim = $wpdb->query($wpdb->prepare(
-        "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
-        $key,
-        wp_json_encode(['hash' => $fingerprint, 'user' => get_current_user_id()])
-    ));
-    $receipt = json_decode((string) $wpdb->get_var($wpdb->prepare(
-        "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $key
-    )), true);
-    if ($claim !== 1) {
-        if (($receipt['hash'] ?? '') === $fingerprint && ($receipt['user'] ?? 0) === get_current_user_id() && isset($receipt['result'])) {
-            return $receipt['result'];
-        }
-        return new \WP_Error('grit_conflict', 'Delivery already claimed. Check the destination before resubmitting.', ['status' => 409]);
-    }
-
-    $create = new \WP_REST_Request('POST', '/wp/v2/posts');
-    $create->set_body_params($post);
-    $permission = (new \WP_REST_Posts_Controller('post'))->create_item_permissions_check($create);
-    if (is_wp_error($permission)) {
-        return $permission;
-    }
-    $post = apply_named_terms($post);
-    if (is_wp_error($post)) {
-        return $post;
-    }
-    $media = $data['image'] ?? null;
-    if (is_array($media)) {
-        $binary = base64_decode($media['bytes'] ?? '', true);
-        $name = sanitize_file_name($media['name'] ?? '');
-        if (!$binary || strlen($binary) > 5 * MB_IN_BYTES || !$name) {
-            return new \WP_Error('grit_image', 'Invalid image or image exceeds 5 MB.', ['status' => 400]);
-        }
-        $upload = new \WP_REST_Request('POST', '/wp/v2/media');
-        $upload->set_header('Content-Disposition', 'attachment; filename="' . $name . '"');
-        $upload->set_header('Content-Type', sanitize_mime_type($media['mime'] ?? ''));
-        $upload->set_body($binary);
-        $uploaded = rest_do_request($upload);
-        if ($uploaded->is_error()) {
-            return $uploaded;
-        }
-        $post['featured_media'] = $uploaded->get_data()['id'];
-    }
-
-    $create->set_body_params(array_intersect_key($post, array_flip([
-        'title', 'content', 'excerpt', 'slug', 'status', 'date_gmt', 'categories', 'tags', 'author', 'featured_media',
-    ])));
-    $prepare_seo = static function ($prepared, $request) use ($create, $seo_key, $description) {
-        if ($request === $create && $description !== '') {
-            $prepared->meta_input[$seo_key] = $description;
-        }
-        return $prepared;
-    };
-    add_filter('rest_pre_insert_post', $prepare_seo, 10, 2);
-    try {
-        $response = rest_do_request($create);
-    } finally {
-        remove_filter('rest_pre_insert_post', $prepare_seo, 10);
-    }
-    if ($response->is_error()) {
-        return $response;
-    }
-    $created = $response->get_data();
-    $result = array_intersect_key($created, array_flip(['id', 'link', 'status', 'featured_media']));
-    $receipt['result'] = $result;
-    $wpdb->update($wpdb->options, ['option_value' => wp_json_encode($receipt)], ['option_name' => $key]);
-    return $result;
 }
