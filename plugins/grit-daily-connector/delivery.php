@@ -150,6 +150,16 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         }
         $fields['featured_media'] = $attachment;
     }
+    if (isset($data['document_media'])) {
+        $document = $data['document_media'];
+        if (!is_array($document) || !isset($fields['content'])) {
+            return delivery_error('grit_docx_image', 'Invalid embedded Word images.', 400);
+        }
+        $fields = apply_document_media($fields, $document, $key, $receipt, $operation);
+        if (is_wp_error($fields)) {
+            return $fields;
+        }
+    }
     if (!delivery_version_matches($remote_id, $data['version'] ?? '')) {
         return delivery_error('grit_remote_changed', 'The destination post changed. Review it before sending an edit.', 409);
     }
@@ -198,13 +208,16 @@ function save_delivery_result(string $key, array $receipt, int $id): array {
     return $receipt['result'];
 }
 
-function operation_attachment(array $image, string $key, array &$receipt, string $operation) {
-    if (!empty($receipt['attachment'])) {
-        $attachment = (int) $receipt['attachment'];
+function operation_attachment(array $image, string $key, array &$receipt, string $operation, string $slot = 'attachment') {
+    if (!empty($receipt[$slot])) {
+        $attachment = (int) $receipt[$slot];
         return get_post_type($attachment) === 'attachment' ? $attachment :
             delivery_error('grit_uncertain', 'The attachment previously uploaded for this operation was removed.', 409);
     }
     if ($receipt['stage'] === 'media') {
+        if (($receipt['media_slot'] ?? 'attachment') !== $slot) {
+            return delivery_error('grit_uncertain', 'Could not verify an earlier image upload.', 409);
+        }
         $attachment = find_operation_post($operation, 'attachment');
         if (!$attachment) {
             return delivery_error('grit_uncertain', 'Could not verify the previous image upload.', 409);
@@ -218,6 +231,7 @@ function operation_attachment(array $image, string $key, array &$receipt, string
         if (!$binary || strlen($binary) > 5 * MB_IN_BYTES || !$name) {
             return delivery_error('grit_image', 'Invalid image or image exceeds 5 MB.', 400);
         }
+        $receipt['media_slot'] = $slot;
         if (!save_delivery_stage($key, $receipt, 'media')) {
             return delivery_error('grit_storage', 'Could not save the image upload state.', 503);
         }
@@ -225,17 +239,84 @@ function operation_attachment(array $image, string $key, array &$receipt, string
         $upload->set_header('Content-Disposition', 'attachment; filename="' . $name . '"');
         $upload->set_header('Content-Type', sanitize_mime_type($image['mime'] ?? ''));
         $upload->set_body($binary);
+        if (isset($image['alt'])) {
+            $upload->set_body_params(['alt_text' => sanitize_text_field($image['alt'])]);
+        }
         $result = rest_write_with_meta($upload, 'attachment', ['_grit_operation' => $operation]);
         if ($result->is_error()) {
             return $result->as_error();
         }
         $attachment = (int) $result->get_data()['id'];
     }
-    $receipt['attachment'] = $attachment;
+    $receipt[$slot] = $attachment;
+    unset($receipt['media_slot']);
     if (!save_delivery_stage($key, $receipt, 'ready')) {
         return delivery_error('grit_storage', 'Could not save the uploaded attachment ID.', 503);
     }
     return $attachment;
+}
+
+function apply_document_media(array $post, array $document, string $key, array &$receipt, string $operation) {
+    $assets = $document['assets'] ?? [];
+    $featured = $document['featured'] ?? '';
+    if (!is_array($assets) || count($assets) > 9 || !is_string($featured) ||
+        ($featured !== '' && !isset($assets[$featured]))) {
+        return delivery_error('grit_docx_image', 'Invalid embedded Word image references.', 400);
+    }
+    $total = 0;
+    foreach ($assets as $slot => $image) {
+        if (!is_string($slot) || !preg_match('/^doc-[1-9]$/D', $slot) || !is_array($image) ||
+            !is_string($image['bytes'] ?? null) || !in_array($image['mime'] ?? '', inline_image_mimes(), true)) {
+            return delivery_error('grit_docx_image', 'Invalid embedded Word image.', 400);
+        }
+        $total += strlen($image['bytes']);
+    }
+    if ($total > 4 * (int) ceil(5 * MB_IN_BYTES / 3) + 32) {
+        return delivery_error('grit_docx_image', 'Embedded Word images exceed the 5 MB limit.', 400);
+    }
+
+    $tags = new \WP_HTML_Tag_Processor($post['content']);
+    $used = $featured ? [$featured => true] : [];
+    while ($tags->next_tag('IMG')) {
+        $slot = $tags->get_attribute('data-grit-doc-image');
+        if ($slot !== null) {
+            if (!is_string($slot) || !isset($assets[$slot])) {
+                return delivery_error('grit_docx_image', 'An embedded Word image is missing.', 400);
+            }
+            $used[$slot] = true;
+        }
+    }
+
+    $attachments = [];
+    foreach (array_intersect_key($assets, $used) as $slot => $image) {
+        $id = operation_attachment($image, $key, $receipt, hash('sha256', $operation . ':' . $slot), $slot);
+        if (is_wp_error($id)) {
+            return $id;
+        }
+        $attachments[$slot] = $id;
+    }
+    if ($featured) {
+        $post['featured_media'] = $attachments[$featured];
+    }
+    $tags = new \WP_HTML_Tag_Processor($post['content']);
+    while ($tags->next_tag('IMG')) {
+        $slot = $tags->get_attribute('data-grit-doc-image');
+        if (!is_string($slot) || !isset($attachments[$slot])) {
+            continue;
+        }
+        $id = $attachments[$slot];
+        $url = wp_get_attachment_url($id);
+        if (!$url) {
+            return delivery_error('grit_docx_image', 'A Word image is unavailable in the destination Media Library.', 400);
+        }
+        $tags->set_attribute('src', $url);
+        $tags->add_class('wp-image-' . $id);
+        $tags->remove_attribute('data-grit-doc-image');
+        $tags->remove_attribute('srcset');
+        $tags->remove_attribute('sizes');
+    }
+    $post['content'] = $tags->get_updated_html();
+    return $post;
 }
 
 function rest_write_with_meta(\WP_REST_Request $write, string $type, array $meta): \WP_REST_Response {

@@ -36,7 +36,11 @@ function batch_upload(string $field, int $index, int $limit) {
 function batch_document(array $file) {
     $extension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
     if ($extension === 'docx') {
-        $source = batch_docx($file['path']);
+        $doc = read_docx($file['path']);
+        if (is_wp_error($doc)) {
+            return $doc;
+        }
+        $source = $doc['body'];
     } elseif ($extension === 'txt' && !str_contains($file['bytes'], chr(0)) && preg_match('//u', $file['bytes'])) {
         $source = esc_html(preg_replace('/^\xEF\xBB\xBF/', '', $file['bytes']));
     } else {
@@ -49,59 +53,7 @@ function batch_document(array $file) {
     if (trim(wp_strip_all_tags($body)) === '' || strlen($body) > BATCH_BODY_LIMIT) {
         return new \WP_Error('grit_document', 'The article body is empty or exceeds 256 KB of imported text.');
     }
-    return $body;
-}
-
-function batch_docx(string $path) {
-    if (!class_exists('ZipArchive') || !class_exists('DOMDocument')) {
-        return new \WP_Error('grit_docx', 'DOCX import requires the PHP ZIP and DOM extensions.');
-    }
-    $zip = new \ZipArchive();
-    if ($zip->open($path, \ZipArchive::RDONLY) !== true) {
-        return new \WP_Error('grit_docx', 'The Word document could not be opened.');
-    }
-    try {
-        $entry = $zip->statName('word/document.xml');
-        $xml = $entry && $entry['size'] <= 2 * MB_IN_BYTES ? $zip->getFromName('word/document.xml') : false;
-    } finally {
-        $zip->close();
-    }
-    if (!$xml || stripos($xml, '<!DOCTYPE') !== false) {
-        return new \WP_Error('grit_docx', 'The Word document has unsupported or oversized contents.');
-    }
-    $doc = new \DOMDocument();
-    if (!$doc->loadXML($xml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING) || $doc->doctype) {
-        return new \WP_Error('grit_docx', 'The Word document could not be read.');
-    }
-    $xpath = new \DOMXPath($doc);
-    $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
-    $body = [];
-    foreach ($xpath->query('/w:document/w:body//w:p[not(ancestor::w:txbxContent)]') as $paragraph) {
-        $style = $xpath->evaluate('string(w:pPr/w:pStyle/@w:val)', $paragraph);
-        $element = preg_match('/^Heading([1-6])$/iD', $style, $heading) ? 'h' . $heading[1] : 'p';
-        $text = '';
-        foreach ($xpath->query('w:r | w:hyperlink/w:r', $paragraph) as $run) {
-            $part = '';
-            foreach ($xpath->query('w:t | w:br | w:tab', $run) as $node) {
-                $part .= match ($node->localName) {
-                    'br' => '<br>',
-                    'tab' => ' ',
-                    default => esc_html($node->textContent),
-                };
-            }
-            if ($xpath->query('w:rPr/w:b[not(@w:val="false" or @w:val="0" or @w:val="off")]', $run)->length) {
-                $part = '<strong>' . $part . '</strong>';
-            }
-            if ($xpath->query('w:rPr/w:i[not(@w:val="false" or @w:val="0" or @w:val="off")]', $run)->length) {
-                $part = '<em>' . $part . '</em>';
-            }
-            $text .= $part;
-        }
-        if ($text !== '') {
-            $body[] = '<' . $element . '>' . $text . '</' . $element . '>';
-        }
-    }
-    return implode("\n", $body);
+    return ['body' => $body, 'images' => count($doc['assets'] ?? [])];
 }
 
 function import_batch(): void {
@@ -114,17 +66,17 @@ function import_batch(): void {
     $errors = [];
     foreach (array_keys($names) as $index) {
         $file = batch_upload('documents', (int) $index, 2 * MB_IN_BYTES);
-        $body = is_array($file) ? batch_document($file) : $file;
-        if (!is_string($body)) {
+        $document = is_array($file) ? batch_document($file) : $file;
+        if (!is_array($document)) {
             $errors[] = sanitize_file_name($names[$index]) . ': ' .
-                (is_wp_error($body) ? $body->get_error_message() : 'No file received.');
+                (is_wp_error($document) ? $document->get_error_message() : 'No file received.');
             continue;
         }
         $title = sanitize_text_field(str_replace(['_', '-'], ' ', pathinfo($file['name'], PATHINFO_FILENAME)));
         $record = wp_insert_post([
             'post_type' => 'grit_submission', 'post_status' => 'draft', 'post_author' => get_current_user_id(),
-            'post_title' => wp_slash($title ?: 'Untitled article'), 'post_content' => wp_slash($body),
-            'meta_input' => ['_grit_batch_source' => ['name' => $file['name'], 'bytes' => base64_encode($file['bytes'])]],
+            'post_title' => wp_slash($title ?: 'Untitled article'), 'post_content' => wp_slash($document['body']),
+            'meta_input' => ['_grit_batch_source' => ['name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images']]],
         ], true);
         if (is_wp_error($record)) {
             $errors[] = $file['name'] . ': Could not save the imported document.';
@@ -168,6 +120,9 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
             return new \WP_Error('grit_batch', 'This article is no longer awaiting review.');
         }
         $source = get_post_meta($id, '_grit_batch_source', true);
+        if (!empty($source['images'])) {
+            $job['document_media'] = true;
+        }
         $key = '_grit_job_' . $account;
         $existing = get_post_meta($id, $key, true);
         if (!empty($existing['key'])) {
@@ -332,6 +287,9 @@ function batch_review_card(\WP_Post $record, array $groups, bool $open): void {
     printf('</select></label></p><p class="grit-field" data-grit-date><label><span>Scheduled time (UTC)</span><input type="datetime-local" name="%s[date]" value="%s"></label></p>',
         esc_attr($prefix), esc_attr($saved['date'] ?? ''));
     printf('<p class="grit-field"><label><span>Featured image</span><input type="file" name="images[%d]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p></div>', $id);
+    if (!empty($source['images'])) {
+        echo '<p class="description">The first embedded image will be featured unless you choose a replacement. The remaining document images appear at their markers in the article body.</p>';
+    }
     echo '<p class="description">Featured images can be up to 5 MB. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
     printf('<details class="grit-destination-options"><summary>Review article body</summary><p class="grit-field"><label><span>Article body (HTML)</span><textarea rows="8" name="%s[body]">%s</textarea></label></p></details>',
         esc_attr($prefix), esc_textarea($saved['body'] ?? $record->post_content));

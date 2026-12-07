@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- Added Word document import to single-article submissions and embedded image handling to both document upload workflows.
+- Promoted the first embedded image to featured, kept later images inline, and uploaded the images to each destination Media Library.
+
 ## 0.6.0
 
 - Added inline image insertion from local files in the article and revision editors.

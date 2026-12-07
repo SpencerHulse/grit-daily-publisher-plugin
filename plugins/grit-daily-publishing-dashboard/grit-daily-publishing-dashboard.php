@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.6.0
+ * Version: 0.7.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -91,6 +91,7 @@ function sites(): array {
 
 require __DIR__ . '/destinations.php';
 require __DIR__ . '/publications.php';
+require __DIR__ . '/docx.php';
 require __DIR__ . '/batch.php';
 require __DIR__ . '/revisions.php';
 require __DIR__ . '/edit-by-url.php';
@@ -256,7 +257,7 @@ function submission_screen(): void {
     inline_image_button('grit_content');
     wp_editor('', 'grit_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
-    echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Plain text (.txt)</small><input name="document" type="file" accept=".txt,text/plain"></label>';
+    echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt)</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
     echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · Up to 5 MB</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div></section>';
     echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';
     if ($sites) {
@@ -324,6 +325,7 @@ function normalize_article(string $source): string {
     }
     unset($attributes);
     $allowed['img']['data-grit-inline'] = true;
+    $allowed['img']['data-grit-doc-image'] = true;
     return wp_kses(wpautop($source), $allowed);
 }
 
@@ -399,12 +401,27 @@ function submit(): void {
     if (!$title || input('confirm') !== '1' || strlen($raw) > MB_IN_BYTES) {
         finish('submit', 'Supply a title, review the submission, and keep the article body under 1 MB.');
     }
-    $document = uploaded('document', MB_IN_BYTES);
-    if ($document && (strtolower(pathinfo($document['name'], PATHINFO_EXTENSION)) !== 'txt' ||
-        str_contains($document['bytes'], chr(0)) || wp_check_invalid_utf8($document['bytes']) === '')) {
-        finish('submit', 'Upload a UTF-8 plain-text (.txt) document.');
+    $document = uploaded('document', 2 * MB_IN_BYTES);
+    $source = $raw;
+    $image_count = 0;
+    if ($document) {
+        $extension = strtolower(pathinfo($document['name'], PATHINFO_EXTENSION));
+        if ($extension === 'docx') {
+            if (trim($raw) === '') {
+                $doc = read_docx($document['path']);
+                if (is_wp_error($doc)) {
+                    finish('submit', $doc->get_error_message());
+                }
+                $source = $doc['body'];
+                $image_count = count($doc['assets']);
+            }
+        } elseif ($extension !== 'txt' || strlen($document['bytes']) > MB_IN_BYTES ||
+            str_contains($document['bytes'], chr(0)) || !preg_match('//u', $document['bytes'])) {
+            finish('submit', 'Upload a Word (.docx) or UTF-8 text (.txt) document. Text files can be up to 1 MB.');
+        } elseif (trim($raw) === '') {
+            $source = esc_html($document['bytes']);
+        }
     }
-    $source = trim($raw) !== '' ? $raw : ($document ? esc_html($document['bytes']) : '');
     $content = normalize_article(mark_inline_images($source));
     if (trim(wp_strip_all_tags($content)) === '') {
         finish('submit', 'Enter an article body or upload a text document.');
@@ -437,6 +454,9 @@ function submit(): void {
         if ($refs) {
             $job['inline_refs'] = $refs;
         }
+        if ($image_count) {
+            $job['document_media'] = true;
+        }
         $jobs[$id] = $job;
     }
     if (!$jobs) {
@@ -452,7 +472,7 @@ function submit(): void {
         finish('submit', 'The submission could not be saved.');
     }
     $source = ['paste' => base64_encode($raw), 'document' => $document ? [
-        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']),
+        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count,
     ] : null];
     if (!add_post_meta($record, '_grit_source', $source, true) ||
         ($asset && !add_post_meta($record, '_grit_image', $asset, true)) ||
@@ -484,7 +504,7 @@ function dispatch(int $record, string $id): void {
     }
     $site = sites()[$id] ?? null;
     $image = get_post_meta($record, '_grit_image', true);
-    $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description'])) ?
+    $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media'])) ?
         request($site, 'connection') : null;
     if ($capabilities !== null && (is_wp_error($capabilities) ||
         ((!empty($job['post']['tag_names']) || !empty($job['post']['category_names'])) && empty($capabilities['named_terms'])))) {
@@ -502,6 +522,20 @@ function dispatch(int $record, string $id): void {
     $payload = ['post' => $job['post'], 'image' => $image ?: null];
     if (!empty($job['inline_refs'])) {
         $payload['inline_refs'] = $job['inline_refs'];
+    }
+    if (!empty($job['document_media']) && $site) {
+        $media = !empty($capabilities['document_media']) ?
+            document_media_for_delivery($record, $job['post']['content'], (bool) $image) :
+            new \WP_Error('grit_docx_image', 'Update the destination Connector to 0.7.0 to send embedded Word images.');
+        if (is_wp_error($media)) {
+            $job['state'] = 'Needs review';
+            $job['detail'] = $media->get_error_message();
+            update_post_meta($record, $meta, wp_slash($job));
+            return;
+        }
+        if ($media['assets']) {
+            $payload['document_media'] = $media;
+        }
     }
     $result = $site ? request($site, 'deliver/' . $job['key'], $payload) :
         new \WP_Error('grit_missing', 'Destination was removed.');
