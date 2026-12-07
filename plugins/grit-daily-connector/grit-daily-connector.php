@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: Grit Daily Connector
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires PHP: 8.1
  * Requires at least: 6.6
  */
@@ -14,10 +14,16 @@ add_action('rest_api_init', static function () {
         'methods' => 'GET',
         'permission_callback' => static fn() => current_user_can('edit_posts'),
         'callback' => static fn() => [
+            'named_terms' => true,
             'upload' => current_user_can('upload_files'),
             'publish' => current_user_can('publish_posts'),
             'seo' => defined('WPSEO_VERSION') ? 'yoast' : (defined('RANK_MATH_VERSION') ? 'rank-math' : null),
         ],
+    ]);
+    register_rest_route('grit-daily/v1', '/choices/(?P<kind>categories|authors)/(?P<page>[1-9][0-9]*)', [
+        'methods' => 'GET',
+        'permission_callback' => static fn() => current_user_can('edit_posts'),
+        'callback' => __NAMESPACE__ . '\choices',
     ]);
     register_rest_route('grit-daily/v1', '/deliver/(?P<key>[a-f0-9-]{36})', [
         'methods' => 'POST',
@@ -25,6 +31,83 @@ add_action('rest_api_init', static function () {
         'callback' => __NAMESPACE__ . '\deliver',
     ]);
 });
+
+function choices(\WP_REST_Request $request) {
+    $page = (int) $request['page'];
+    if ($page > 10) {
+        return new \WP_Error('grit_page', 'This page exceeds the lookup limit.', ['status' => 400]);
+    }
+    if ($request['kind'] === 'categories') {
+        $terms = get_terms([
+            'taxonomy' => 'category', 'hide_empty' => false, 'number' => 100, 'offset' => ($page - 1) * 100,
+            'orderby' => 'name',
+        ]);
+        if (is_wp_error($terms)) {
+            return $terms;
+        }
+        return ['items' => array_map(static fn($term) => ['id' => $term->term_id, 'name' => $term->name], $terms)];
+    }
+    if (!current_user_can('edit_others_posts')) {
+        $user = wp_get_current_user();
+        return ['items' => [['id' => $user->ID, 'name' => $user->display_name]]];
+    }
+    $authors = get_users([
+        'capability' => 'edit_posts', 'number' => 100, 'paged' => $page, 'orderby' => 'display_name',
+        'fields' => ['ID', 'display_name'],
+    ]);
+    return ['items' => array_map(static fn($author) => ['id' => $author->ID, 'name' => $author->display_name], $authors)];
+}
+
+function apply_named_terms(array $post) {
+    foreach (['category' => ['category_names', 'categories'], 'post_tag' => ['tag_names', 'tags']] as $taxonomy => [$names, $field]) {
+        if (!isset($post[$names])) {
+            continue;
+        }
+        if (!is_array($post[$names]) || count($post[$names]) > 100) {
+            return new \WP_Error('grit_terms', 'Supply at most 100 names per taxonomy.', ['status' => 400]);
+        }
+        $type = get_taxonomy($taxonomy);
+        if (!current_user_can($type->cap->assign_terms)) {
+            return new \WP_Error('grit_assign_terms', 'This account cannot assign these terms.', ['status' => 403]);
+        }
+        $ids = (array) ($post[$field] ?? []);
+        foreach ($post[$names] as $raw) {
+            $name = sanitize_text_field($raw);
+            if ($name === '') {
+                return new \WP_Error('grit_term_name', 'A term name was empty.', ['status' => 400]);
+            }
+            $matches = get_terms(['taxonomy' => $taxonomy, 'name' => $name, 'hide_empty' => false, 'number' => 2, 'fields' => 'ids']);
+            if (is_wp_error($matches)) {
+                return $matches;
+            }
+            if (count($matches) > 1) {
+                return new \WP_Error('grit_ambiguous_term', 'The term name matches multiple terms. Fetch choices and select by ID.', ['status' => 400]);
+            }
+            if ($matches) {
+                $ids[] = (int) $matches[0];
+                continue;
+            }
+            if ($taxonomy === 'category') {
+                return new \WP_Error('grit_unknown_category', 'An entered category does not exist on the destination.', ['status' => 400]);
+            }
+            if (!current_user_can($type->cap->edit_terms)) {
+                return new \WP_Error('grit_create_tag', 'This account cannot create new tags.', ['status' => 403]);
+            }
+            $created = wp_insert_term($name, $taxonomy);
+            if (is_wp_error($created)) {
+                $existing = (int) $created->get_error_data('term_exists');
+                if (!$existing) {
+                    return $created;
+                }
+                $ids[] = $existing;
+                continue;
+            }
+            $ids[] = (int) $created['term_id'];
+        }
+        $post[$field] = array_values(array_unique($ids));
+    }
+    return $post;
+}
 
 function deliver(\WP_REST_Request $request) {
     $data = $request->get_json_params();
@@ -51,6 +134,16 @@ function deliver(\WP_REST_Request $request) {
         return new \WP_Error('grit_conflict', 'Delivery already claimed. Check the destination before resubmitting.', ['status' => 409]);
     }
 
+    $create = new \WP_REST_Request('POST', '/wp/v2/posts');
+    $create->set_body_params($post);
+    $permission = (new \WP_REST_Posts_Controller('post'))->create_item_permissions_check($create);
+    if (is_wp_error($permission)) {
+        return $permission;
+    }
+    $post = apply_named_terms($post);
+    if (is_wp_error($post)) {
+        return $post;
+    }
     $media = $data['image'] ?? null;
     if (is_array($media)) {
         $binary = base64_decode($media['bytes'] ?? '', true);
@@ -69,7 +162,6 @@ function deliver(\WP_REST_Request $request) {
         $post['featured_media'] = $uploaded->get_data()['id'];
     }
 
-    $create = new \WP_REST_Request('POST', '/wp/v2/posts');
     $create->set_body_params(array_intersect_key($post, array_flip([
         'title', 'content', 'excerpt', 'slug', 'status', 'date_gmt', 'categories', 'tags', 'author', 'featured_media',
     ])));

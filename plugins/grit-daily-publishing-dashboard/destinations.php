@@ -1,0 +1,152 @@
+<?php
+namespace GritDailyDashboard;
+
+defined('ABSPATH') || exit;
+
+function site_group(string $url): string {
+    return hash('sha256', strtolower((string) wp_parse_url($url, PHP_URL_HOST)) . ':' .
+        (wp_parse_url($url, PHP_URL_PORT) ?? 443) . untrailingslashit((string) wp_parse_url($url, PHP_URL_PATH)));
+}
+
+function destination_groups(array $sites): array {
+    uasort($sites, static fn(array $a, array $b) => strnatcasecmp($a['label'], $b['label']) ?: strnatcasecmp($a['user'], $b['user']));
+    $groups = [];
+    foreach ($sites as $id => $site) {
+        $groups[site_group($site['url'])][$id] = $site;
+    }
+    return $groups;
+}
+
+function comma_names(string $value): array {
+    return array_values(array_unique(array_filter(array_map('sanitize_text_field', explode(',', $value)), 'strlen')));
+}
+
+function saved_choices(): array {
+    return (array) get_option('grit_destination_choices', []);
+}
+
+function save_choices(array $sites): void {
+    $group = input('group');
+    $accounts = destination_groups($sites)[$group] ?? [];
+    if (!$accounts) {
+        finish('settings', 'This destination is no longer connected.');
+    }
+    $all = saved_choices();
+    $choices = $all[$group] ?? [];
+    if (input('refresh_choices')) {
+        $account = $accounts[input('refresh_choices')] ?? null;
+        if (!$account) {
+            finish('settings', 'Choose a connected account.');
+        }
+        $library = [];
+        foreach (['categories', 'authors'] as $kind) {
+            for ($page = 1; $page <= 10; $page++) {
+                $result = request($account, 'choices/' . $kind . '/' . $page);
+                if (is_wp_error($result) || !isset($result['items'])) {
+                    finish('settings', 'Could not refresh choices. Update the destination connector and check the account permissions. Manual choices are available below.');
+                }
+                foreach ((array) $result['items'] as $item) {
+                    if (isset($item['id'], $item['name'])) {
+                        $library[$kind][absint($item['id'])] = sanitize_text_field($item['name']);
+                    }
+                }
+                if (count($result['items']) < 100) {
+                    break;
+                }
+            }
+        }
+        $choices['library'] = $library;
+        $message = 'WordPress categories and authors refreshed.';
+    } else {
+        $authors = [];
+        foreach (preg_split('/\R/', trim(input('authors'))) as $line) {
+            if ($line === '') {
+                continue;
+            }
+            if (!preg_match('/^\s*([1-9]\d*)\s*:\s*(.+)$/D', $line, $match) || !sanitize_text_field($match[2])) {
+                finish('settings', 'Enter one author per line as ID: Name.');
+            }
+            $authors[(int) $match[1]] = sanitize_text_field($match[2]);
+        }
+        $choices['authors'] = $authors;
+        $choices['categories'] = comma_names(input('categories'));
+        $message = 'Category and author shortcuts saved.';
+    }
+    $all[$group] = $choices;
+    update_option('grit_destination_choices', $all, false);
+    finish('settings', $message);
+}
+
+function destination_settings(): void {
+    $choices = saved_choices();
+    foreach (destination_groups(sites()) as $group => $accounts) {
+        $first = reset($accounts);
+        $saved = $choices[$group] ?? [];
+        printf('<details style="margin:1em 0"><summary><strong>%s</strong> — %s</summary>',
+            esc_html($first['label']), esc_html($first['url']));
+        echo '<table class="widefat striped"><thead><tr><th>Label</th><th>WordPress URL</th><th>WordPress username</th><th>Actions</th></tr></thead><tbody>';
+        foreach ($accounts as $id => $site) {
+            printf('<tr><td>%s</td><td>%s</td><td>%s</td><td>', esc_html($site['label']), esc_html($site['url']), esc_html($site['user']));
+            form('grit_settings');
+            printf('<input type="hidden" name="group" value="%s"><button class="button" name="refresh_choices" value="%s">Fetch categories and authors</button> <button class="button" name="remove" value="%s">Remove account</button></form></td></tr>',
+                esc_attr($group), esc_attr($id), esc_attr($id));
+        }
+        echo '</tbody></table><h3>Manual choices</h3>';
+        form('grit_settings');
+        printf('<input type="hidden" name="group" value="%s"><p><label>Existing category names, separated by commas<br><input class="large-text" name="categories" value="%s"></label></p>',
+            esc_attr($group), esc_attr(implode(', ', $saved['categories'] ?? [])));
+        $authors = [];
+        foreach ($saved['authors'] ?? [] as $id => $name) {
+            $authors[] = $id . ': ' . $name;
+        }
+        echo '<p><label>Authors, one per line as ID: Name<br><textarea name="authors" rows="4" cols="45">' .
+            esc_textarea(implode("\n", $authors)) . '</textarea></label></p>';
+        submit_button('Save shortcuts', 'secondary', 'save_choices');
+        echo '</form></details>';
+    }
+}
+
+function destination_picker(array $sites): void {
+    $all = saved_choices();
+    foreach (destination_groups($sites) as $group => $accounts) {
+        $site = reset($accounts);
+        $prefix = 'destination[' . $group . ']';
+        $saved = $all[$group] ?? [];
+        echo '<fieldset style="padding:12px;border:1px solid #c3c4c7;margin-bottom:12px"><legend>' . esc_html($site['label']) . '</legend>';
+        printf('<p><label>Publishing account for %s<br><select name="%s"><option value="">Skip this site</option>',
+            esc_html($site['url']), esc_attr($prefix . '[account]'));
+        foreach ($accounts as $id => $account) {
+            printf('<option value="%s">%s</option>', esc_attr($id), esc_html($account['label'] . ' — ' . $account['user']));
+        }
+        echo '</select></label></p>';
+        field('Title override', $prefix . '[title]');
+        field('Slug override', $prefix . '[slug]');
+        $authors = array_replace($saved['library']['authors'] ?? [], $saved['authors'] ?? []);
+        asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
+        printf('<p><label>Post author<br><select name="%s"><option value="">Use the connected account</option>', esc_attr($prefix . '[author]'));
+        foreach ($authors as $id => $name) {
+            printf('<option value="%s">%s</option>', esc_attr($id), esc_html($name . ' (#' . $id . ')'));
+        }
+        echo '</select></label></p>';
+        $categories = $saved['library']['categories'] ?? [];
+        foreach ($saved['categories'] ?? [] as $name) {
+            if (!in_array($name, $categories, true)) {
+                $categories['name:' . $name] = $name;
+            }
+        }
+        asort($categories, SORT_NATURAL | SORT_FLAG_CASE);
+        if ($categories) {
+            echo '<details><summary>Choose categories</summary>';
+            foreach ($categories as $id => $name) {
+                printf('<label style="display:block"><input type="checkbox" name="%s" value="%s"> %s</label>',
+                    esc_attr($prefix . '[categories][]'), esc_attr($id), esc_html($name . (is_int($id) ? ' (#' . $id . ')' : '')));
+            }
+            echo '</details>';
+        }
+        field('Tags, separated by commas', $prefix . '[tags]');
+        printf('<label>Status <select name="%s"><option value="draft">Draft</option><option value="pending">Pending review</option><option value="future">Scheduled</option><option value="publish">Published</option></select></label>',
+            esc_attr($prefix . '[status]'));
+        field('Scheduled date and time (UTC)', $prefix . '[date]', 'datetime-local');
+        echo '</fieldset>';
+    }
+}

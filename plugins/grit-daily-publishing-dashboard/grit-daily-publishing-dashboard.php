@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires PHP: 8.1
  * Requires at least: 6.6
  * Update URI: https://github.com/SpencerHulse/grit-daily-publisher-plugin
@@ -45,6 +45,8 @@ function finish(string $tab, string $message): void {
 function sites(): array {
     return (array) get_option('grit_sites', []);
 }
+
+require __DIR__ . '/destinations.php';
 
 function request(array $site, string $route, ?array $body = null) {
     $secret = base64_decode($site['secret'], true);
@@ -92,6 +94,9 @@ function settings(): void {
         delete_site_transient('update_plugins');
         finish('settings', 'GitHub update preference saved.');
     }
+    if (input('save_choices') || input('refresh_choices')) {
+        save_choices($sites);
+    }
     $url = untrailingslashit(esc_url_raw(input('url'), ['https']));
     $parts = wp_parse_url($url);
     $user = trim(input('user'));
@@ -112,7 +117,14 @@ function settings(): void {
         finish('settings', is_wp_error($check) ? $check->get_error_message() : 'The destination connector response was invalid.');
     }
     $site['capabilities'] = $check;
-    $sites[hash('sha256', strtolower($url))] = $site;
+    $id = hash('sha256', site_group($url) . ':' . strtolower($user));
+    foreach ($sites as $existing_id => $existing) {
+        if (site_group($existing['url']) === site_group($url) && strcasecmp($existing['user'], $user) === 0) {
+            $id = $existing_id;
+            break;
+        }
+    }
+    $sites[$id] = $site;
     update_option('grit_sites', $sites, false);
     finish('settings', 'Destination connected.');
 }
@@ -158,12 +170,7 @@ function settings_screen(): void {
     echo '<label><input type="checkbox" name="github_updates" value="1" ' . checked((bool) get_option('grit_github_updates'), true, false) . '> Enable automatic dashboard updates</label>';
     submit_button('Save update preference', 'secondary', 'save_updates');
     echo '</form><h2>WordPress destinations</h2><p>Install and activate Grit Daily Connector on the destination, then create an Application Password for the publishing account.</p>';
-    foreach (sites() as $id => $site) {
-        form('grit_settings');
-        printf('<p>%s (%s) <button type="submit" class="button" name="remove" value="%s">Remove</button></p>',
-            esc_html($site['label']), esc_html($site['url']), esc_attr($id));
-        echo '</form>';
-    }
+    destination_settings();
     form('grit_settings');
     field('Site label', 'label', 'text', true);
     field('WordPress HTTPS URL', 'url', 'url', true);
@@ -184,25 +191,15 @@ function submission_screen(): void {
     echo '<p><label>Excerpt<br><textarea name="excerpt" rows="3" cols="60"></textarea></label></p>';
     echo '<p><label>Optional plain-text document (.txt)<br><input name="document" type="file" accept=".txt,text/plain"></label></p>';
     echo '<p><label>Featured image (JPEG, PNG, GIF, WebP, up to 5 MB)<br><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
-    echo '<h2>Destinations</h2>';
-    foreach ($sites as $id => $site) {
-        $prefix = 'destination[' . $id . ']';
-        echo '<fieldset style="padding:12px;border:1px solid #c3c4c7;margin-bottom:12px"><legend>' . esc_html($site['label']) . '</legend>';
-        echo '<label><input type="checkbox" name="' . esc_attr($prefix . '[selected]') . '" value="1"> Include this site</label>';
-        foreach (['title' => 'Title override', 'slug' => 'Slug override', 'author' => 'Author ID', 'categories' => 'Category IDs (comma-separated)', 'tags' => 'Tag IDs (comma-separated)'] as $key => $label) {
-            field($label, $prefix . '[' . $key . ']');
-        }
-        echo '<label>Status <select name="' . esc_attr($prefix . '[status]') . '"><option value="draft">Draft</option><option value="pending">Pending review</option><option value="future">Scheduled</option><option value="publish">Published</option></select></label>';
-        field('Scheduled date and time (UTC)', $prefix . '[date]', 'datetime-local');
-        echo '</fieldset>';
-    }
+    echo '<h2>Destinations</h2><p>Choose one connected account per site, review the settings, then click Submit article. WordPress will send the article in the background.</p>';
+    destination_picker($sites);
     if ($sites) {
         echo '<p><label><input type="checkbox" name="confirm" value="1" required> I reviewed this article and its destination settings.</label></p>';
-        submit_button('Queue selected destinations');
+        submit_button('Submit article');
     } else {
         echo '<p>Connect a destination in Settings to queue an article.</p>';
     }
-    echo '</form><h2>Recent submissions</h2>';
+    echo '</form><h2>Recent submissions</h2><p><strong>Queued</strong> means the dashboard saved the article and is waiting for WordPress to send it. Refresh this page to see the result. A delivered draft is available in the destination’s Posts screen.</p>';
     foreach (get_posts(['post_type' => 'grit_submission', 'post_status' => 'private', 'numberposts' => 10]) as $record) {
         echo '<h3>' . esc_html($record->post_title) . '</h3><ul>';
         foreach ((array) get_post_meta($record->ID, '_grit_deliveries', true) as $id) {
@@ -270,11 +267,17 @@ function submit(): void {
 
     $jobs = [];
     $selection = isset($_POST['destination']) && is_array($_POST['destination']) ? wp_unslash($_POST['destination']) : [];
-    foreach (sites() as $id => $site) {
-        $fields = $selection[$id] ?? [];
-        if (!is_array($fields) || ($fields['selected'] ?? '') !== '1') {
+    $sites = sites();
+    foreach (destination_groups($sites) as $group => $accounts) {
+        $fields = $selection[$group] ?? [];
+        $id = is_array($fields) && is_string($fields['account'] ?? null) ? $fields['account'] : '';
+        if ($id === '') {
             continue;
         }
+        if (!isset($accounts[$id])) {
+            finish('submit', 'Choose a connected account for each destination.');
+        }
+        $site = $accounts[$id];
         $status = $fields['status'] ?? '';
         if (!in_array($status, ['draft', 'pending', 'future', 'publish'], true)) {
             finish('submit', 'Choose a valid destination status.');
@@ -298,16 +301,26 @@ function submit(): void {
             }
             $post['date_gmt'] = $time->format('Y-m-d\TH:i:s');
         }
-        foreach (['categories', 'tags', 'author'] as $field) {
-            $value = $fields[$field] ?? '';
-            if ($value === '') {
+        $author = $fields['author'] ?? '';
+        if ($author !== '') {
+            if (!is_string($author) || !preg_match('/^[1-9]\d*$/D', $author)) {
+                finish('submit', 'Choose a valid destination author.');
+            }
+            $post['author'] = (int) $author;
+        }
+        foreach ((array) ($fields['categories'] ?? []) as $category) {
+            if (!is_string($category) || $category === '') {
                 continue;
             }
-            $pattern = $field === 'author' ? '/^[1-9]\d*$/D' : '/^[1-9]\d*(?:\s*,\s*[1-9]\d*)*$/D';
-            if (!is_string($value) || !preg_match($pattern, $value)) {
-                finish('submit', 'Provide valid positive destination IDs for authors, categories, and tags.');
+            if (preg_match('/^[1-9]\d*$/D', $category)) {
+                $post['categories'][] = (int) $category;
+            } elseif (str_starts_with($category, 'name:')) {
+                $post['category_names'][] = sanitize_text_field(substr($category, 5));
             }
-            $post[$field] = $field === 'author' ? (int) $value : array_map('intval', explode(',', $value));
+        }
+        $tags = $fields['tags'] ?? '';
+        if (is_string($tags) && $tags !== '') {
+            $post['tag_names'] = comma_names($tags);
         }
         $jobs[$id] = ['label' => $site['label'], 'key' => wp_generate_uuid4(), 'post' => $post, 'state' => 'Queued', 'detail' => ''];
     }
@@ -345,7 +358,7 @@ function submit(): void {
             $failed++;
         }
     }
-    finish('submit', sprintf('Submission saved. %d queued, %d scheduling failures.', count($jobs) - $failed, $failed));
+    finish('submit', sprintf('Submission saved. %d waiting to send, %d scheduling failures. Check Recent submissions for delivery results.', count($jobs) - $failed, $failed));
 }
 
 function dispatch(int $record, string $id): void {
@@ -356,6 +369,14 @@ function dispatch(int $record, string $id): void {
     }
     $site = sites()[$id] ?? null;
     $image = get_post_meta($record, '_grit_image', true);
+    $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names'])) ?
+        request($site, 'connection') : null;
+    if ($capabilities !== null && (is_wp_error($capabilities) || empty($capabilities['named_terms']))) {
+        $job['state'] = 'Needs review';
+        $job['detail'] = is_wp_error($capabilities) ? $capabilities->get_error_message() : 'Update the destination connector to use named categories or tags.';
+        update_post_meta($record, $meta, wp_slash($job));
+        return;
+    }
     $result = $site ? request($site, 'deliver/' . $job['key'], ['post' => $job['post'], 'image' => $image ?: null]) :
         new \WP_Error('grit_missing', 'Destination was removed.');
     if (is_wp_error($result) || empty($result['id'])) {
