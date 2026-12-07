@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.4
+ * Version: 0.8.5
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -267,7 +267,9 @@ function submission_screen(): void {
     wp_editor('', 'grit_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
     echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). A Word file supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
-    echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · Up to 5 MB</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div></section>';
+    echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · Up to 5 MB</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div>';
+    field('Default image caption (optional)', 'image_caption');
+    echo '<p class="description">Example: Courtesy of Amber Goetz.</p></section>';
     echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';
     if ($sites) {
         echo '<p>Select the outlets receiving this article, then review their publishing settings.</p>';
@@ -447,7 +449,7 @@ function submit(): void {
     if ($document) {
         $extension = strtolower(pathinfo($document['name'], PATHINFO_EXTENSION));
         if ($extension === 'docx') {
-            $doc = read_docx($document['path']);
+            $doc = read_docx($document['path'], capture_captions: true);
             if (is_wp_error($doc)) {
                 finish('submit', $doc->get_error_message());
             }
@@ -467,6 +469,11 @@ function submit(): void {
     $asset = image_asset(uploaded('image', 5 * MB_IN_BYTES));
     if (is_wp_error($asset)) {
         finish('submit', $asset->get_error_message());
+    }
+
+    $caption = sanitize_text_field(input('image_caption'));
+    if ($asset && $caption !== '') {
+        $asset['caption'] = $caption;
     }
 
     $jobs = [];
@@ -494,6 +501,10 @@ function submit(): void {
         }
         if ($image_count) {
             $job['document_media'] = true;
+            $job['image_title'] = $title;
+        }
+        if ($caption !== '' && ($image_count || $refs)) {
+            $job['image_caption'] = $caption;
         }
         $jobs[$id] = $job;
     }
@@ -510,7 +521,7 @@ function submit(): void {
         finish('submit', 'The submission could not be saved.');
     }
     $source = ['paste' => base64_encode($raw), 'document' => $document ? [
-        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count, 'docx_layout' => 2,
+        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count, 'docx_layout' => 2, 'docx_captions' => true,
     ] : null];
     if (!add_post_meta($record, '_grit_source', $source, true) ||
         ($asset && !add_post_meta($record, '_grit_image', $asset, true)) ||
@@ -550,7 +561,8 @@ function dispatch_queued_post(int $record, string $id): void {
     }
     $site = sites()[$id] ?? null;
     $image = get_post_meta($record, '_grit_image', true);
-    $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media'])) ?
+    $needs_caption_support = !empty($job['image_caption']) || !empty($image['caption']);
+    $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media']) || $needs_caption_support) ?
         request($site, 'connection') : null;
     if ($capabilities !== null && (is_wp_error($capabilities) ||
         ((!empty($job['post']['tag_names']) || !empty($job['post']['category_names'])) && empty($capabilities['named_terms'])))) {
@@ -565,14 +577,27 @@ function dispatch_queued_post(int $record, string $id): void {
         update_post_meta($record, $meta, wp_slash($job));
         return;
     }
+    if ($needs_caption_support && empty($capabilities['image_captions'])) {
+        $job['state'] = 'Needs review';
+        $job['detail'] = 'Update the destination Connector to send image captions.';
+        update_post_meta($record, $meta, wp_slash($job));
+        return;
+    }
     $payload = ['post' => $job['post'], 'image' => $image ?: null];
     if (!empty($job['inline_refs'])) {
         $payload['inline_refs'] = $job['inline_refs'];
+        if (!empty($job['image_caption'])) {
+            $payload['inline_caption'] = $job['image_caption'];
+        }
     }
     if (!empty($job['document_media']) && $site) {
         $media = !empty($capabilities['document_media']) ?
-            document_media_for_delivery($record, $job['post']['content'], (bool) $image) :
+            document_media_for_delivery($record, $job['post']['content'], (bool) $image,
+                $job['image_title'] ?? '', $job['image_caption'] ?? '') :
             new \WP_Error('grit_docx_image', 'Update the destination Connector to 0.7.0 to send embedded Word images.');
+        if (!is_wp_error($media) && empty($capabilities['image_captions']) && array_filter(array_column($media['assets'], 'caption'))) {
+            $media = new \WP_Error('grit_image_caption', 'Update the destination Connector to send Word image captions.');
+        }
         if (is_wp_error($media)) {
             $job['state'] = 'Needs review';
             $job['detail'] = $media->get_error_message();

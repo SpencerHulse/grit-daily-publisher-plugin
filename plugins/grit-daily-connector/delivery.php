@@ -121,7 +121,8 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         'date_gmt', 'categories', 'tags', 'author', 'featured_media', 'category_names', 'tag_names'];
     $fields = array_intersect_key($post, array_flip($allowed));
     if (isset($fields['content']) && is_string($fields['content'])) {
-        $content = render_inline_media($fields['content'], (array) ($data['inline_refs'] ?? []));
+        $content = render_inline_media($fields['content'], (array) ($data['inline_refs'] ?? []),
+            sanitize_text_field($data['inline_caption'] ?? ''));
         if (is_wp_error($content)) {
             return $content;
         }
@@ -239,9 +240,14 @@ function operation_attachment(array $image, string $key, array &$receipt, string
         $upload->set_header('Content-Disposition', 'attachment; filename="' . $name . '"');
         $upload->set_header('Content-Type', sanitize_mime_type($image['mime'] ?? ''));
         $upload->set_body($binary);
+        $params = [];
         if (isset($image['alt'])) {
-            $upload->set_body_params(['alt_text' => sanitize_text_field($image['alt'])]);
+            $params['alt_text'] = sanitize_text_field($image['alt']);
         }
+        if (isset($image['caption'])) {
+            $params['caption'] = sanitize_text_field($image['caption']);
+        }
+        $upload->set_body_params($params);
         $result = rest_write_with_meta($upload, 'attachment', ['_grit_operation' => $operation]);
         if ($result->is_error()) {
             return $result->as_error();
@@ -298,7 +304,13 @@ function apply_document_media(array $post, array $document, string $key, array &
     if ($featured) {
         $post['featured_media'] = $attachments[$featured];
     }
-    $tags = new \WP_HTML_Tag_Processor($post['content']);
+    $credits = [];
+    foreach (array_intersect_key($assets, $used) as $slot => $image) {
+        if (empty($image['body_caption']) && !empty($image['caption'])) {
+            $credits[$slot] = sanitize_text_field($image['caption']);
+        }
+    }
+    $tags = new \WP_HTML_Tag_Processor(append_image_credits($post['content'], 'data-grit-doc-image', $credits));
     while ($tags->next_tag('IMG')) {
         $slot = $tags->get_attribute('data-grit-doc-image');
         if (!is_string($slot) || !isset($attachments[$slot])) {

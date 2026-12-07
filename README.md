@@ -41,6 +41,12 @@ Use **Edit and resend** on a delivered post to review the current destination ve
 
 See the [Grit Daily admin theme and sidebar guide](docs/grit-daily-admin.md) for reusable design tokens and the shared menu contract.
 
+## Image captions and filenames
+
+Set a **Default image caption** once per article, such as “Courtesy of Amber Goetz.” It fills in missing captions on uploaded featured and inline images. A Word paragraph styled **Caption** immediately after an image keeps its own caption. Featured captions are stored in the destination Media Library, and whether they appear above the article depends on the destination theme. Inline credits appear with the image.
+
+Word-imported filenames use the article title and the image’s document order, such as `article-title-featured.jpg` and `article-title-image-2.png`. Caption delivery requires Connector 0.8.5.
+
 ## Releases
 
 Run `bash scripts/package.sh` to build both installable ZIPs. Push a matching version tag such as `v0.1.0` to trigger the GitHub release workflow. Main branch pushes validate and package the plugins. Both active plugins offer **Check for updates** under **Plugins → Installed Plugins**. When a compatible update is available, use **Update now** on the plugin row. Update checks and downloads use public release assets and require the WordPress host to reach GitHub and its release asset servers. The dashboard also offers an opt-in setting for automatic updates. Private GitHub releases need a separate deployment method.

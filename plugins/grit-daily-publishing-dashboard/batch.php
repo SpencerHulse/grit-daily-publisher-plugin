@@ -36,7 +36,7 @@ function batch_upload(string $field, int $index, int $limit) {
 function batch_document(array $file) {
     $extension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
     if ($extension === 'docx') {
-        $doc = read_docx($file['path']);
+        $doc = read_docx($file['path'], capture_captions: true);
         if (is_wp_error($doc)) {
             return $doc;
         }
@@ -76,7 +76,7 @@ function import_batch(): void {
         $record = wp_insert_post([
             'post_type' => 'grit_submission', 'post_status' => 'draft', 'post_author' => get_current_user_id(),
             'post_title' => wp_slash($title ?: 'Untitled article'), 'post_content' => wp_slash($document['body']),
-            'meta_input' => ['_grit_batch_source' => ['name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'], 'docx_layout' => 2]],
+            'meta_input' => ['_grit_batch_source' => ['name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'], 'docx_layout' => 2, 'docx_captions' => true]],
         ], true);
         if (is_wp_error($record)) {
             $errors[] = $file['name'] . ': Could not save the imported document.';
@@ -136,6 +136,10 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
     if (is_wp_error($asset)) {
         return $asset;
     }
+    $caption = sanitize_text_field($fields['image_caption'] ?? '');
+    if ($asset && $caption !== '') {
+        $asset['caption'] = $caption;
+    }
     $lock = 'grit_batch_queue_' . $id;
     if (!add_option($lock, '1', '', false)) {
         return new \WP_Error('grit_batch', 'This article is already being queued.');
@@ -159,6 +163,10 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
         foreach ($jobs as $account => &$job) {
             if (!empty($source['images'])) {
                 $job['document_media'] = true;
+                $job['image_title'] = $title;
+                if ($caption !== '') {
+                    $job['image_caption'] = $caption;
+                }
             }
             $key = '_grit_job_' . $account;
             $existing = get_post_meta($id, $key, true);
@@ -296,6 +304,8 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     field('Title', $prefix . '[title]', value: $title);
     field('Slug', $prefix . '[slug]', value: $saved['slug'] ?? sanitize_title($title));
     printf('<p class="grit-field"><label><span>Featured image</span><input type="file" name="images[%d]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p></div>', $id);
+    field('Default image caption (optional)', $prefix . '[image_caption]', value: sanitize_text_field($saved['image_caption'] ?? ''));
+    echo '<p class="description">One credit for this article’s images. Example: Courtesy of Amber Goetz.</p>';
     if ($sites) {
         printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json data-grit-author-nonce="%s">',
             esc_attr($prefix), esc_attr(wp_create_nonce('grit_search_authors')));

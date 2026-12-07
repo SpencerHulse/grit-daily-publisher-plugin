@@ -49,7 +49,7 @@ function docx_relationships(\ZipArchive $zip): array {
     return [$paths, $links];
 }
 
-function read_docx(string $path, bool $legacy_order = false) {
+function read_docx(string $path, bool $legacy_order = false, bool $capture_captions = false) {
     if (!class_exists('ZipArchive') || !class_exists('DOMDocument')) {
         return new \WP_Error('grit_docx', 'DOCX import requires PHP ZIP and DOM.');
     }
@@ -62,7 +62,7 @@ function read_docx(string $path, bool $legacy_order = false) {
         if (!$xml) {
             return new \WP_Error('grit_docx', 'The Word document has unreadable or oversized content.');
         }
-        return docx_article($zip, $xml, $legacy_order);
+        return docx_article($zip, $xml, $legacy_order, $capture_captions);
     } finally {
         $zip->close();
     }
@@ -86,7 +86,7 @@ function docx_is_visible(\DOMNode $node, \DOMNode $scope, \DOMXPath $xpath): boo
     return true;
 }
 
-function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
+function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, bool $capture_captions) {
     $xpath = new \DOMXPath($doc);
     $strict = $doc->documentElement?->namespaceURI === 'http://purl.oclc.org/ooxml/wordprocessingml/main';
     $namespaces = [
@@ -115,6 +115,7 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
     $total = 0;
     $featured = '';
     $body = [];
+    $previous_image = null;
     $run_query = $legacy_order ? 'w:r | w:hyperlink/w:r' : './/w:r | .//w:bookmarkStart';
     $node_query = $legacy_order ? 'w:t | w:br | w:tab | w:drawing | w:pict' :
         './/w:t[not(ancestor::w:drawing or ancestor::w:pict)] |
@@ -128,6 +129,7 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
         $style = $xpath->evaluate('string(w:pPr/w:pStyle/@w:val)', $paragraph);
         $element = preg_match('/^Heading([1-6])$/iD', $style, $heading) ? 'h' . $heading[1] : 'p';
         $text = '';
+        $paragraph_image = null;
         $open_link = '';
         $fields = [];
         foreach ($xpath->query($run_query, $paragraph) as $run) {
@@ -185,6 +187,7 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
                         ];
                     }
                     $key = $keys[$path];
+                    $paragraph_image = ['key' => $key, 'inline' => $featured !== ''];
                     if (!$featured) {
                         $featured = $key;
                     } else {
@@ -215,9 +218,22 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order) {
         if ($open_link !== '') {
             $text .= '</a>';
         }
+        if ($capture_captions && $previous_image && !$paragraph_image && strcasecmp($style, 'Caption') === 0) {
+            $caption = sanitize_text_field(html_entity_decode(wp_strip_all_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if ($caption !== '') {
+                $key = $previous_image['key'];
+                $assets[$key]['caption'] = $assets[$key]['caption'] ?? $caption;
+                if ($previous_image['inline']) {
+                    $assets[$key]['body_caption'] = true;
+                } else {
+                    $text = '';
+                }
+            }
+        }
         if ($text !== '') {
             $body[] = '<' . $element . '>' . $text . '</' . $element . '>';
         }
+        $previous_image = $paragraph_image;
     }
     if (!$legacy_order) {
         foreach ($xpath->query('/w:document/w:body//a:blip/@r:embed | /w:document/w:body//v:imagedata/@r:id |
@@ -239,7 +255,7 @@ function docx_image_filename(string $path, string $mime): string {
     return $stem . '.' . ($mime === 'image/jpeg' ? 'jpg' : substr($mime, 6));
 }
 
-function document_media_for_delivery(int $record, string $content, bool $has_replacement) {
+function document_media_for_delivery(int $record, string $content, bool $has_replacement, string $title = '', string $caption = '') {
     $source = get_post_meta($record, '_grit_source', true);
     $encoded = $source['document']['bytes'] ?? '';
     $bytes = is_string($encoded) ? base64_decode($encoded, true) : false;
@@ -249,7 +265,7 @@ function document_media_for_delivery(int $record, string $content, bool $has_rep
     }
     try {
         $doc = file_put_contents($temporary, $bytes) === strlen($bytes) ?
-            read_docx($temporary, empty($source['document']['docx_layout'])) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
+            read_docx($temporary, empty($source['document']['docx_layout']), !empty($source['document']['docx_captions'])) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
     } finally {
         unlink($temporary);
     }
@@ -270,5 +286,17 @@ function document_media_for_delivery(int $record, string $content, bool $has_rep
         }
         $required[$key] = true;
     }
-    return ['featured' => $featured, 'assets' => array_intersect_key($doc['assets'], $required)];
+    $assets = array_intersect_key($doc['assets'], $required);
+    if ($title !== '') {
+        $stem = substr(sanitize_file_name(sanitize_title($title)), 0, 80) ?: 'article';
+        foreach ($assets as $key => &$asset) {
+            $role = $key === $featured ? 'featured' : 'image-' . substr($key, 4);
+            $asset['name'] = $stem . '-' . $role . '.' . pathinfo($asset['name'], PATHINFO_EXTENSION);
+            if ($caption !== '' && empty($asset['caption'])) {
+                $asset['caption'] = $caption;
+            }
+        }
+        unset($asset);
+    }
+    return ['featured' => $featured, 'assets' => $assets];
 }

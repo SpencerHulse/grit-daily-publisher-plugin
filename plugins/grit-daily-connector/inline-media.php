@@ -123,7 +123,28 @@ function receive_inline_image(\WP_REST_Request $request) {
     }
 }
 
-function render_inline_media(string $html, array $references) {
+function append_image_credits(string $html, string $attribute, array $credits): string {
+    if (!$credits) {
+        return $html;
+    }
+    $pattern = <<<'REGEX'
+~<img\b(?:[^>"']|"[^"]*"|'[^']*')*>~i
+REGEX;
+    return preg_replace_callback($pattern, static function (array $match) use ($attribute, $credits): string {
+        $tag = new \WP_HTML_Tag_Processor($match[0]);
+        $tag->next_tag('IMG');
+        $key = $tag->get_attribute($attribute);
+        if (!is_string($key) || empty($credits[$key])) {
+            return $match[0];
+        }
+        return $match[0] . '<br><small class="grit-image-credit">' . esc_html($credits[$key]) . '</small>';
+    }, $html) ?? $html;
+}
+
+function render_inline_media(string $html, array $references, string $caption = '') {
+    if ($caption !== '') {
+        $html = append_image_credits($html, 'data-grit-inline', array_fill_keys(array_keys($references), $caption));
+    }
     $images = new \WP_HTML_Tag_Processor($html);
     $urls = [];
     while ($images->next_tag('IMG')) {
@@ -142,6 +163,12 @@ function render_inline_media(string $html, array $references) {
             if (!$attachment || !$url || (int) $attachment->post_author !== get_current_user_id() ||
                 get_post_meta($id, '_grit_inline_media', true) !== '1' || get_post_status($id) === 'trash') {
                 return delivery_error('grit_inline_missing', 'An inline image is missing from this destination.', 400);
+            }
+            if ($caption !== '' && trim($attachment->post_excerpt) === '') {
+                $updated = wp_update_post(['ID' => $id, 'post_excerpt' => wp_slash($caption)], true);
+                if (is_wp_error($updated)) {
+                    return $updated;
+                }
             }
             $urls[$reference] = [$url, $id];
         }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.5
+
+- Added one optional default image caption per article while honoring standard captions in Word documents.
+- Named Word-imported attachments after the article title and their position in the document.
+
 ## 0.8.4
 
 - Added searchable author names in Batch Upload, including live results from the selected outlet.
