@@ -40,20 +40,23 @@ function batch_document(array $file) {
         if (is_wp_error($doc)) {
             return $doc;
         }
-        $source = $doc['body'];
+        [$title, $source] = split_word_article($doc['body']);
     } elseif ($extension === 'txt' && !str_contains($file['bytes'], chr(0)) && preg_match('//u', $file['bytes'])) {
-        $source = esc_html(preg_replace('/^\xEF\xBB\xBF/', '', $file['bytes']));
+        [$title, $source] = split_text_article($file['bytes']);
     } else {
         $source = new \WP_Error('grit_document', 'Choose a Word .docx file or a UTF-8 .txt file.');
     }
     if (is_wp_error($source)) {
         return $source;
     }
+    if ($title === '') {
+        return new \WP_Error('grit_document', 'Put the article title on the first text line of the document.');
+    }
     $body = normalize_article($source);
     if (trim(wp_strip_all_tags($body)) === '' || strlen($body) > BATCH_BODY_LIMIT) {
         return new \WP_Error('grit_document', 'The article body is empty or exceeds 256 KB of imported text.');
     }
-    return ['body' => $body, 'images' => count($doc['assets'] ?? [])];
+    return ['title' => $title, 'body' => $body, 'images' => count($doc['assets'] ?? [])];
 }
 
 function import_batch(): void {
@@ -72,10 +75,9 @@ function import_batch(): void {
                 (is_wp_error($document) ? $document->get_error_message() : 'No file received.');
             continue;
         }
-        $title = sanitize_text_field(str_replace(['_', '-'], ' ', pathinfo($file['name'], PATHINFO_FILENAME)));
         $record = wp_insert_post([
             'post_type' => 'grit_submission', 'post_status' => 'draft', 'post_author' => get_current_user_id(),
-            'post_title' => wp_slash($title ?: 'Untitled article'), 'post_content' => wp_slash($document['body']),
+            'post_title' => wp_slash($document['title']), 'post_content' => wp_slash($document['body']),
             'meta_input' => ['_grit_batch_source' => ['name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'], 'docx_layout' => 2, 'docx_captions' => true]],
         ], true);
         if (is_wp_error($record)) {

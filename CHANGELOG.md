@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.6
+
+- Added Send all to start every queued delivery from Recent Publications while honoring its selected status.
+- Used the first text line as the default title for Word and text imports and removed that line from the body.
+
 ## 0.8.5
 
 - Added one optional default image caption per article while honoring standard captions in Word documents.

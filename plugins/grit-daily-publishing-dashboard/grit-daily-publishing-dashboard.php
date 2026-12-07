@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.5
+ * Version: 0.8.6
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -36,7 +36,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.4', true);
             }
             if (($_GET['tab'] ?? '') === 'publications') {
-                wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.3', true);
+                wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.6', true);
             }
             if (($_GET['tab'] ?? '') === 'batch') {
                 wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.4', true);
@@ -99,6 +99,7 @@ function sites(): array {
 require __DIR__ . '/destinations.php';
 require __DIR__ . '/publications.php';
 require __DIR__ . '/docx.php';
+require __DIR__ . '/document-title.php';
 require __DIR__ . '/docx-links.php';
 require __DIR__ . '/batch.php';
 require __DIR__ . '/revisions.php';
@@ -260,13 +261,13 @@ function submission_screen(): void {
     $sites = sites();
     form('grit_submit');
     echo '<div class="grit-layout"><section class="grit-panel grit-article"><h2>Article</h2>';
-    field('Title', 'title', 'text', true);
+    field('Title (optional with a source document)', 'title');
     field('Slug', 'slug');
     echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p>';
     inline_image_button('grit_content');
     wp_editor('', 'grit_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
-    echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). A Word file supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
+    echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). The first line becomes the title when the document supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
     echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · Up to 5 MB</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div>';
     field('Default image caption (optional)', 'image_caption');
     echo '<p class="description">Example: Courtesy of Amber Goetz.</p></section>';
@@ -440,11 +441,12 @@ function submit(): void {
     authorize('grit_submit');
     $title = sanitize_text_field(input('title'));
     $raw = input('content');
-    if (!$title || input('confirm') !== '1' || strlen($raw) > MB_IN_BYTES) {
+    if (input('confirm') !== '1' || strlen($raw) > MB_IN_BYTES) {
         finish('submit', 'Supply a title, review the submission, and keep the article body under 1 MB.');
     }
     $document = uploaded('document', 2 * MB_IN_BYTES);
     $source = $raw;
+    $document_title = '';
     $image_count = 0;
     if ($document) {
         $extension = strtolower(pathinfo($document['name'], PATHINFO_EXTENSION));
@@ -453,14 +455,18 @@ function submit(): void {
             if (is_wp_error($doc)) {
                 finish('submit', $doc->get_error_message());
             }
-            $source = $doc['body'];
+            [$document_title, $source] = split_word_article($doc['body']);
             $image_count = count($doc['assets']);
         } elseif ($extension !== 'txt' || strlen($document['bytes']) > MB_IN_BYTES ||
             str_contains($document['bytes'], chr(0)) || !preg_match('//u', $document['bytes'])) {
             finish('submit', 'Upload a Word (.docx) or UTF-8 text (.txt) document. Text files can be up to 1 MB.');
         } elseif (trim($raw) === '') {
-            $source = esc_html($document['bytes']);
+            [$document_title, $source] = split_text_article($document['bytes']);
         }
+    }
+    $title = $title ?: $document_title;
+    if ($title === '') {
+        finish('submit', 'Enter a title or upload a document with a headline on its first line.');
     }
     $content = normalize_article(mark_inline_images($source));
     if (trim(wp_strip_all_tags($content)) === '') {

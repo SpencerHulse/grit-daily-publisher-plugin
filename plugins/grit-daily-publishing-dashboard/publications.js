@@ -46,3 +46,59 @@
         window.location.reload();
     });
 })();
+
+(() => {
+    const panel = document.querySelector('[data-grit-send-all]');
+    if (!panel) return;
+    const button = panel.querySelector('[data-grit-send-all-button]');
+    const status = panel.querySelector('[data-grit-send-all-status]');
+    const summaryKey = 'grit-send-all-result';
+    panel.hidden = false;
+    try {
+        status.textContent = sessionStorage.getItem(summaryKey) || '';
+        sessionStorage.removeItem(summaryKey);
+    } catch {}
+
+    async function request(action, fields = {}) {
+        const response = await fetch(window.ajaxurl, {
+            method: 'POST',
+            body: new URLSearchParams({action, nonce: button.dataset.gritNonce, ...fields}),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error('Could not reach the delivery queue.');
+        return result.data;
+    }
+
+    button.addEventListener('click', async () => {
+        button.disabled = true;
+        status.textContent = 'Finding queued deliveries…';
+        try {
+            const jobs = await request('grit_queued_deliveries');
+            if (!jobs.length) {
+                status.textContent = 'No queued deliveries to send.';
+                return;
+            }
+            const counts = {sent: 0, review: 0, skipped: 0, waiting: 0};
+            for (const [index, job] of jobs.entries()) {
+                status.textContent = 'Sending ' + (index + 1) + ' of ' + jobs.length + ' deliveries…';
+                try {
+                    const result = await request('grit_send_queued_delivery', job);
+                    counts[result.state]++;
+                } catch {
+                    counts.waiting++;
+                }
+            }
+            const summary = counts.sent + ' sent, ' + counts.review + ' need review, ' +
+                counts.waiting + ' unconfirmed, ' + counts.skipped + ' skipped.';
+            status.textContent = summary;
+            try {
+                sessionStorage.setItem(summaryKey, summary);
+                window.location.reload();
+            } catch {}
+        } catch (error) {
+            status.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+})();

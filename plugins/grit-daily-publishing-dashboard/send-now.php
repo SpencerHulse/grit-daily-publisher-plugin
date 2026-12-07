@@ -32,23 +32,78 @@ function send_now(): void {
     $destination = sanitize_key(input('destination'));
     authorize('grit_send_' . $record . '_' . $destination);
     $return_to = input('return_to') === 'publications' ? 'publications' : 'submit#grit-history';
+    $result = send_queued_delivery($record, $destination);
+    finish($return_to, $result['message']);
+}
+
+add_action('wp_ajax_grit_queued_deliveries', __NAMESPACE__ . '\queued_deliveries_ajax');
+add_action('wp_ajax_grit_send_queued_delivery', __NAMESPACE__ . '\send_queued_delivery_ajax');
+
+function authorize_bulk_send(): void {
+    if (!current_user_can(CAPABILITY)) {
+        wp_send_json_error('Administrator access is required.', 403);
+    }
+    check_ajax_referer('grit_send_all', 'nonce');
+}
+
+function queued_deliveries_ajax(): void {
+    authorize_bulk_send();
+    $queued = serialize('state') . serialize('Queued');
+    $records = get_posts([
+        'post_type' => 'grit_submission', 'post_status' => 'private', 'fields' => 'ids',
+        'numberposts' => -1, 'order' => 'ASC', 'orderby' => 'ID',
+        'meta_query' => [
+            'relation' => 'OR',
+            ['key' => '_grit_job_', 'compare_key' => 'LIKE', 'value' => $queued, 'compare' => 'LIKE'],
+            ['key' => '_grit_revision_', 'compare_key' => 'LIKE', 'value' => $queued, 'compare' => 'LIKE'],
+        ],
+    ]);
+    $sites = sites();
+    $deliveries = [];
+    foreach ($records as $record) {
+        foreach ((array) get_post_meta($record, '_grit_deliveries', true) as $destination) {
+            if (isset($sites[$destination]) && queued_delivery_type((int) $record, $destination)) {
+                $deliveries[] = ['record' => (int) $record, 'destination' => $destination];
+            }
+        }
+    }
+    wp_send_json_success($deliveries);
+}
+
+function send_queued_delivery_ajax(): void {
+    authorize_bulk_send();
+    wp_send_json_success(send_queued_delivery(absint(input('record')), sanitize_key(input('destination'))));
+}
+
+function queued_delivery_type(int $record, string $destination): ?string {
     $job = delivery_job_for($record, $destination);
-    if (!$job || !isset(sites()[$destination])) {
-        finish($return_to, 'That delivery is no longer available.');
+    if (($job['state'] ?? '') === 'Queued') {
+        return 'job';
     }
-    $revision = get_post_meta($record, '_grit_revision_' . $destination, true);
-    $editing = $job['state'] === 'Delivered' && is_array($revision) && ($revision['state'] ?? '') === 'Queued';
-    if (!$editing && $job['state'] !== 'Queued') {
-        finish($return_to, 'That delivery is no longer queued.');
+    if (($job['state'] ?? '') === 'Delivered') {
+        $revision = get_post_meta($record, '_grit_revision_' . $destination, true);
+        if (($revision['state'] ?? '') === 'Queued') {
+            return 'revision';
+        }
     }
-    $finished = $editing ? dispatch_revision($record, $destination) : dispatch($record, $destination);
+    return null;
+}
+
+function send_queued_delivery(int $record, string $destination): array {
+    $type = isset(sites()[$destination]) ? queued_delivery_type($record, $destination) : null;
+    if (!$type) {
+        return ['state' => 'skipped', 'message' => 'That delivery is no longer queued or is unavailable.'];
+    }
+    $finished = $type === 'revision' ? dispatch_revision($record, $destination) : dispatch($record, $destination);
     if (!$finished) {
-        finish($return_to, 'The delivery could not start now. If it is already sending, refresh to check the result.');
+        return ['state' => 'waiting', 'message' => 'The delivery could not start now. If it is already sending, refresh to check the result.'];
     }
-    $key = ($editing ? '_grit_revision_' : '_grit_job_') . $destination;
-    $result = get_post_meta($record, $key, true);
-    if (is_array($result) && in_array($result['state'], ['Delivered', 'Needs review'], true)) {
-        finish($return_to, ($result['state'] === 'Delivered' ? 'Sent. ' : 'Needs review. ') . $result['detail']);
+    $result = get_post_meta($record, '_grit_' . $type . '_' . $destination, true);
+    if (($result['state'] ?? '') === 'Delivered') {
+        return ['state' => 'sent', 'message' => 'Sent. ' . $result['detail']];
     }
-    finish($return_to, 'Check Recent submissions for the latest delivery status.');
+    if (($result['state'] ?? '') === 'Needs review') {
+        return ['state' => 'review', 'message' => 'Needs review. ' . $result['detail']];
+    }
+    return ['state' => 'waiting', 'message' => 'Check Recent Publications for the latest delivery status.'];
 }

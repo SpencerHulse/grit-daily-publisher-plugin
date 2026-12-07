@@ -11,7 +11,7 @@ Install the dashboard ZIP on the central WordPress site and the connector ZIP on
 
 The image becomes an attachment in each selected destination's Media Library and is assigned as the featured image. WordPress handles the destination's permission and file checks. This release supports JPEG, PNG, GIF and WebP up to 5 MB. Images pasted in the editor remain links to their existing URLs.
 
-**Recent Publications** shows queued deliveries, drafts, scheduled posts, and live destination links for recent submissions. Use **Refresh** to check destination statuses or **Send now** to start a queued delivery from this tab. Live links use the permalink returned by WordPress.
+**Recent Publications** shows queued deliveries, drafts, scheduled posts, and live destination links for recent submissions. Use **Refresh** to check destination statuses, **Send now** for one queued delivery, or **Send all** for every queued delivery. Keep the tab open while sending. The chosen statuses still apply. Live links use the permalink returned by WordPress.
 
 ## Inline images from your computer
 
@@ -25,7 +25,7 @@ Open **Batch Upload** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) f
 
 When you upload a Word file in **Submit Article** or **Batch Upload**, its first embedded image becomes the featured image and is removed from the body. The remaining images stay in document order. You can explicitly choose a different featured image during review. Word images require Connector 0.7.0. The original document is retained as before, and extracted images become Media Library attachments on the destinations only. Use JPEG, PNG, GIF, or WebP for up to nine distinct embedded images with a combined limit of 5 MB.
 
-For each article, select one or more outlets. Review each selected outlet’s publishing account, title or slug override, categories, author, SEO description, and status. The article body and optional featured image are shared across those deliveries. Categories and author shortcuts come from Settings for that destination. In Batch Upload, type an author’s name to filter saved choices and search the outlet’s current author directory. Live search requires Connector 0.8.4. An optional SEO meta description requires Connector 0.3.0 or later and Yoast SEO or Rank Math on the destination. Each selected article is queued independently after you confirm the review.
+The first text line in each document becomes its editable article title and is removed from the body. For each article, select one or more outlets. Review each selected outlet’s publishing account, title or slug override, categories, author, SEO description, and status. The article body and optional featured image are shared across those deliveries. Categories and author shortcuts come from Settings for that destination. In Batch Upload, type an author’s name to filter saved choices and search the outlet’s current author directory. Live search requires Connector 0.8.4. An optional SEO meta description requires Connector 0.3.0 or later and Yoast SEO or Rank Math on the destination. Each selected article is queued independently after you confirm the review.
 
 ## Edit by URL
 

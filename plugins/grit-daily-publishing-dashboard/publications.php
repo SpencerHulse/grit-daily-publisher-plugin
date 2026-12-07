@@ -125,6 +125,8 @@ function publications_screen(): void {
     echo '<section class="grit-panel grit-publications"><h2>Recent Publications</h2>';
     printf('<form method="get" action="%s" data-grit-publication-refresh data-grit-nonce="%s"><input type="hidden" name="page" value="%s"><input type="hidden" name="tab" value="publications"><button class="button" type="submit">Refresh</button> <span aria-live="polite" data-grit-refresh-status></span></form>',
         esc_url(admin_url('admin.php')), esc_attr(wp_create_nonce('grit_refresh_publication')), esc_attr(PAGE));
+    printf('<p data-grit-send-all hidden><button type="button" class="button button-primary" data-grit-send-all-button data-grit-nonce="%s">Send all</button> <span aria-live="polite" data-grit-send-all-status></span></p>',
+        esc_attr(wp_create_nonce('grit_send_all')));
     echo '<h3>Awaiting publication</h3>';
     if ($waiting) {
         echo '<p>Use Send now to send a queued delivery immediately with its selected status.</p><ul class="grit-publication-list">';
