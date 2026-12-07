@@ -467,3 +467,38 @@
 .grit-dashboard .grit-editor-label + .wp-editor-wrap + .grit-check {
     margin-top: 10px;
 }
+
+.grit-dashboard .grit-outlet-list {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.grit-dashboard .grit-outlet-list legend {
+    margin-bottom: 8px;
+    padding: 0;
+    font-weight: 700;
+}
+
+.grit-dashboard .grit-outlet-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+    gap: 6px;
+}
+
+.grit-dashboard .grit-outlet-grid label {
+    min-width: 0;
+    align-items: center;
+    padding: 7px 9px;
+    border: 1px solid var(--grit-rule);
+    border-radius: 6px;
+    background: var(--grit-surface);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.grit-dashboard .grit-outlet-grid label:has(input:checked) {
+    border-color: var(--grit-accent);
+    background: var(--grit-tint);
+}

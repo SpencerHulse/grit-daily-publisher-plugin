@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- Start with a compact outlet checklist and reveal publishing settings for the selected sites.
+
 ## 0.7.1
 
 - Use the uploaded Word document as the source even when the article editor contains text.

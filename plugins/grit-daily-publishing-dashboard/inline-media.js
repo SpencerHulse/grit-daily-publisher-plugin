@@ -70,7 +70,7 @@
             event.preventDefault();
             if (uploading) return;
             const destinations = form.elements.destination ? [form.elements.destination.value] :
-                Array.from(form.querySelectorAll('select[name$="[account]"]'), select => select.value).filter(Boolean);
+                Array.from(form.querySelectorAll('select[name$="[account]"]:enabled'), select => select.value).filter(Boolean);
             if (!destinations.length) {
                 status.textContent = 'Choose a destination before uploading inline images.';
                 return;

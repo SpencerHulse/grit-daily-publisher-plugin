@@ -108,12 +108,20 @@ function destination_settings(): void {
 
 function destination_picker(array $sites): void {
     $all = saved_choices();
-    foreach (destination_groups($sites) as $group => $accounts) {
+    $groups = destination_groups($sites);
+    echo '<div data-grit-destinations><fieldset class="grit-outlet-list" data-grit-outlets hidden><legend>Choose outlets</legend><div class="grit-outlet-grid">';
+    foreach ($groups as $group => $accounts) {
+        $site = reset($accounts);
+        printf('<label class="grit-check"><input type="checkbox" data-grit-outlet aria-controls="grit-destination-%s"><span>%s</span></label>',
+            esc_attr($group), esc_html($site['label']));
+    }
+    echo '</div><p class="description" data-grit-outlet-count aria-live="polite"></p></fieldset>';
+    foreach ($groups as $group => $accounts) {
         $site = reset($accounts);
         $prefix = 'destination[' . $group . ']';
         $saved = $all[$group] ?? [];
-        echo '<fieldset class="grit-destination"><legend>' . esc_html($site['label']) . '</legend>';
-        printf('<p class="grit-field"><label><span>Publishing account <small>%s</small></span><select name="%s"><option value="">Skip this site</option>',
+        printf('<fieldset class="grit-destination" id="grit-destination-%s"><legend>%s</legend>', esc_attr($group), esc_html($site['label']));
+        printf('<p class="grit-field"><label><span>Publishing account <small>%s</small></span><select name="%s" data-grit-publishing-account><option value="">Skip this site</option>',
             esc_html($site['url']), esc_attr($prefix . '[account]'));
         foreach ($accounts as $id => $account) {
             printf('<option value="%s">%s</option>', esc_attr($id), esc_html($account['label'] . ' — ' . $account['user']));
@@ -149,4 +157,5 @@ function destination_picker(array $sites): void {
         field('Scheduled date and time (UTC)', $prefix . '[date]', 'datetime-local');
         echo '</details></fieldset>';
     }
+    echo '</div>';
 }
