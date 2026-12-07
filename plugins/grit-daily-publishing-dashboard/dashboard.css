@@ -406,3 +406,33 @@
         margin-inline-start: 0;
     }
 }
+
+.grit-dashboard .grit-publication-list {
+    margin: 18px 0 0;
+}
+
+.grit-dashboard .grit-publication-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px 24px;
+    margin: 0;
+    padding: 14px 0;
+    border-top: 1px solid var(--grit-rule);
+    overflow-wrap: anywhere;
+}
+
+.grit-dashboard .grit-publication-list h3 {
+    margin: 0 0 4px;
+    font: 700 17px var(--grit-display);
+}
+
+.grit-dashboard .grit-publication-list a {
+    color: var(--grit-accent);
+}
+
+@media (max-width: 600px) {
+    .grit-dashboard .grit-publication-list li {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

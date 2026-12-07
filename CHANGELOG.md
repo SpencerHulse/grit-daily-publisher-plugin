@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Added a Recent Publications tab with a separate permalink for each destination and background checks for delivered drafts and scheduled posts.
+
 ## 0.2.2
 
 - Added author and description metadata to both plugins in WordPress.

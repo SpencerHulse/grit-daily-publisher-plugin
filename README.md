@@ -11,6 +11,8 @@ Install the dashboard ZIP on the central WordPress site and the connector ZIP on
 
 The image becomes an attachment in each selected destination's Media Library and is assigned as the featured image. WordPress handles the destination's permission and file checks. This release supports JPEG, PNG, GIF and WebP up to 5 MB. Images pasted in the editor remain links to their existing URLs.
 
+**Recent Publications** shows the live destination links for recent submissions. It uses the permalink returned by WordPress and checks delivered drafts and scheduled posts in the background when you open the tab. Refresh the tab after WordPress has had time to run its queue.
+
 ## Releases
 
 Run `bash scripts/package.sh` to build both installable ZIPs. Push a matching version tag such as `v0.1.0` to trigger the GitHub release workflow. Main branch pushes validate and package the plugins. Both active plugins offer **Check for updates** under **Plugins → Installed Plugins**. When a compatible update is available, use **Update now** on the plugin row. Update checks and downloads use public release assets and require the WordPress host to reach GitHub and its release asset servers. The dashboard also offers an opt-in setting for automatic updates. Private GitHub releases need a separate deployment method.

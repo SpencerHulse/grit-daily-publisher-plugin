@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.2.2
+ * Version: 0.2.3
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -23,7 +23,7 @@ add_action('admin_menu', static function () {
 });
 add_action('admin_enqueue_scripts', static function (string $hook) {
     if ($hook === 'toplevel_page_' . PAGE) {
-        wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.2.1');
+        wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.2.3');
     }
 });
 add_action('admin_post_grit_settings', __NAMESPACE__ . '\settings');
@@ -62,8 +62,9 @@ function sites(): array {
 }
 
 require __DIR__ . '/destinations.php';
+require __DIR__ . '/publications.php';
 
-function request(array $site, string $route, ?array $body = null) {
+function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1') {
     $secret = base64_decode($site['secret'], true);
     if (!function_exists('sodium_crypto_secretbox_open') || !$secret || strlen($secret) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
         return new \WP_Error('grit_credential', 'Save a new destination credential.');
@@ -73,7 +74,8 @@ function request(array $site, string $route, ?array $body = null) {
     if ($password === false) {
         return new \WP_Error('grit_credential', 'Save a new credential after rotating the WordPress salts.');
     }
-    $response = wp_safe_remote_request(add_query_arg('rest_route', '/grit-daily/v1/' . $route, $site['url'] . '/'), [
+    $url = add_query_arg(['rest_route' => '/' . $namespace . '/' . $route] + $query, $site['url'] . '/');
+    $response = wp_safe_remote_request($url, [
         'method' => $body === null ? 'GET' : 'POST',
         'redirection' => 0,
         'timeout' => 25,
@@ -153,12 +155,14 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tab = isset($_GET['tab']) && $_GET['tab'] === 'settings' ? 'settings' : 'submit';
+    $tabs = ['submit' => 'Submit Article', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
+    $requested_tab = $_GET['tab'] ?? 'submit';
+    $tab = is_string($requested_tab) && isset($tabs[$requested_tab]) ? $requested_tab : 'submit';
     $notice = get_transient('grit_notice_' . get_current_user_id());
     delete_transient('grit_notice_' . get_current_user_id());
     echo '<div class="wrap grit-dashboard"><header class="grit-masthead"><h1><span>Grit Daily</span> Publishing Dashboard</h1></header>';
     echo '<nav class="grit-nav" aria-label="Publishing dashboard">';
-    foreach (['submit' => 'Submit Article', 'settings' => 'Settings'] as $id => $title) {
+    foreach ($tabs as $id => $title) {
         printf('<a href="%s"%s>%s</a>', esc_url(admin_url('admin.php?page=' . PAGE . '&tab=' . $id)),
             $tab === $id ? ' aria-current="page"' : '', esc_html($title));
     }
@@ -168,6 +172,8 @@ function screen(): void {
     }
     if ($tab === 'settings') {
         settings_screen();
+    } elseif ($tab === 'publications') {
+        publications_screen();
     } else {
         submission_screen();
     }
@@ -423,8 +429,7 @@ function dispatch(int $record, string $id): void {
         $job['detail'] = is_wp_error($result) ? $result->get_error_message() : 'Destination did not confirm a post ID.';
     } else {
         $job['state'] = 'Delivered';
-        $job['detail'] = 'Post #' . absint($result['id']) . ' (' . sanitize_key($result['status'] ?? '') . ')';
-        $job['link'] = esc_url_raw($result['link'] ?? '');
+        $job = record_remote_post($job, $site, $result);
     }
     update_post_meta($record, $meta, wp_slash($job));
 }
