@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.7
+
+- Added search, reversible hiding, and new-tab links to Recent Publications.
+- Read Apple News share links from destinations running Publish to Apple News.
+
 ## 0.8.6
 
 - Added Send all to start every queued delivery from Recent Publications while honoring its selected status.

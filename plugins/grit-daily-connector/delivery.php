@@ -32,7 +32,36 @@ function delivery_snapshot(int $id): array {
 }
 
 function delivery_result(int $id): array {
-    return array_intersect_key(delivery_snapshot($id), array_flip(['id', 'link', 'slug', 'status', 'date_gmt', 'featured_media', 'version']));
+    return array_intersect_key(delivery_snapshot($id), array_flip(['id', 'link', 'slug', 'status', 'date_gmt', 'featured_media', 'version'])) +
+        apple_news_publication($id);
+}
+
+function publication_status(\WP_REST_Request $request) {
+    $id = (int) $request['id'];
+    $post = get_post($id);
+    if (!$post || $post->post_type !== 'post') {
+        return delivery_error('rest_post_invalid_id', 'The post was not found.', 404);
+    }
+    if (!current_user_can('edit_post', $id)) {
+        return delivery_error('rest_forbidden', 'The account cannot access this post.', 403);
+    }
+    return [
+        'id' => $id, 'status' => $post->post_status, 'link' => get_permalink($id),
+        'slug' => $post->post_name, 'date_gmt' => $post->post_date_gmt,
+    ] + apple_news_publication($id);
+}
+
+function apple_news_publication(int $id): array {
+    $enabled = class_exists('Apple_News', false);
+    $url = '';
+    if ($enabled && get_post_status($id) === 'publish' && !get_post_meta($id, 'apple_news_api_deleted', true) &&
+        get_transient('apple_news_post_state_' . $id) !== 'TAKEN_DOWN') {
+        $stored = get_post_meta($id, 'apple_news_api_share_url', true);
+        if (is_string($stored) && in_array(strtolower((string) wp_parse_url($stored, PHP_URL_HOST)), ['apple.news', 'news.apple.com'], true)) {
+            $url = esc_url_raw($stored, ['https']);
+        }
+    }
+    return ['apple_news_enabled' => $enabled, 'apple_news_url' => $url];
 }
 
 function delivery_error(string $code, string $message, int $status): \WP_Error {

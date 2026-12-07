@@ -11,7 +11,7 @@ Install the dashboard ZIP on the central WordPress site and the connector ZIP on
 
 The image becomes an attachment in each selected destination's Media Library and is assigned as the featured image. WordPress handles the destination's permission and file checks. This release supports JPEG, PNG, GIF and WebP up to 5 MB. Images pasted in the editor remain links to their existing URLs.
 
-**Recent Publications** shows queued deliveries, drafts, scheduled posts, and live destination links for recent submissions. Use **Refresh** to check destination statuses, **Send now** for one queued delivery, or **Send all** for every queued delivery. Keep the tab open while sending. The chosen statuses still apply. Live links use the permalink returned by WordPress.
+**Recent Publications** shows queued deliveries, drafts, scheduled posts, and live destination links for recent submissions. Use **Refresh** to check destination statuses, **Send now** for one queued delivery, or **Send all** for every queued delivery. Keep the tab open while sending. The chosen statuses still apply. Search published articles by title, outlet, or URL, and use **Hide from recent** to remove an item from the list. **Show hidden items** lets you restore it. Live links open in a new tab. With Connector 0.8.7, outlets using Publish to Apple News also show the Apple News share URL when that plugin makes it available.
 
 ## Inline images from your computer
 
