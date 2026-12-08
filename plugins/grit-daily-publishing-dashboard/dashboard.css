@@ -503,7 +503,7 @@
     background: var(--grit-tint);
 }
 
-.grit-dashboard .grit-publication-actions:not(:empty) {
+.grit-dashboard .grit-publication-actions:not(:empty):not([hidden]) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

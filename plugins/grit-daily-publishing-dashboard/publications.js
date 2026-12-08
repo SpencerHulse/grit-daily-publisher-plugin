@@ -102,3 +102,81 @@
         }
     });
 })();
+
+(() => {
+    const panel = document.querySelector('[data-grit-bulk-drafts]');
+    if (!panel) return;
+
+    const choices = [...document.querySelectorAll('[data-grit-draft-choice]')];
+    if (!choices.length) return;
+
+    const selectPage = panel.querySelector('[data-grit-select-page]');
+    const publish = panel.querySelector('[data-grit-publish-selected]');
+    const status = panel.querySelector('[data-grit-bulk-status]');
+    const refresh = panel.querySelector('[data-grit-bulk-refresh]');
+    const results = document.querySelector('[data-grit-bulk-results]');
+    const available = () => choices.map(label => label.querySelector('input')).filter(box => !box.disabled);
+    const updateSelection = () => {
+        const boxes = available();
+        const count = boxes.filter(box => box.checked).length;
+        selectPage.disabled = boxes.length === 0;
+        selectPage.checked = count > 0 && count === boxes.length;
+        selectPage.indeterminate = count > 0 && count < boxes.length;
+        publish.disabled = count === 0;
+        publish.textContent = count ? 'Publish selected (' + count + ')' : 'Publish selected';
+    };
+
+    panel.hidden = false;
+    for (const label of choices) {
+        label.hidden = false;
+        label.addEventListener('change', updateSelection);
+    }
+    selectPage.addEventListener('change', () => {
+        for (const box of available()) box.checked = selectPage.checked;
+        updateSelection();
+    });
+    publish.addEventListener('click', async () => {
+        const boxes = available();
+        const selected = boxes.filter(box => box.checked);
+        if (!selected.length) return;
+        boxes.forEach(box => { box.disabled = true; });
+        selectPage.disabled = publish.disabled = true;
+        results.replaceChildren();
+
+        let published = 0;
+        for (const [index, box] of selected.entries()) {
+            const row = box.closest('[data-grit-publication-check]');
+            status.textContent = 'Publishing ' + (index + 1) + ' of ' + selected.length + '…';
+            let message = 'Publication could not be confirmed. Refresh to check the destination.';
+            try {
+                const response = await fetch(window.ajaxurl, {
+                    method: 'POST',
+                    body: new URLSearchParams({
+                        action: 'grit_publish_selected_draft', nonce: panel.dataset.nonce,
+                        record: row.dataset.record, destination: row.dataset.destination,
+                    }),
+                });
+                const result = await response.json();
+                if (response.ok && result.success) {
+                    message = result.data.message;
+                    if (result.data.state === 'sent') {
+                        published++;
+                        row.remove();
+                    }
+                }
+            } catch {
+                // A request can time out after WordPress has started the delivery.
+            }
+            const item = document.createElement('li');
+            item.textContent = box.getAttribute('aria-label').replace(/^Select /, '') + ' — ' + message;
+            results.append(item);
+        }
+        boxes.forEach(box => {
+            box.checked = false;
+            box.disabled = !box.isConnected;
+        });
+        refresh.hidden = false;
+        status.textContent = published + ' of ' + selected.length + ' confirmed published.';
+        updateSelection();
+    });
+})();

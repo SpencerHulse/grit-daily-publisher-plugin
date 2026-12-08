@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.11
+
+- Added draft selection and bulk publishing with individual results for each destination post.
+
 ## 0.8.10
 
 - Added Publish now for destination drafts and separate Published, Drafts, and Other deliveries views.

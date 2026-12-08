@@ -98,6 +98,16 @@ function refresh_publication_ajax(): void {
     wp_send_json_success(['checked' => refresh_publication($record, $destination, true)]);
 }
 
+add_action('wp_ajax_grit_publish_selected_draft', __NAMESPACE__ . '\publish_selected_draft_ajax');
+
+function publish_selected_draft_ajax(): void {
+    if (!current_user_can(CAPABILITY)) {
+        wp_send_json_error('Administrator access is required.', 403);
+    }
+    check_ajax_referer('grit_publish_selected_draft', 'nonce');
+    wp_send_json_success(publish_destination_draft(absint(input('record')), sanitize_key(input('destination'))));
+}
+
 function is_live_publication(array $job): bool {
     return ($job['remote_status'] ?? '') === 'publish' && esc_url($job['link'] ?? '', ['http', 'https']) !== '';
 }
@@ -247,6 +257,16 @@ function publications_screen(): void {
     }
     echo '</nav>';
 
+    if ($view === 'drafts' && $rows) {
+        printf('<div class="grit-publication-actions" data-grit-bulk-drafts data-nonce="%s" hidden>
+            <label><input type="checkbox" data-grit-select-page> Select all on this page</label>
+            <button type="button" class="button button-primary" data-grit-publish-selected disabled>Publish selected</button>
+            <span role="status" data-grit-bulk-status></span>
+            <a href="%s" data-grit-bulk-refresh hidden>Refresh draft list</a></div>
+            <ul data-grit-bulk-results></ul>',
+            esc_attr(wp_create_nonce('grit_publish_selected_draft')),
+            esc_url(add_query_arg(['publication_view' => $view, 'publication_page' => $filters['publication_page']], $base)));
+    }
     if ($rows) {
         echo '<ul class="grit-publication-list">';
         foreach ($rows as $entry) {
@@ -280,12 +300,20 @@ function publication_row(array $entry, bool $live, array $filters): void {
             'unavailable' => 'Post unavailable',
         ][$job['remote_status'] ?? ''] ?? 'Delivered';
     }
+    $revision = get_post_meta($entry['record'], '_grit_revision_' . $entry['destination'], true);
+    $can_change = $entry['can_check'] && in_array($job['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true) &&
+        (!is_array($revision) || $revision['state'] === 'Delivered' || ($revision['error'] ?? '') === 'grit_remote_changed');
     echo '<li';
     if ($entry['can_check']) {
         printf(' data-grit-publication-check data-record="%d" data-destination="%s" data-checked="%d"',
             $entry['record'], esc_attr($entry['destination']), (int) ($job['publication_checked_at'] ?? 0));
     }
-    echo '><div><h3>' . esc_html($entry['title']) . '</h3><small>' . esc_html($job['label']);
+    echo '><div>';
+    if ($can_change && $job['remote_status'] === 'draft') {
+        printf('<label hidden data-grit-draft-choice><input type="checkbox" aria-label="%s"> Select draft</label>',
+            esc_attr('Select ' . $entry['title'] . ' on ' . $job['label']));
+    }
+    echo '<h3>' . esc_html($entry['title']) . '</h3><small>' . esc_html($job['label']);
     if ($live && !empty($job['published_at'])) {
         echo ' · ' . esc_html(wp_date(get_option('date_format'), $job['published_at']));
     }
@@ -309,9 +337,7 @@ function publication_row(array $entry, bool $live, array $filters): void {
     }
     echo '<div class="grit-publication-actions">';
     delivery_actions($entry['record'], $entry['destination'], $job, 'publications', $filters);
-    $revision = get_post_meta($entry['record'], '_grit_revision_' . $entry['destination'], true);
-    if ($entry['can_check'] && in_array($job['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true) &&
-        (!is_array($revision) || $revision['state'] === 'Delivered' || ($revision['error'] ?? '') === 'grit_remote_changed')) {
+    if ($can_change) {
         if ($job['remote_status'] === 'draft') {
             publication_status_form($entry, $filters);
             echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
