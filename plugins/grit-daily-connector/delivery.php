@@ -114,6 +114,40 @@ function deliver(\WP_REST_Request $request) {
     }
 }
 
+function retire_delivery(\WP_REST_Request $request) {
+    global $wpdb;
+    $key = 'grit_delivery_' . hash('sha256', $request['key']);
+    $operation = hash('sha256', $wpdb->options . ':' . $key);
+    $lock = 'grit-op-' . substr($operation, 0, 48);
+    if (!lock_delivery($lock)) {
+        return delivery_error('grit_busy', 'The original delivery is still running.', 409);
+    }
+    try {
+        $stored = get_option($key, '');
+        $receipt = $stored ? json_decode($stored, true) : ['user' => get_current_user_id(), 'stage' => 'ready'];
+        if (!is_array($receipt) || ($receipt['user'] ?? 0) !== get_current_user_id()) {
+            return delivery_error('grit_conflict', 'The operation belongs to another account or could not be read.', 409);
+        }
+        $stage = $receipt['stage'] ?? 'legacy';
+        if (isset($receipt['result']) || in_array($stage, ['post', 'legacy'], true)) {
+            $id = absint($receipt['result']['id'] ?? find_operation_post($operation, 'post'));
+            if (!$id || get_post_type($id) !== 'post') {
+                return delivery_error('grit_uncertain', 'The original post could not be verified.', 409);
+            }
+            return ['post' => delivery_result($id)];
+        }
+        if (!in_array($stage, ['ready', 'media', 'retired'], true)) {
+            return delivery_error('grit_uncertain', 'The original delivery state could not be verified.', 409);
+        }
+        if (!save_delivery_stage($key, $receipt, 'retired')) {
+            return delivery_error('grit_storage', 'Could not retire the original delivery.', 503);
+        }
+        return ['retired' => true];
+    } finally {
+        unlock_delivery($lock);
+    }
+}
+
 function process_delivery(\WP_REST_Request $request, string $key, string $operation, int $remote_id) {
     $data = $request->get_json_params();
     $post = $data['post'] ?? null;
@@ -123,6 +157,9 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     $digest = hash('sha256', $request->get_body());
     $receipt = get_option($key, '');
     $receipt = $receipt ? json_decode($receipt, true) : ['hash' => $digest, 'user' => get_current_user_id(), 'stage' => 'ready'];
+    if (($receipt['stage'] ?? '') === 'retired') {
+        return delivery_error('grit_conflict', 'This delivery was replaced.', 409);
+    }
     if (!is_array($receipt) || ($receipt['hash'] ?? '') !== $digest || ($receipt['user'] ?? 0) !== get_current_user_id()) {
         return delivery_error('grit_conflict', 'The operation belongs to another account or payload.', 409);
     }

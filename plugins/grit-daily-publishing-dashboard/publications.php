@@ -119,6 +119,7 @@ function needs_publication_check(array $job): bool {
 const PUBLICATION_VIEWS = [
     'published' => 'Published',
     'drafts' => 'Drafts',
+    'failed' => 'Failed',
     'other' => 'Other deliveries',
 ];
 
@@ -215,7 +216,7 @@ function publications_screen(): void {
             continue;
         }
         $status = $entry['job']['state'] === 'Delivered' ? ($entry['job']['remote_status'] ?? '') : '';
-        $group = match ($status) {
+        $group = failed_delivery($entry['job']) ? 'failed' : match ($status) {
             'publish' => 'published',
             'draft' => 'drafts',
             default => 'other',
@@ -349,7 +350,8 @@ function publication_row(array $entry, bool $live, array $filters): void {
     }
     if ($entry['hidden'] || !queued_delivery_type($entry['record'], $entry['destination'])) {
         $task = $entry['hidden'] ? 'restore' : 'hide';
-        $label = $entry['hidden'] ? 'Restore to recent' : 'Hide from recent';
+        $label = $entry['hidden'] ? 'Restore to recent' :
+            ((failed_delivery($job) || (is_array($revision) && failed_delivery($revision))) ? 'Remove from recent' : 'Hide from recent');
         printf('<form method="post" action="%s"><input type="hidden" name="action" value="grit_toggle_publication"><input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s"><input type="hidden" name="visibility" value="%s"><input type="hidden" name="_wpnonce" value="%s">',
             esc_url(admin_url('admin-post.php')), $entry['record'], esc_attr($entry['destination']), esc_attr($task),
             esc_attr(wp_create_nonce('grit_publication_' . $task . '_' . $entry['record'] . '_' . $entry['destination'])));

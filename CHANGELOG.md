@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.12
+
+- Added a Failed view with edit, resend, and remove actions for failed single and batch deliveries.
+- Recover previously created posts from connector delivery records before allowing edited resends.
+
 ## 0.8.11
 
 - Added draft selection and bulk publishing with individual results for each destination post.

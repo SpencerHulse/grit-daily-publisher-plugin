@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.11
+ * Version: 0.8.12
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -105,6 +105,7 @@ require __DIR__ . '/docx-links.php';
 require __DIR__ . '/batch.php';
 require __DIR__ . '/google-docs.php';
 require __DIR__ . '/revisions.php';
+require __DIR__ . '/failed-deliveries.php';
 require __DIR__ . '/send-now.php';
 require __DIR__ . '/edit-by-url.php';
 require __DIR__ . '/inline-media.php';
@@ -300,7 +301,7 @@ function submission_history(): void {
         echo '<article class="grit-history-entry"><h3>' . esc_html($record->post_title) . '</h3><ul>';
         foreach ((array) get_post_meta($record->ID, '_grit_deliveries', true) as $id) {
             $job = get_post_meta($record->ID, '_grit_job_' . $id, true);
-            if (!is_array($job)) {
+            if (!is_array($job) || get_post_meta($record->ID, '_grit_publication_hidden_' . $id, true) === '1') {
                 continue;
             }
             printf('<li><span class="grit-status" data-state="%s">%s</span><span><strong>%s</strong>%s</span>',
@@ -576,7 +577,7 @@ function dispatch_queued_post(int $record, string $id): void {
         return;
     }
     $site = sites()[$id] ?? null;
-    $image = get_post_meta($record, '_grit_image', true);
+    $image = $job['replacement_image'] ?? get_post_meta($record, '_grit_image', true);
     $needs_caption_support = !empty($job['image_caption']) || !empty($image['caption']);
     $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media']) || $needs_caption_support) ?
         request($site, 'connection') : null;
@@ -632,6 +633,7 @@ function dispatch_queued_post(int $record, string $id): void {
         $job['detail'] = is_wp_error($result) ? $result->get_error_message() : 'Destination did not confirm a post ID.';
     } else {
         $job['state'] = 'Delivered';
+        unset($job['replacement_image']);
         $job = record_remote_post($job, $site, $result);
     }
     update_post_meta($record, $meta, wp_slash($job));

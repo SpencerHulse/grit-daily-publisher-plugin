@@ -58,7 +58,7 @@ function delivery_actions(int $record, string $destination, array $job, string $
         send_now_button($record, $destination, $return_to, $filters);
         return;
     }
-    if (in_array($job['state'], ['Needs review', 'Failed'], true) ||
+    if (failed_delivery($job) ||
         (is_array($revision) && $revision['state'] === 'Needs review' && ($revision['error'] ?? '') !== 'grit_remote_changed')) {
         if (!in_array($revision['error'] ?? $job['error'] ?? '', ['grit_uncertain', 'grit_conflict'], true)) {
             $url = add_query_arg([
@@ -66,10 +66,8 @@ function delivery_actions(int $record, string $destination, array $job, string $
             ], admin_url('admin-post.php'));
             echo '<a href="' . esc_url(wp_nonce_url($url, 'grit_retry_' . $record . '_' . $destination)) . '">Retry delivery</a>';
         }
-        return;
     }
-    if ($job['state'] === 'Delivered' && !empty(publication_job($job)['remote_id']) &&
-        (!is_array($revision) || $revision['state'] === 'Delivered' || ($revision['error'] ?? '') === 'grit_remote_changed')) {
+    if (failed_delivery($job) || ($job['state'] === 'Delivered' && !empty(publication_job($job)['remote_id']))) {
         echo '<a href="' . esc_url(revision_url($record, $destination)) . '">Edit and resend</a>';
     }
 }
@@ -124,12 +122,17 @@ function revision_screen(): void {
     $job = delivery_job_for($record, $destination);
     $site = sites()[$destination] ?? null;
     echo '<section class="grit-panel"><h2>Edit and resend</h2>';
+    if ($site && $job && failed_delivery($job)) {
+        failed_delivery_editor($record, $destination, $job);
+        echo '</section>';
+        return;
+    }
     if (!$site || !$job || $job['state'] !== 'Delivered' || empty($job['remote_id'])) {
         echo '<p>This delivery is unavailable for editing.</p></section>';
         return;
     }
     $revision = get_post_meta($record, '_grit_revision_' . $destination, true);
-    if (is_array($revision) && $revision['state'] !== 'Delivered' && ($revision['error'] ?? '') !== 'grit_remote_changed') {
+    if (is_array($revision) && $revision['state'] === 'Queued') {
         echo '<p>Resolve or retry the previous edit in Recent submissions before starting another.</p></section>';
         return;
     }
@@ -145,10 +148,11 @@ function revision_screen(): void {
     $changed = empty($job['remote_version']) || $job['remote_version'] !== $remote['version'];
     if ($changed) {
         echo '<p><strong>Review the current destination version below.</strong> It may include edits made on the destination since the last delivery.</p>';
-        if (is_array($revision) && ($revision['error'] ?? '') === 'grit_remote_changed') {
-            echo '<details class="grit-site"><summary>Show the edit that conflicted</summary><div class="grit-site-body"><p>' .
-                esc_html($revision['post']['title'] ?? '') . '</p><pre>' . esc_html($revision['post']['content'] ?? '') . '</pre></div></details>';
-        }
+    }
+    if (is_array($revision) && failed_delivery($revision)) {
+        echo '<details class="grit-site"><summary>Show the previous edit that needs review</summary><div class="grit-site-body"><p>' .
+            esc_html($revision['detail'] ?? '') . '</p><p>' . esc_html($revision['post']['title'] ?? '') .
+            '</p><pre>' . esc_html($revision['post']['content'] ?? '') . '</pre></div></details>';
     }
     form('grit_save_revision');
     wp_nonce_field('grit_revision_' . $record . '_' . $destination . '_' . $remote['version'], 'grit_revision_token', false);
@@ -213,7 +217,8 @@ function store_revision(int $record, string $destination, string $version, bool 
     $key = '_grit_revision_' . $destination;
     $previous = get_post_meta($record, $key, true);
     if (!$job || $job['state'] !== 'Delivered' || empty($job['remote_id']) || !isset(sites()[$destination]) ||
-        (is_array($previous) && $previous['state'] !== 'Delivered' && ($previous['error'] ?? '') !== 'grit_remote_changed')) {
+        (is_array($previous) && ($previous['state'] === 'Queued' ||
+            ($status_only && $previous['state'] !== 'Delivered' && ($previous['error'] ?? '') !== 'grit_remote_changed')))) {
         return new \WP_Error('grit_revision', 'An edit is already queued or this delivery is unavailable.');
     }
     if ($publish_now && ($job['remote_status'] ?? '') !== 'draft') {
