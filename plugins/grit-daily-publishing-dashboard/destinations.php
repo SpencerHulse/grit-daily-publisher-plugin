@@ -133,6 +133,20 @@ function destination_settings(): void {
     }
 }
 
+function remember_outlet_author(string $group, array $fields): void {
+    $id = $fields['author'] ?? '';
+    if (!is_string($id) || !ctype_digit($id) || (int) $id < 1) {
+        return;
+    }
+    $user = get_current_user_id();
+    $key = '_grit_author_usage_' . $group;
+    $usage = array_filter((array) get_user_meta($user, $key, true), 'is_array');
+    $name = sanitize_text_field($fields['author_label'] ?? '');
+    $usage[$id] = ['count' => ($usage[$id]['count'] ?? 0) + 1, 'name' => $name ?: ($usage[$id]['name'] ?? '')];
+    uasort($usage, static fn(array $a, array $b): int => $b['count'] <=> $a['count']);
+    update_user_meta($user, $key, array_slice($usage, 0, 30, true));
+}
+
 function destination_picker(array $sites, string $field_root = 'destination', array $values = [], bool $seo = false): void {
     $all = saved_choices();
     $groups = destination_groups($sites);
@@ -162,21 +176,34 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
         field('Title override', $prefix . '[title]', value: $current('title'));
         field('Slug override', $prefix . '[slug]', value: $current('slug'));
         if ($seo) {
-            field('SEO meta description', $prefix . '[meta]', value: $current('meta'));
+            field('SEO meta description override', $prefix . '[meta]', value: $current('meta'));
         }
         $authors = array_replace($saved['library']['authors'] ?? [], $saved['authors'] ?? []);
         asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
-        if ($seo) {
-            echo '<p class="grit-field" data-grit-author-search hidden><label><span>Search authors by name</span><input type="search" autocomplete="off" maxlength="120" data-grit-author-query></label><small aria-live="polite" data-grit-author-status></small></p>';
+        $usage = array_filter((array) get_user_meta(get_current_user_id(), '_grit_author_usage_' . $group, true), 'is_array');
+        $favorites = [];
+        foreach (array_slice($usage, 0, 5, true) as $id => $used) {
+            $favorites[$id] = $authors[$id] ?? ($used['name'] ?: 'Author');
         }
-        printf('<p class="grit-field"><label><span>Post author</span><select name="%s" data-grit-author-select><option value="">Use the connected account</option>', esc_attr($prefix . '[author]'));
+        $authors = $favorites + $authors;
+        if ($seo) {
+            printf('<div class="grit-field grit-author-picker" data-grit-author-search data-nonce="%s" hidden>
+                <label><span>Post author</span><input type="search" autocomplete="off" maxlength="120" placeholder="Use the connected account" data-grit-author-query aria-expanded="false"></label>
+                <input type="hidden" name="%s" data-grit-author-label>
+                <div class="grit-author-results" data-grit-author-results hidden>
+                <small role="status" data-grit-author-status></small><div data-grit-author-options></div></div></div>',
+                esc_attr(wp_create_nonce('grit_search_authors')), esc_attr($prefix . '[author_label]'));
+        }
+        printf('<p class="grit-field" data-grit-author-fallback><label><span>Post author</span><select name="%s" data-grit-author-select><option value="">Use the connected account</option>', esc_attr($prefix . '[author]'));
         foreach ($authors as $id => $name) {
-            printf('<option value="%s"%s>%s</option>', esc_attr($id), selected($current('author'), $id, false),
-                esc_html($name . ' (#' . $id . ')'));
+            printf('<option value="%s"%s data-name="%s"%s>%s</option>', esc_attr($id), selected($current('author'), $id, false),
+                esc_attr($name), isset($favorites[$id]) ? ' data-frequent' : '', esc_html($name . ' (#' . $id . ')'));
         }
         $current_author = $current('author');
         if ($current_author !== '' && !isset($authors[$current_author]) && ctype_digit($current_author)) {
-            printf('<option value="%s" selected>%s</option>', esc_attr($current_author), esc_html('Author #' . $current_author));
+            $current_name = sanitize_text_field($current('author_label')) ?: 'Author';
+            printf('<option value="%s" data-name="%s" selected>%s</option>', esc_attr($current_author), esc_attr($current_name),
+                esc_html($current_name . ' (#' . $current_author . ')'));
         }
         echo '</select></label></p>';
         $categories = $saved['library']['categories'] ?? [];
@@ -187,18 +214,20 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
         }
         asort($categories, SORT_NATURAL | SORT_FLAG_CASE);
         if ($categories) {
-            echo '<details class="grit-categories"><summary>Choose categories</summary>';
+            echo '<details class="grit-categories"><summary>Choose categories</summary>
+                <p class="grit-field" data-grit-category-search hidden><label><span>Search categories</span><input type="search" placeholder="Filter categories"></label></p>
+                <div class="grit-category-grid">';
             foreach ($categories as $id => $name) {
                 printf('<label class="grit-check"><input type="checkbox" name="%s" value="%s"%s> %s</label>',
                     esc_attr($prefix . '[categories][]'), esc_attr($id),
                     checked(in_array((string) $id, (array) ($value['categories'] ?? []), true), true, false), esc_html($name . (is_int($id) ? ' (#' . $id . ')' : '')));
             }
-            echo '</details>';
+            echo '</div></details>';
         }
-        field('Tags, separated by commas', $prefix . '[tags]', value: $current('tags'));
+        field('Tags override, separated by commas', $prefix . '[tags]', value: $current('tags'));
         printf('<p class="grit-field"><label><span>Status</span><select name="%s">', esc_attr($prefix . '[status]'));
-        foreach (['draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'publish' => 'Published'] as $status => $label) {
-            printf('<option value="%s"%s>%s</option>', esc_attr($status), selected($current('status', 'draft'), $status, false), esc_html($label));
+        foreach (['publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled'] as $status => $label) {
+            printf('<option value="%s"%s>%s</option>', esc_attr($status), selected($current('status', 'publish'), $status, false), esc_html($label));
         }
         echo '</select></label></p>';
         field('Scheduled date and time (UTC)', $prefix . '[date]', 'datetime-local', value: $current('date'));

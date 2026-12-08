@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.13
+ * Version: 0.8.14
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -28,20 +28,20 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen) {
         if ($hook === $screen) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.11');
-            if (in_array($_GET['tab'] ?? 'submit', ['submit', 'edit'], true)) {
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.14');
+            if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.2', true);
             }
-            if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch'], true)) {
+            if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.4', true);
             }
             if (($_GET['tab'] ?? '') === 'publications') {
                 wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.11', true);
             }
-            if (($_GET['tab'] ?? '') === 'batch') {
-                wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.4', true);
+            if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
+                wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.14', true);
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.0', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.14', true);
             }
         }
     });
@@ -201,9 +201,10 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article', 'batch' => 'Batch Upload', 'open' => 'Edit by URL', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
+    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
-    $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || $requested_tab === 'edit') ? $requested_tab : 'submit';
+    $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
+    $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste'], true)) ? $requested_tab : 'submit';
     $notice = get_transient('grit_notice_' . get_current_user_id());
     delete_transient('grit_notice_' . get_current_user_id());
     echo '<div class="wrap grit-dashboard"><header class="grit-masthead"><h1><span>Grit Daily</span> Publishing Dashboard</h1></header>';
@@ -222,12 +223,13 @@ function screen(): void {
         edit_by_url_screen();
     } elseif ($tab === 'edit') {
         revision_screen();
-    } elseif ($tab === 'batch') {
-        batch_screen();
+    } elseif ($tab === 'paste') {
+        submission_screen();
     } elseif ($tab === 'publications') {
         publications_screen();
     } else {
-        submission_screen();
+        batch_screen();
+        submission_history();
     }
     echo '</div>';
 }
@@ -262,10 +264,13 @@ function settings_screen(): void {
 
 function submission_screen(): void {
     $sites = sites();
+    auto_send_panel();
     form('grit_submit');
     echo '<div class="grit-layout"><section class="grit-panel grit-article"><h2>Article</h2>';
     field('Title (optional with a source document)', 'title');
     field('Slug', 'slug');
+    field('SEO meta description', 'meta');
+    field('Tags, separated by commas', 'tags');
     echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p>';
     inline_image_button('grit_content');
     wp_editor('', 'grit_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
@@ -277,8 +282,8 @@ function submission_screen(): void {
     echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';
     if ($sites) {
         echo '<p>Select the outlets receiving this article, then review their publishing settings.</p>';
-        destination_picker($sites);
-        echo '<div class="grit-submit"><label class="grit-check"><input type="checkbox" name="confirm" value="1" required> I reviewed this article and its destination settings.</label>';
+        destination_picker($sites, seo: true);
+        echo '<div class="grit-submit">';
         submit_button('Submit article');
         echo '</div>';
     } else {
@@ -452,8 +457,8 @@ function submit(): void {
     authorize('grit_submit');
     $title = sanitize_text_field(input('title'));
     $raw = input('content');
-    if (input('confirm') !== '1' || strlen($raw) > MB_IN_BYTES) {
-        finish('submit', 'Supply a title, review the submission, and keep the article body under 1 MB.');
+    if (strlen($raw) > MB_IN_BYTES) {
+        finish('paste', 'Keep the article body under 1 MB.');
     }
     $document = uploaded('document', 2 * MB_IN_BYTES);
     $source = $raw;
@@ -464,30 +469,33 @@ function submit(): void {
         if ($extension === 'docx') {
             $doc = read_docx($document['path'], capture_captions: true);
             if (is_wp_error($doc)) {
-                finish('submit', $doc->get_error_message());
+                finish('paste', $doc->get_error_message());
             }
             [$document_title, $source] = split_word_article($doc['body']);
             $image_count = count($doc['assets']);
         } elseif ($extension !== 'txt' || strlen($document['bytes']) > MB_IN_BYTES ||
             str_contains($document['bytes'], chr(0)) || !preg_match('//u', $document['bytes'])) {
-            finish('submit', 'Upload a Word (.docx) or UTF-8 text (.txt) document. Text files can be up to 1 MB.');
+            finish('paste', 'Upload a Word (.docx) or UTF-8 text (.txt) document. Text files can be up to 1 MB.');
         } elseif (trim($raw) === '') {
             [$document_title, $source] = split_text_article($document['bytes']);
         }
     }
     $title = $title ?: $document_title;
     if ($title === '') {
-        finish('submit', 'Enter a title or upload a document with a headline on its first line.');
+        finish('paste', 'Enter a title or upload a document with a headline on its first line.');
     }
     $content = normalize_article(mark_inline_images($source));
     if (trim(wp_strip_all_tags($content)) === '') {
-        finish('submit', 'Enter an article body or upload a text document.');
+        finish('paste', 'Enter an article body or upload a text document.');
     }
     $asset = image_asset(uploaded('image', 5 * MB_IN_BYTES));
     if (is_wp_error($asset)) {
-        finish('submit', $asset->get_error_message());
+        finish('paste', $asset->get_error_message());
     }
 
+    if (!$asset && !$image_count) {
+        finish('paste', 'Add an embedded document image or upload a featured image before submitting.');
+    }
     $caption = sanitize_text_field(input('image_caption'));
     if ($asset && $caption !== '') {
         $asset['caption'] = $caption;
@@ -503,15 +511,16 @@ function submit(): void {
             continue;
         }
         if (!isset($accounts[$id])) {
-            finish('submit', 'Choose a connected account for each destination.');
+            finish('paste', 'Choose a connected account for each destination.');
         }
+        $fields = article_destination_defaults($fields, ['meta' => input('meta'), 'tags' => input('tags')]);
         $job = delivery_job($accounts[$id], $fields, $title, $content, input('excerpt'), input('slug'));
         if (is_wp_error($job)) {
-            finish('submit', $job->get_error_message());
+            finish('paste', $job->get_error_message());
         }
         $refs = destination_inline_refs($content, $id);
         if (is_wp_error($refs)) {
-            finish('submit', $refs->get_error_message());
+            finish('paste', $refs->get_error_message());
         }
         if ($refs) {
             $job['inline_refs'] = $refs;
@@ -526,7 +535,7 @@ function submit(): void {
         $jobs[$id] = $job;
     }
     if (!$jobs) {
-        finish('submit', 'Select at least one destination.');
+        finish('paste', 'Select at least one destination.');
     }
     $record = wp_insert_post([
         'post_type' => 'grit_submission',
@@ -535,7 +544,7 @@ function submit(): void {
         'post_author' => get_current_user_id(),
     ], true);
     if (is_wp_error($record)) {
-        finish('submit', 'The submission could not be saved.');
+        finish('paste', 'The submission could not be saved.');
     }
     $source = ['paste' => base64_encode($raw), 'document' => $document ? [
         'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count, 'docx_layout' => 2, 'docx_captions' => true,
@@ -543,27 +552,32 @@ function submit(): void {
     if (!add_post_meta($record, '_grit_source', $source, true) ||
         ($asset && !add_post_meta($record, '_grit_image', $asset, true)) ||
         !add_post_meta($record, '_grit_deliveries', array_keys($jobs), true)) {
-        finish('submit', 'The submission could not be stored. No destinations were queued.');
+        finish('paste', 'The submission could not be stored. No destinations were queued.');
     }
     foreach ($jobs as $id => $job) {
         if (!add_post_meta($record, '_grit_job_' . $id, wp_slash($job), true)) {
-            finish('submit', 'A delivery record could not be saved. No destinations were queued.');
+            finish('paste', 'A delivery record could not be saved. No destinations were queued.');
         }
     }
     $failed = 0;
+    $sending = [];
     foreach ($jobs as $id => $job) {
         if (wp_schedule_single_event(time(), 'grit_dispatch', [$record, $id], true) !== true) {
             $job['state'] = 'Failed';
             $job['detail'] = 'WordPress could not schedule this delivery.';
             update_post_meta($record, '_grit_job_' . $id, wp_slash($job));
             $failed++;
+        } else {
+            $sending[] = ['record' => $record, 'destination' => $id];
+            $group = site_group($sites[$id]['url']);
+            remember_outlet_author($group, $selection[$group]);
         }
     }
     $notice = sprintf('Submission saved. %d waiting to send, %d scheduling failures. Check Recent submissions for delivery results.', count($jobs) - $failed, $failed);
     if ($image_count) {
         $notice .= sprintf(' Found %d embedded Word image(s).', $image_count);
     }
-    finish('submit', $notice);
+    finish(auto_send_tab('submit', $sending), $notice);
 }
 
 function dispatch(int $record, string $id): bool {

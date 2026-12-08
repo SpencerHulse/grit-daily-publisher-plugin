@@ -113,3 +113,26 @@ function send_queued_delivery(int $record, string $destination): array {
     }
     return ['state' => 'waiting', 'message' => 'Check Recent Publications for the latest delivery status.'];
 }
+
+function auto_send_tab(string $tab, array $deliveries): string {
+    if (!$deliveries) {
+        return $tab;
+    }
+    $token = wp_generate_uuid4();
+    set_transient('grit_auto_send_' . get_current_user_id() . '_' . $token, $deliveries, 10 * MINUTE_IN_SECONDS);
+    return $tab . '&send_submission=' . $token;
+}
+
+function auto_send_panel(): void {
+    $token = $_GET['send_submission'] ?? '';
+    if (!is_string($token) || !wp_is_uuid($token, 4)) {
+        return;
+    }
+    $deliveries = get_transient('grit_auto_send_' . get_current_user_id() . '_' . $token);
+    if (!$deliveries) {
+        return;
+    }
+    printf('<section class="grit-panel" data-grit-auto-send="%s" data-nonce="%s"><h2>Delivery progress</h2><p role="status">Deliveries scheduled.</p><a href="%s">Open Recent Publications</a></section>',
+        esc_attr(wp_json_encode($deliveries)), esc_attr(wp_create_nonce('grit_send_all')),
+        esc_url(admin_url('admin.php?page=' . PAGE . '&tab=publications')));
+}

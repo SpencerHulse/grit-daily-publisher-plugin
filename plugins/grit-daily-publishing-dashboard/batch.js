@@ -30,3 +30,28 @@
         }
     });
 })();
+
+(async () => {
+    const panel = document.querySelector('[data-grit-auto-send]');
+    if (!panel) return;
+    const deliveries = JSON.parse(panel.dataset.gritAutoSend);
+    const status = panel.querySelector('[role="status"]');
+    let sent = 0;
+    let review = 0;
+    for (const [index, delivery] of deliveries.entries()) {
+        status.textContent = 'Sending ' + (index + 1) + ' of ' + deliveries.length + '…';
+        try {
+            const response = await fetch(window.ajaxurl, {
+                method: 'POST',
+                body: new URLSearchParams({action: 'grit_send_queued_delivery', nonce: panel.dataset.nonce, ...delivery}),
+            });
+            const result = await response.json();
+            if (result.success && result.data.state === 'sent') sent++;
+            if (result.success && result.data.state === 'review') review++;
+        } catch {
+            // The scheduled queue continues processing if this request is interrupted.
+        }
+    }
+    const remaining = deliveries.length - sent - review;
+    status.textContent = sent + ' sent, ' + review + ' need review, ' + remaining + ' to check in Recent Publications.';
+})();

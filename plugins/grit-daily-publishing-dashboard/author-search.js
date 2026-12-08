@@ -1,44 +1,77 @@
 (() => {
     const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
 
-    for (const card of document.querySelectorAll('.grit-batch-article .grit-destination')) {
-        const search = card.querySelector('[data-grit-author-search]');
-        if (!search) continue;
+    for (const card of document.querySelectorAll('.grit-destination')) {
+        for (const search of card.querySelectorAll('[data-grit-category-search]')) {
+            const input = search.querySelector('input');
+            const options = [...search.parentElement.querySelectorAll('.grit-category-grid label')];
+            search.hidden = false;
+            input.addEventListener('keydown', event => {
+                if (event.key === 'Enter') event.preventDefault();
+            });
+            input.addEventListener('input', () => {
+                const term = normalize(input.value.trim());
+                for (const option of options) option.hidden = !normalize(option.textContent).includes(term);
+            });
+        }
 
-        const input = search.querySelector('[data-grit-author-query]');
-        const status = search.querySelector('[data-grit-author-status]');
+        const picker = card.querySelector('[data-grit-author-search]');
+        if (!picker) continue;
+        const input = picker.querySelector('[data-grit-author-query]');
+        const status = picker.querySelector('[data-grit-author-status]');
+        const results = picker.querySelector('[data-grit-author-results]');
+        const options = picker.querySelector('[data-grit-author-options]');
+        const label = picker.querySelector('[data-grit-author-label]');
         const select = card.querySelector('[data-grit-author-select]');
         const account = card.querySelector('[data-grit-publishing-account]');
-        const nonce = card.closest('.grit-batch-article').querySelector('[data-grit-author-nonce]').dataset.gritAuthorNonce;
-        const saved = new Map(Array.from(select.options, option => [option.value, option.text]));
+        const saved = Array.from(select.options, option => ({
+            id: option.value, name: option.dataset.name || '', text: option.text, frequent: option.hasAttribute('data-frequent'),
+        }));
         let timer;
         let pending;
 
-        function showOptions(entries) {
-            const current = select.selectedOptions[0];
-            const options = new Map([['', saved.get('')]]);
-            if (current?.value) options.set(current.value, current.text);
-            for (const [id, name] of entries) options.set(id, name);
-            const chosen = current?.value || '';
-            select.replaceChildren(...Array.from(options, ([id, name]) => new Option(name, id, false, id === chosen)));
-        }
-
-        function filter() {
+        function close() {
             clearTimeout(timer);
             pending?.abort();
-            const term = input.value.trim();
-            const local = new Map([...saved].filter(([id, name]) => id && normalize(name).includes(normalize(term))));
-            showOptions(local);
-            if (!term) {
-                status.textContent = '';
-                return;
-            }
-            if (term.length < 2 || !account.value) {
-                status.textContent = 'Enter at least two characters and choose an account to search the outlet.';
-                return;
-            }
-            status.textContent = 'Searching the outlet…';
+            results.hidden = true;
+            input.setAttribute('aria-expanded', 'false');
+            const chosen = select.selectedOptions[0];
+            input.value = chosen?.value ? chosen.text : '';
+        }
 
+        function choose(entry) {
+            let option = Array.from(select.options).find(item => item.value === entry.id);
+            if (!option) {
+                option = new Option(entry.text, entry.id);
+                option.dataset.name = entry.name;
+                select.add(option);
+                saved.push(entry);
+            }
+            select.value = entry.id;
+            label.value = entry.name;
+            close();
+        }
+
+        function show(entries) {
+            options.replaceChildren(...entries.map(entry => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = entry.text + (entry.frequent ? ' · Frequently used' : '');
+                button.addEventListener('click', () => choose(entry));
+                return button;
+            }));
+        }
+
+        function filter(term) {
+            clearTimeout(timer);
+            pending?.abort();
+            results.hidden = false;
+            input.setAttribute('aria-expanded', 'true');
+            const local = saved.filter(entry => !term || (entry.id && normalize(entry.text).includes(normalize(term))));
+            show(local);
+            status.textContent = '';
+            if (term.length < 2 || !account.value) return;
+            status.textContent = 'Searching the outlet…';
             timer = setTimeout(async () => {
                 const active = new AbortController();
                 pending = active;
@@ -47,37 +80,51 @@
                         method: 'POST',
                         signal: active.signal,
                         body: new URLSearchParams({
-                            action: 'grit_search_authors', nonce, account: account.value, search: term,
+                            action: 'grit_search_authors', nonce: picker.dataset.nonce, account: account.value, search: term,
                         }),
                     });
                     const result = await response.json();
                     if (active.signal.aborted) return;
-                    if (!result.success || !Array.isArray(result.data.items)) {
-                        throw new Error('Search unavailable.');
-                    }
+                    if (!result.success || !Array.isArray(result.data.items)) throw new Error();
+                    const ids = new Set(local.map(entry => entry.id));
                     for (const {id, name} of result.data.items) {
                         const key = String(id);
-                        if (!local.has(key)) local.set(key, name + ' (#' + key + ')');
+                        if (!ids.has(key)) local.push({id: key, name, text: name + ' (#' + key + ')'});
                     }
-                    showOptions(local);
-                    status.textContent = result.data.next_page
-                        ? 'More authors match. Keep typing to narrow the results.'
-                        : local.size ? local.size + ' matching authors.' : 'No matching authors.';
-                } catch (error) {
-                    if (active.signal.aborted) return;
-                    status.textContent = 'Live search unavailable. Saved matches are still available.';
+                    show(local);
+                    status.textContent = result.data.next_page ? 'Keep typing to narrow the results.' : (local.length ? '' : 'No matching authors.');
+                } catch {
+                    if (!active.signal.aborted) status.textContent = 'Live search unavailable.';
                 }
             }, 250);
         }
 
-        search.hidden = false;
-        input.addEventListener('input', filter);
-        input.addEventListener('keydown', event => {
-            if (event.key === 'Enter') {
+        picker.hidden = false;
+        select.closest('[data-grit-author-fallback]').hidden = true;
+        label.value = select.selectedOptions[0]?.dataset.name || '';
+        close();
+        input.addEventListener('focus', () => {
+            input.select();
+            filter('');
+        });
+        input.addEventListener('click', () => {
+            if (results.hidden) filter('');
+        });
+        input.addEventListener('input', () => filter(input.value.trim()));
+        picker.addEventListener('focusout', event => {
+            if (!picker.contains(event.relatedTarget)) close();
+        });
+        picker.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !results.hidden) {
                 event.preventDefault();
-                select.focus();
+                if (event.target !== input) input.focus();
+                close();
+            }
+            if (event.target === input && (event.key === 'Enter' || event.key === 'ArrowDown')) {
+                event.preventDefault();
+                if (results.hidden) filter('');
+                options.querySelector('button')?.focus();
             }
         });
-        account.addEventListener('change', filter);
     }
 })();

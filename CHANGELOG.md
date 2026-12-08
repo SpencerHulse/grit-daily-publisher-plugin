@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.14
+
+- Made document uploads the default Submit Article(s) workflow and kept pasted articles available from that screen.
+- Start deliveries on submission, default to Published, and require an embedded or uploaded image.
+- Added article-wide SEO and tags, searchable outlet pickers, and frequently used authors.
+
 ## 0.8.13
 
 - Distinguish unverified post writes from image uploads and allow retry after confirmed pre-upload rejections.

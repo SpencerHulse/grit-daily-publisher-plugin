@@ -133,7 +133,16 @@ function batch_destination_values(array $fields, array $sites): array {
     }
     // Older review drafts used one account and stored its options at article level.
     $group = site_group($sites[$account]['url']);
-    return [$group => array_intersect_key($fields, array_flip(['account', 'meta', 'author', 'categories', 'status', 'date']))];
+    return [$group => array_intersect_key($fields, array_flip(['account', 'meta', 'tags', 'author', 'categories', 'status', 'date']))];
+}
+
+function article_destination_defaults(array $outlet, array $article): array {
+    foreach (['meta', 'tags'] as $field) {
+        if (!is_string($outlet[$field] ?? null) || trim($outlet[$field]) === '') {
+            $outlet[$field] = is_string($article[$field] ?? null) ? $article[$field] : '';
+        }
+    }
+    return $outlet;
 }
 
 function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
@@ -158,7 +167,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
         if (!is_string($account) || !isset($accounts[$account])) {
             return new \WP_Error('grit_batch', 'Choose a publishing account for each selected outlet.');
         }
-        $job = delivery_job($accounts[$account], $options, $title, $content, initial_slug: $fields['slug'] ?? '');
+        $job = delivery_job($accounts[$account], article_destination_defaults($options, $fields), $title, $content, initial_slug: $fields['slug'] ?? '');
         if (is_wp_error($job)) {
             return $job;
         }
@@ -185,6 +194,9 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
             return new \WP_Error('grit_batch', 'This article is no longer awaiting review.');
         }
         $source = get_post_meta($id, '_grit_batch_source', true);
+        if (!$asset && empty($source['images'])) {
+            return new \WP_Error('grit_image_required', 'Add an embedded document image or upload a featured image before submitting.');
+        }
         $accounts = array_keys($jobs);
         update_post_meta($id, '_grit_source', ['paste' => '', 'document' => $source]);
         if ($asset) {
@@ -220,6 +232,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
             return $saved;
         }
         $failed = 0;
+        $sending = [];
         foreach ($jobs as $account => $job) {
             if (wp_schedule_single_event(time(), 'grit_dispatch', [$id, $account], true) !== true &&
                 !wp_next_scheduled('grit_dispatch', [$id, $account])) {
@@ -227,11 +240,15 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
                 $job['detail'] = 'WordPress could not schedule this delivery.';
                 update_post_meta($id, '_grit_job_' . $account, wp_slash($job));
                 $failed++;
+            } else {
+                $sending[] = ['record' => $id, 'destination' => $account];
+                $group = site_group($sites[$account]['url']);
+                remember_outlet_author($group, $selection[$group]);
             }
         }
         delete_post_meta($id, '_grit_batch_review');
         delete_post_meta($id, '_grit_batch_source');
-        return ['queued' => count($jobs) - $failed, 'failed' => $failed];
+        return ['queued' => count($jobs) - $failed, 'failed' => $failed, 'sending' => $sending];
     } finally {
         delete_option($lock);
     }
@@ -250,14 +267,12 @@ function queue_batch(): void {
         }
         finish('batch', 'That article is no longer awaiting review.');
     }
-    if (input('confirm') !== '1') {
-        finish('batch', 'Confirm that you reviewed the selected articles.');
-    }
     $fields = isset($_POST['articles']) && is_array($_POST['articles']) ? wp_unslash($_POST['articles']) : [];
     $sites = sites();
     $queued = 0;
     $deliveries = 0;
     $errors = [];
+    $sending = [];
     foreach ($records as $record) {
         $article = $fields[$record->ID] ?? [];
         if (!is_array($article)) {
@@ -286,18 +301,21 @@ function queue_batch(): void {
         } else {
             $queued += $result['queued'] > 0 ? 1 : 0;
             $deliveries += $result['queued'];
+            $sending = array_merge($sending, $result['sending']);
             if ($result['failed']) {
                 $errors[] = sprintf('%s: %d outlet(s) could not be scheduled. Retry in Recent submissions.', $record->post_title, $result['failed']);
             }
         }
     }
-    finish('batch', sprintf('%d article(s) queued. %d destination job(s) scheduled. ', $queued, $deliveries) . implode(' ', $errors));
+    finish(auto_send_tab('submit', $sending), sprintf('%d article(s) submitted for %d destination delivery(s). ', $queued, $deliveries) . implode(' ', $errors));
 }
 
 function batch_screen(): void {
     $drafts = batch_drafts();
     $sites = sites();
-    echo '<section class="grit-panel grit-batch"><h2>Batch Upload</h2>';
+    auto_send_panel();
+    echo '<section class="grit-panel grit-batch"><h2>Upload articles</h2>';
+    echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=paste')) . '">Paste an article instead</a></p>';
     if (count($drafts) < BATCH_LIMIT) {
         form('grit_import_batch');
         echo '<p class="grit-field"><label><span>Word or text documents</span><input type="file" name="documents[]" accept=".docx,.txt" multiple required></label></p>';
@@ -320,8 +338,8 @@ function batch_screen(): void {
         batch_review_card($record, $sites, $index === 0);
     }
     if ($sites) {
-        echo '<div class="grit-submit"><label class="grit-check"><input type="checkbox" name="confirm" value="1" required> I reviewed the selected articles and their destination settings.</label>';
-        submit_button('Queue selected articles');
+        echo '<div class="grit-submit">';
+        submit_button('Submit selected articles');
         echo '</div>';
     }
     echo '</form></section>';
@@ -340,12 +358,14 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     echo '<div class="grit-batch-fields">';
     field('Title', $prefix . '[title]', value: $title);
     field('Slug', $prefix . '[slug]', value: $saved['slug'] ?? sanitize_title($title));
-    printf('<p class="grit-field"><label><span>Featured image</span><input type="file" name="images[%d]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p></div>', $id);
+    field('SEO meta description', $prefix . '[meta]', value: $saved['meta'] ?? '');
+    field('Tags, separated by commas', $prefix . '[tags]', value: $saved['tags'] ?? '');
+    printf('<p class="grit-field"><label><span>%s</span><input type="file" name="images[%d]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p></div>', empty($source['images']) ? 'Featured image (required)' : 'Replacement featured image', $id);
+    echo '<p class="description">The article’s SEO description and tags apply to every selected outlet unless you enter an override.</p>';
     field('Default image caption (optional)', $prefix . '[image_caption]', value: sanitize_text_field($saved['image_caption'] ?? ''));
     echo '<p class="description">One credit for this article’s images. Example: Courtesy of Amber Goetz.</p>';
     if ($sites) {
-        printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json data-grit-author-nonce="%s">',
-            esc_attr($prefix), esc_attr(wp_create_nonce('grit_search_authors')));
+        printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json>', esc_attr($prefix));
         destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true);
     }
     if (!empty($source['images'])) {

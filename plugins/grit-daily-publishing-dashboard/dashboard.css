@@ -510,3 +510,38 @@
     gap: 8px;
     margin-top: 8px;
 }
+
+.grit-dashboard .grit-category-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0 12px;
+}
+
+.grit-dashboard .grit-category-grid [hidden],
+.grit-dashboard [data-grit-author-fallback][hidden],
+.grit-dashboard .grit-author-picker[hidden] {
+    display: none;
+}
+
+.grit-dashboard .grit-author-results {
+    max-height: 15rem;
+    overflow: auto;
+    border: 1px solid #c3cbd8;
+    border-radius: 6px;
+    background: #fff;
+}
+
+.grit-dashboard .grit-author-results button {
+    display: block;
+    text-align: left;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.grit-dashboard .grit-author-results button:hover,
+.grit-dashboard .grit-author-results button:focus-visible {
+    background: var(--grit-tint);
+}
