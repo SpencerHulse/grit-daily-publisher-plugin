@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.13
+
+- Distinguish unverified post writes from image uploads and allow retry after confirmed pre-upload rejections.
+
 ## 0.8.12
 
 - Added a Failed view with edit, resend, and remove actions for failed single and batch deliveries.

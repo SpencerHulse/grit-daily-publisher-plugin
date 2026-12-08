@@ -14,6 +14,11 @@ function delivery_failure(int $code, string $remote): string {
         $remote === 'grit_article_not_found' => 'No standard WordPress post matched that permalink.',
         $remote === 'rest_no_route' => 'The destination connector does not support this operation. Check that it is active and up to date.',
         $remote === 'grit_remote_changed' => 'The destination changed after review. Open Edit and resend to review its current content.',
+        $remote === 'grit_uncertain_post' => 'The destination could not verify the post write. Check its Posts list for the title and slug before sending again.',
+        $remote === 'grit_uncertain_media' => 'The destination could not verify an image upload. Check its Media Library, then use Edit and resend to review the images.',
+        in_array($remote, ['rest_upload_limited_space', 'rest_upload_user_quota_exceeded'], true) => 'The destination has reached its Media Library storage quota.',
+        $remote === 'rest_upload_file_too_big' => 'An image exceeds the destination’s upload limit. Use a smaller image in Edit and resend.',
+        in_array($remote, ['rest_upload_file_error', 'rest_upload_sideload_error'], true) => 'The destination rejected the image upload. Check the destination’s upload settings, the image format, and available storage.',
         $remote === 'grit_uncertain' => 'The destination could not verify a previous write. Check its Posts and Media Library before resubmitting.',
         $remote === 'grit_busy' => 'The destination is already processing a request. Retry shortly.',
         $remote === 'grit_conflict' => 'This delivery already has a claim or uses a different account or payload. Check the destination before resubmitting.',
@@ -60,7 +65,7 @@ function delivery_actions(int $record, string $destination, array $job, string $
     }
     if (failed_delivery($job) ||
         (is_array($revision) && $revision['state'] === 'Needs review' && ($revision['error'] ?? '') !== 'grit_remote_changed')) {
-        if (!in_array($revision['error'] ?? $job['error'] ?? '', ['grit_uncertain', 'grit_conflict'], true)) {
+        if (!in_array($revision['error'] ?? $job['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict'], true)) {
             $url = add_query_arg([
                 'action' => 'grit_retry_delivery', 'record' => $record, 'destination' => $destination,
             ], admin_url('admin-post.php'));
@@ -84,7 +89,7 @@ function retry_delivery(): void {
     $editing = $job['state'] === 'Delivered' && is_array($revision) && $revision['state'] === 'Needs review';
     $state = $editing ? $revision : $job;
     if (!in_array($state['state'], ['Failed', 'Needs review'], true) ||
-        in_array($state['error'] ?? '', ['grit_uncertain', 'grit_conflict', 'grit_remote_changed'], true)) {
+        in_array($state['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict', 'grit_remote_changed'], true)) {
         finish('submit', 'This delivery cannot be retried from its current state.');
     }
     $hook = $editing ? 'grit_dispatch_revision' : 'grit_dispatch';

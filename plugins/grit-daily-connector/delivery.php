@@ -132,7 +132,7 @@ function retire_delivery(\WP_REST_Request $request) {
         if (isset($receipt['result']) || in_array($stage, ['post', 'legacy'], true)) {
             $id = absint($receipt['result']['id'] ?? find_operation_post($operation, 'post'));
             if (!$id || get_post_type($id) !== 'post') {
-                return delivery_error('grit_uncertain', 'The original post could not be verified.', 409);
+                return delivery_error('grit_uncertain_post', 'The original post could not be verified.', 409);
             }
             return ['post' => delivery_result($id)];
         }
@@ -171,7 +171,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         $created = $remote_id && get_post_meta($remote_id, '_grit_operation', true) === $operation ?
             $remote_id : ($remote_id ? 0 : find_operation_post($operation, 'post'));
         if (!$created) {
-            return delivery_error('grit_uncertain', 'The prior write could not be verified. Check the destination before sending a new operation.', 409);
+            return delivery_error('grit_uncertain_post', 'The prior write could not be verified. Check the destination before sending a new operation.', 409);
         }
         return save_delivery_result($key, $receipt, $created);
     }
@@ -299,15 +299,15 @@ function operation_attachment(array $image, string $key, array &$receipt, string
     if (!empty($receipt[$slot])) {
         $attachment = (int) $receipt[$slot];
         return get_post_type($attachment) === 'attachment' ? $attachment :
-            delivery_error('grit_uncertain', 'The attachment previously uploaded for this operation was removed.', 409);
+            delivery_error('grit_uncertain_media', 'The attachment previously uploaded for this operation was removed.', 409);
     }
     if ($receipt['stage'] === 'media') {
         if (($receipt['media_slot'] ?? 'attachment') !== $slot) {
-            return delivery_error('grit_uncertain', 'Could not verify an earlier image upload.', 409);
+            return delivery_error('grit_uncertain_media', 'Could not verify an earlier image upload.', 409);
         }
         $attachment = find_operation_post($operation, 'attachment');
         if (!$attachment) {
-            return delivery_error('grit_uncertain', 'Could not verify the previous image upload.', 409);
+            return delivery_error('grit_uncertain_media', 'Could not verify the previous image upload.', 409);
         }
     } else {
         if (!current_user_can('upload_files')) {
@@ -336,7 +336,18 @@ function operation_attachment(array $image, string $key, array &$receipt, string
         $upload->set_body_params($params);
         $result = rest_write_with_meta($upload, 'attachment', ['_grit_operation' => $operation]);
         if ($result->is_error()) {
-            return $result->as_error();
+            $error = $result->as_error();
+            // These core upload checks fail before an attachment is inserted.
+            if (in_array($error->get_error_code(), [
+                'rest_upload_no_data', 'rest_upload_no_content_type', 'rest_upload_no_content_disposition',
+                'rest_upload_invalid_disposition', 'rest_upload_hash_mismatch', 'rest_upload_file_error',
+                'rest_upload_sideload_error', 'rest_upload_limited_space', 'rest_upload_file_too_big',
+                'rest_upload_user_quota_exceeded',
+            ], true)) {
+                unset($receipt['media_slot']);
+                save_delivery_stage($key, $receipt, 'ready');
+            }
+            return $error;
         }
         $attachment = (int) $result->get_data()['id'];
     }
