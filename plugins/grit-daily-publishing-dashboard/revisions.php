@@ -106,6 +106,18 @@ function retry_delivery(): void {
     finish('submit', 'Retry queued for this destination using the original delivery ID.');
 }
 
+function revision_status_fields(bool $keep_current): void {
+    echo '<p class="grit-field"><label><span>Post status</span><select name="status"' . ($keep_current ? '' : ' required') . '>';
+    if ($keep_current) {
+        echo '<option value="">Keep current status</option>';
+    } else {
+        echo '<option value="" selected disabled>Choose a status</option>';
+    }
+    echo '<option value="publish">Published</option><option value="draft">Draft</option>
+        <option value="pending">Pending review</option><option value="future">Scheduled</option></select></label></p>';
+    echo '<p class="grit-field"><label><span>Scheduled date and time (UTC)</span><input type="datetime-local" name="date"></label></p>';
+}
+
 function revision_screen(): void {
     $record = absint($_GET['record'] ?? 0);
     $destination = sanitize_key($_GET['destination'] ?? '');
@@ -135,7 +147,7 @@ function revision_screen(): void {
         echo '<p><strong>Review the current destination version below.</strong> It may include edits made on the destination since the last delivery.</p>';
         if (is_array($revision) && ($revision['error'] ?? '') === 'grit_remote_changed') {
             echo '<details class="grit-site"><summary>Show the edit that conflicted</summary><div class="grit-site-body"><p>' .
-                esc_html($revision['post']['title']) . '</p><pre>' . esc_html($revision['post']['content'] ?? '') . '</pre></div></details>';
+                esc_html($revision['post']['title'] ?? '') . '</p><pre>' . esc_html($revision['post']['content'] ?? '') . '</pre></div></details>';
         }
     }
     form('grit_save_revision');
@@ -152,7 +164,12 @@ function revision_screen(): void {
             esc_textarea($remote['seo_description'] ?? ''));
     }
     echo '<p class="grit-field"><label><span>Replacement featured image</span><input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
-    echo '<p class="description">The existing post keeps its slug, status, author, and taxonomy. Its featured image stays in place unless you upload a replacement.</p>';
+    if (!empty($remote['supports_status_edits'])) {
+        revision_status_fields(true);
+    } else {
+        echo '<p>Update the destination Connector to change the post status here.</p>';
+    }
+    echo '<p class="description">The existing post keeps its slug, author, and taxonomy. Its featured image stays in place unless you upload a replacement.</p>';
     echo '<label class="grit-check"><input type="checkbox" name="confirm" value="1" required> I reviewed the current destination version and approve this update.</label>';
     submit_button('Queue edit');
     echo '</form></section>';
@@ -163,35 +180,62 @@ function queue_revision(): void {
     $destination = sanitize_key(input('destination'));
     $version = input('version');
     authorize('grit_save_revision');
-    check_admin_referer('grit_revision_' . $record . '_' . $destination . '_' . $version, 'grit_revision_token');
+    $status_only = input('status_only') === '1';
+    $return = $status_only ? publication_return() : 'edit&' . http_build_query(['record' => $record, 'destination' => $destination]);
+    $token = $status_only ? 'grit_status_' . $record . '_' . $destination :
+        'grit_revision_' . $record . '_' . $destination . '_' . $version;
+    check_admin_referer($token, 'grit_revision_token');
     $job = delivery_job_for($record, $destination);
     $key = '_grit_revision_' . $destination;
     $previous = get_post_meta($record, $key, true);
     if (!$job || $job['state'] !== 'Delivered' || empty($job['remote_id']) || !isset(sites()[$destination]) ||
         (is_array($previous) && $previous['state'] !== 'Delivered' && ($previous['error'] ?? '') !== 'grit_remote_changed')) {
-        finish('submit', 'An edit is already queued or this delivery is unavailable.');
+        finish($return, 'An edit is already queued or this delivery is unavailable.');
     }
-    $title = sanitize_text_field(input('title'));
-    $replace_body = input('replace_body') === '1';
-    $content = $replace_body ? strip_repeated_title(wp_kses_post(mark_inline_images(input('content'))), $title, $job['post']['title'] ?? '') : '';
-    if (input('confirm') !== '1' || !$title || ($replace_body && (strlen($content) > MB_IN_BYTES || trim(wp_strip_all_tags($content)) === '')) ||
-        !preg_match('/^[a-f0-9]{64}$/D', $version)) {
-        finish('submit', 'Review the current post and supply a title and an article body under 1 MB.');
+    $post = [];
+    $asset = null;
+    $refs = [];
+    if ($status_only || input('status') !== '') {
+        $post = status_fields(input('status'), input('date'));
+        if (is_wp_error($post)) {
+            finish($return, $post->get_error_message());
+        }
+        $remote = request(sites()[$destination], 'post/' . $job['remote_id']);
+        if (is_wp_error($remote) || empty($remote['supports_status_edits'])) {
+            finish($return, is_wp_error($remote) ? $remote->get_error_message() : 'Update the destination Connector to change the post status.');
+        }
+        if ($status_only) {
+            if (input('current_status') !== ($remote['status'] ?? '')) {
+                finish($return, 'The post status changed on the destination. Refresh Recent Publications and try again.');
+            }
+            $version = $remote['version'] ?? '';
+        }
     }
-    $asset = image_asset(uploaded('image', 5 * MB_IN_BYTES));
-    if (is_wp_error($asset)) {
-        finish('submit', $asset->get_error_message());
+    if (!preg_match('/^[a-f0-9]{64}$/D', $version)) {
+        finish($return, 'The destination version could not be verified.');
     }
-    $post = ['title' => $title];
-    if ($replace_body) {
-        $post['content'] = $content;
-    }
-    if (isset($_POST['seo']) && is_string($_POST['seo'])) {
-        $post['seo_description'] = sanitize_text_field(input('seo'));
-    }
-    $refs = destination_inline_refs($content, $destination);
-    if (is_wp_error($refs)) {
-        finish('submit', $refs->get_error_message());
+    if (!$status_only) {
+        $title = sanitize_text_field(input('title'));
+        $replace_body = input('replace_body') === '1';
+        $content = $replace_body ? strip_repeated_title(wp_kses_post(mark_inline_images(input('content'))), $title, $job['post']['title'] ?? '') : '';
+        if (input('confirm') !== '1' || !$title || ($replace_body && (strlen($content) > MB_IN_BYTES || trim(wp_strip_all_tags($content)) === ''))) {
+            finish($return, 'Review the current post and supply a title and an article body under 1 MB.');
+        }
+        $asset = image_asset(uploaded('image', 5 * MB_IN_BYTES));
+        if (is_wp_error($asset)) {
+            finish($return, $asset->get_error_message());
+        }
+        $post['title'] = $title;
+        if ($replace_body) {
+            $post['content'] = $content;
+        }
+        if (isset($_POST['seo']) && is_string($_POST['seo'])) {
+            $post['seo_description'] = sanitize_text_field(input('seo'));
+        }
+        $refs = destination_inline_refs($content, $destination);
+        if (is_wp_error($refs)) {
+            finish($return, $refs->get_error_message());
+        }
     }
     $stored = ['key' => wp_generate_uuid4(), 'version' => $version, 'remote_id' => $job['remote_id'],
         'state' => 'Queued', 'detail' => '', 'post' => $post, 'image' => $asset];
@@ -200,7 +244,7 @@ function queue_revision(): void {
     }
     $lock = 'grit_revision_' . hash('sha256', $record . ':' . $destination);
     if (!add_option($lock, '1', '', false)) {
-        finish('submit', 'Another edit is being queued.');
+        finish($return, 'Another edit is being queued.');
     }
     try {
         wp_cache_delete($record, 'post_meta');
@@ -211,7 +255,7 @@ function queue_revision(): void {
         delete_option($lock);
     }
     if (!$saved) {
-        finish('submit', 'The edit could not be saved or another edit was already queued.');
+        finish($return, 'The edit could not be saved or another edit was already queued.');
     }
     if (wp_schedule_single_event(time(), 'grit_dispatch_revision', [$record, $destination], true) !== true &&
         !wp_next_scheduled('grit_dispatch_revision', [$record, $destination])) {
@@ -219,9 +263,9 @@ function queue_revision(): void {
         $changed['state'] = 'Needs review';
         $changed['detail'] = 'WordPress could not queue the edit.';
         update_post_meta($record, $key, wp_slash($changed), $stored);
-        finish('submit', $changed['detail']);
+        finish($return, $changed['detail']);
     }
-    finish('submit', 'Edit queued for the existing destination post.');
+    finish($status_only ? $return : 'publications', 'Update queued for the existing destination post.');
 }
 
 function dispatch_revision(int $record, string $destination): bool {
@@ -252,7 +296,7 @@ function dispatch_queued_revision(int $record, string $destination): void {
         $job = record_remote_post($job, $site, $result);
         update_post_meta($record, '_grit_job_' . $destination, wp_slash($job));
         $revision['state'] = 'Delivered';
-        $revision['detail'] = 'Update delivered to post #' . $result['id'] . '.';
+        $revision['detail'] = $job['status_error'] ?? ('Update delivered to post #' . $result['id'] . '.');
         unset($revision['image'], $revision['error']);
     }
     update_post_meta($record, $key, wp_slash($revision), $pending);

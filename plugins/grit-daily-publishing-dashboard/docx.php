@@ -116,7 +116,7 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
     $featured = '';
     $body = [];
     $previous_image = null;
-    $run_query = $legacy_order ? 'w:r | w:hyperlink/w:r' : './/w:r | .//w:bookmarkStart';
+    $run_query = $legacy_order ? 'w:r | w:hyperlink/w:r' : './/w:r';
     $node_query = $legacy_order ? 'w:t | w:br | w:tab | w:drawing | w:pict' :
         './/w:t[not(ancestor::w:drawing or ancestor::w:pict)] |
         .//w:br[not(ancestor::w:drawing or ancestor::w:pict)] |
@@ -134,17 +134,6 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
         $fields = [];
         foreach ($xpath->query($run_query, $paragraph) as $run) {
             if (!$legacy_order && !docx_is_visible($run, $paragraph, $xpath)) {
-                continue;
-            }
-            if ($run->localName === 'bookmarkStart') {
-                $name = $xpath->evaluate('string(@w:name)', $run);
-                if ($name !== '') {
-                    if ($open_link !== '') {
-                        $text .= '</a>';
-                        $open_link = '';
-                    }
-                    $text .= '<a id="' . esc_attr(docx_bookmark($name)) . '"></a>';
-                }
                 continue;
             }
             $link = $legacy_order ? '' : docx_run_link($run, $paragraph, $xpath, $links, $fields);

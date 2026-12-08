@@ -52,7 +52,7 @@ function batch_document(array $file) {
     if ($title === '') {
         return new \WP_Error('grit_document', 'Put the article title on the first text line of the document.');
     }
-    $body = normalize_article($source);
+    $body = normalize_article(clean_batch_document_markup($source));
     if (trim(wp_strip_all_tags($body)) === '' || strlen($body) > BATCH_BODY_LIMIT) {
         return new \WP_Error('grit_document', 'The article body is empty or exceeds 256 KB of imported text.');
     }
@@ -143,7 +143,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
     if (!$title || !is_string($fields['slug'] ?? '') || !is_string($body) || strlen($body) > BATCH_BODY_LIMIT || trim(wp_strip_all_tags($body)) === '') {
         return new \WP_Error('grit_batch', 'Enter a title and an article body under 256 KB.');
     }
-    $content = normalize_article($body);
+    $content = normalize_article(clean_batch_document_markup($body));
     if (trim(wp_strip_all_tags($content)) === '') {
         return new \WP_Error('grit_batch', 'The article body is empty after formatting cleanup.');
     }
@@ -353,6 +353,6 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     }
     echo '<p class="description">Featured images can be up to 5 MB. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
     printf('<details class="grit-destination-options"><summary>Review article body</summary><p class="grit-field"><label><span>Article body (HTML)</span><textarea rows="8" name="%s[body]">%s</textarea></label></p></details>',
-        esc_attr($prefix), esc_textarea($saved['body'] ?? $record->post_content));
+        esc_attr($prefix), esc_textarea(clean_batch_document_markup($saved['body'] ?? $record->post_content)));
     printf('<button type="submit" class="button" name="discard" value="%d" formnovalidate>Remove from batch</button></div></details>', $id);
 }

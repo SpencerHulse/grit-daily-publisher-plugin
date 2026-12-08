@@ -3,19 +3,8 @@ namespace GritDailyDashboard;
 
 defined('ABSPATH') || exit;
 
-function docx_bookmark(string $name): string {
-    return 'grit-bookmark-' . substr(hash('sha256', $name), 0, 20);
-}
-
 function docx_link_url(string $target, string $bookmark = ''): string {
     $target = trim($target);
-    if (str_starts_with($target, '#') && $bookmark === '') {
-        $bookmark = rawurldecode(substr($target, 1));
-        $target = '';
-    }
-    if ($target === '') {
-        return $bookmark !== '' ? '#' . docx_bookmark($bookmark) : '';
-    }
     if (!preg_match('/^(?:https?:\/\/|mailto:|tel:)/i', $target)) {
         return '';
     }

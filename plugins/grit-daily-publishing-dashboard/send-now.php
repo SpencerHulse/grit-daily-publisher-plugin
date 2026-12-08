@@ -100,6 +100,10 @@ function send_queued_delivery(int $record, string $destination): array {
     }
     $result = get_post_meta($record, '_grit_' . $type . '_' . $destination, true);
     if (($result['state'] ?? '') === 'Delivered') {
+        $job = delivery_job_for($record, $destination);
+        if (!empty($job['status_error'])) {
+            return ['state' => 'review', 'message' => $job['status_error']];
+        }
         return ['state' => 'sent', 'message' => 'Sent. ' . $result['detail']];
     }
     if (($result['state'] ?? '') === 'Needs review') {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.9
+
+- Added status changes for existing destination posts from Edit by Link and Recent Publications.
+- Show when a destination reports a different status and validate scheduled dates when sending.
+- Limit Recent Publications to 50 deliveries, with 10 per page.
+- Remove empty headings and Word bookmarks from batch imports while preserving external links.
+
 ## 0.8.8
 
 - Import multiple Google Docs share links into Batch Upload for editorial review.

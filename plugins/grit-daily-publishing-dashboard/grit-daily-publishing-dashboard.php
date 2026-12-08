@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.8
+ * Version: 0.8.9
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -383,10 +383,27 @@ function strip_repeated_title(string $content, string ...$titles): string {
     return ltrim($remaining);
 }
 
-function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '') {
-    $status = $fields['status'] ?? '';
+function status_fields(string $status, $date) {
     if (!in_array($status, ['draft', 'pending', 'future', 'publish'], true)) {
         return new \WP_Error('grit_job', 'Choose a valid destination status.');
+    }
+    $post = ['status' => $status];
+    if ($status === 'future') {
+        $date = is_string($date) ? $date : '';
+        $time = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $date, new \DateTimeZone('UTC'));
+        if (!$time || $time->format('Y-m-d\TH:i') !== $date || $time->getTimestamp() <= time() + MINUTE_IN_SECONDS) {
+            return new \WP_Error('grit_job', 'Scheduled posts need a valid UTC time more than one minute in the future.');
+        }
+        $post['date_gmt'] = $time->format('Y-m-d\TH:i:s');
+    }
+    return $post;
+}
+
+function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '') {
+    $status = is_string($fields['status'] ?? null) ? $fields['status'] : '';
+    $timing = status_fields($status, $fields['date'] ?? '');
+    if (is_wp_error($timing)) {
+        return $timing;
     }
     $override = sanitize_text_field($fields['title'] ?? '');
     $content = strip_repeated_title($content, $title, $override);
@@ -397,19 +414,10 @@ function delivery_job(array $site, array $fields, string $title, string $content
         'title' => $override ?: $title,
         'content' => $content,
         'excerpt' => sanitize_textarea_field($excerpt),
-        'status' => $status,
-    ];
+    ] + $timing;
     $slug = sanitize_title($fields['slug'] ?? '') ?: sanitize_title($initial_slug);
     if ($slug) {
         $post['slug'] = $slug;
-    }
-    if ($status === 'future') {
-        $date = is_string($fields['date'] ?? null) ? $fields['date'] : '';
-        $time = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $date, new \DateTimeZone('UTC'));
-        if (!$time || $time->format('Y-m-d\TH:i') !== $date || $time->getTimestamp() <= time() + MINUTE_IN_SECONDS) {
-            return new \WP_Error('grit_job', 'Scheduled posts need a valid UTC time more than one minute in the future.');
-        }
-        $post['date_gmt'] = $time->format('Y-m-d\TH:i:s');
     }
     $author = $fields['author'] ?? '';
     if ($author !== '') {

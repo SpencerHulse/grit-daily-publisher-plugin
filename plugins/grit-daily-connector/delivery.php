@@ -27,6 +27,7 @@ function delivery_snapshot(int $id): array {
     sort($snapshot['categories']);
     sort($snapshot['tags']);
     $snapshot['version'] = hash('sha256', wp_json_encode($snapshot));
+    $snapshot['supports_status_edits'] = true;
     $snapshot['link'] = get_permalink($id);
     return $snapshot;
 }
@@ -146,9 +147,28 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     if (array_key_exists('seo_description', $post) && !$seo_key) {
         return delivery_error('grit_seo', 'Yoast SEO or Rank Math is required for a meta description.', 400);
     }
-    $allowed = $remote_id ? ['title', 'content'] : ['title', 'content', 'excerpt', 'slug', 'status',
+    $allowed = $remote_id ? ['title', 'content', 'status', 'date_gmt'] : ['title', 'content', 'excerpt', 'slug', 'status',
         'date_gmt', 'categories', 'tags', 'author', 'featured_media', 'category_names', 'tag_names'];
     $fields = array_intersect_key($post, array_flip($allowed));
+    if (array_key_exists('status', $fields)) {
+        if (!in_array($fields['status'], ['draft', 'pending', 'future', 'publish'], true)) {
+            return delivery_error('grit_invalid', 'Choose a valid post status.', 400);
+        }
+        if ($fields['status'] === 'future') {
+            $date = $fields['date_gmt'] ?? '';
+            $time = is_string($date) ? \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s', $date, new \DateTimeZone('UTC')) : false;
+            if (!$time || $time->format('Y-m-d\TH:i:s') !== $date || $time->getTimestamp() < time() + MINUTE_IN_SECONDS) {
+                return delivery_error('grit_invalid_date', 'The scheduled UTC time must still be at least one minute in the future.', 400);
+            }
+        } else {
+            unset($fields['date_gmt']);
+            if ($remote_id && $fields['status'] === 'publish' && strtotime(get_post_field('post_date_gmt', $remote_id) . ' UTC') > time()) {
+                $fields['date_gmt'] = gmdate('Y-m-d\TH:i:s');
+            }
+        }
+    } else {
+        unset($fields['date_gmt']);
+    }
     if (isset($fields['content']) && is_string($fields['content'])) {
         $content = render_inline_media($fields['content'], (array) ($data['inline_refs'] ?? []),
             sanitize_text_field($data['inline_caption'] ?? ''));

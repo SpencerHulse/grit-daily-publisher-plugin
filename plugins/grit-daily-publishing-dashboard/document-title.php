@@ -56,3 +56,16 @@ function split_word_article(string $html): array {
     }
     return ['', $html];
 }
+
+function clean_batch_document_markup(string $html): string {
+    // Imported drafts from older dashboard versions may still contain Word bookmarks.
+    $html = preg_replace('~<a\s+id="grit-bookmark-[a-f0-9]{20}"\s*>\s*</a>~i', '', $html);
+    $html = preg_replace('~<a\s+href="#grit-bookmark-[a-f0-9]{20}"\s*>(.*?)</a>~is', '$1', $html);
+    return preg_replace_callback('~<h([1-6])\b[^>]*>(.*?)</h\1\s*>~is', static function (array $heading): string {
+        $text = html_entity_decode(strip_tags($heading[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if (preg_match('~<(?:img|video|audio|iframe|svg)\b~i', $heading[2])) {
+            return $heading[0];
+        }
+        return preg_match('/[^\s\p{Z}\p{Cf}]/u', $text) === 0 ? '' : $heading[0];
+    }, $html);
+}
