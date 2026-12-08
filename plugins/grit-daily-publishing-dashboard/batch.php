@@ -59,6 +59,49 @@ function batch_document(array $file) {
     return ['title' => $title, 'body' => $body, 'images' => count($doc['assets'] ?? [])];
 }
 
+function save_batch_document(array $file, string $google_id = '') {
+    $document = batch_document($file);
+    if (is_wp_error($document)) {
+        return $document;
+    }
+    $user = get_current_user_id();
+    $lock = 'grit_batch_import_' . $user;
+    if (!add_option($lock, '1', '', false)) {
+        return new \WP_Error('grit_import_busy', 'Another import is saving. Try again shortly.');
+    }
+    try {
+        $source = [
+            'name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'],
+            'docx_layout' => 2, 'docx_captions' => true,
+        ];
+        $meta = [];
+        if ($google_id !== '') {
+            $hash = hash('sha256', $google_id);
+            $existing = get_posts([
+                'post_type' => 'grit_submission', 'post_status' => 'draft', 'author' => $user,
+                'meta_key' => '_grit_google_document', 'meta_value' => $hash,
+                'numberposts' => 1, 'fields' => 'ids',
+            ]);
+            if ($existing) {
+                return new \WP_Error('grit_google_duplicate', 'This Google Doc is already awaiting review.');
+            }
+            $source['name'] = (sanitize_title($document['title']) ?: 'google-doc') . '.docx';
+            $meta['_grit_google_document'] = $hash;
+        }
+        if (count(batch_drafts()) >= BATCH_LIMIT) {
+            return new \WP_Error('grit_import_limit', 'There are already 10 articles awaiting review.');
+        }
+        $meta['_grit_batch_source'] = $source;
+        return wp_insert_post([
+            'post_type' => 'grit_submission', 'post_status' => 'draft', 'post_author' => $user,
+            'post_title' => wp_slash($document['title']), 'post_content' => wp_slash($document['body']),
+            'meta_input' => $meta,
+        ], true);
+    } finally {
+        delete_option($lock);
+    }
+}
+
 function import_batch(): void {
     authorize('grit_import_batch');
     $names = $_FILES['documents']['name'] ?? [];
@@ -69,19 +112,10 @@ function import_batch(): void {
     $errors = [];
     foreach (array_keys($names) as $index) {
         $file = batch_upload('documents', (int) $index, 2 * MB_IN_BYTES);
-        $document = is_array($file) ? batch_document($file) : $file;
-        if (!is_array($document)) {
+        $record = is_array($file) ? save_batch_document($file) : $file;
+        if (!is_int($record)) {
             $errors[] = sanitize_file_name($names[$index]) . ': ' .
-                (is_wp_error($document) ? $document->get_error_message() : 'No file received.');
-            continue;
-        }
-        $record = wp_insert_post([
-            'post_type' => 'grit_submission', 'post_status' => 'draft', 'post_author' => get_current_user_id(),
-            'post_title' => wp_slash($document['title']), 'post_content' => wp_slash($document['body']),
-            'meta_input' => ['_grit_batch_source' => ['name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'], 'docx_layout' => 2, 'docx_captions' => true]],
-        ], true);
-        if (is_wp_error($record)) {
-            $errors[] = $file['name'] . ': Could not save the imported document.';
+                (is_wp_error($record) ? $record->get_error_message() : 'No file received.');
             continue;
         }
         $imported++;
@@ -270,6 +304,7 @@ function batch_screen(): void {
         echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 2 MB, subject to your WordPress upload limit.</p>';
         submit_button('Import for review');
         echo '</form>';
+        google_docs_import_form(BATCH_LIMIT - count($drafts));
     }
     echo '</section>';
     if (!$drafts) {

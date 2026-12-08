@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.8
+
+- Import multiple Google Docs share links into Batch Upload for editorial review.
+
 ## 0.8.7
 
 - Added search, reversible hiding, and new-tab links to Recent Publications.
