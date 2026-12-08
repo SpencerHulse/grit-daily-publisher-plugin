@@ -46,7 +46,7 @@ function revision_url(int $record, string $destination): string {
     ], admin_url('admin.php'));
 }
 
-function delivery_actions(int $record, string $destination, array $job, string $return_to = 'submit'): void {
+function delivery_actions(int $record, string $destination, array $job, string $return_to = 'submit', array $filters = []): void {
     if (!isset(sites()[$destination])) {
         return;
     }
@@ -55,7 +55,7 @@ function delivery_actions(int $record, string $destination, array $job, string $
         printf('<small>Edit: %s</small>', esc_html($revision['detail'] ?: $revision['state']));
     }
     if ($job['state'] === 'Queued' || (is_array($revision) && $revision['state'] === 'Queued')) {
-        send_now_button($record, $destination, $return_to);
+        send_now_button($record, $destination, $return_to, $filters);
         return;
     }
     if (in_array($job['state'], ['Needs review', 'Failed'], true) ||
@@ -181,6 +181,7 @@ function queue_revision(): void {
     $version = input('version');
     authorize('grit_save_revision');
     $status_only = input('status_only') === '1';
+    $publish_now = $status_only && input('publish_now') === '1';
     $return = $status_only ? publication_return() : 'edit&' . http_build_query(['record' => $record, 'destination' => $destination]);
     $token = $status_only ? 'grit_status_' . $record . '_' . $destination :
         'grit_revision_' . $record . '_' . $destination . '_' . $version;
@@ -196,7 +197,7 @@ function queue_revision(): void {
     $asset = null;
     $refs = [];
     if ($status_only || input('status') !== '') {
-        $post = status_fields(input('status'), input('date'));
+        $post = status_fields($publish_now ? 'publish' : input('status'), input('date'));
         if (is_wp_error($post)) {
             finish($return, $post->get_error_message());
         }
@@ -205,7 +206,8 @@ function queue_revision(): void {
             finish($return, is_wp_error($remote) ? $remote->get_error_message() : 'Update the destination Connector to change the post status.');
         }
         if ($status_only) {
-            if (input('current_status') !== ($remote['status'] ?? '')) {
+            $expected_status = $publish_now ? 'draft' : input('current_status');
+            if ($expected_status !== ($remote['status'] ?? '')) {
                 finish($return, 'The post status changed on the destination. Refresh Recent Publications and try again.');
             }
             $version = $remote['version'] ?? '';
@@ -264,6 +266,12 @@ function queue_revision(): void {
         $changed['detail'] = 'WordPress could not queue the edit.';
         update_post_meta($record, $key, wp_slash($changed), $stored);
         finish($return, $changed['detail']);
+    }
+    if ($publish_now) {
+        $result = send_queued_delivery($record, $destination);
+        $current = delivery_job_for($record, $destination);
+        $published = ($current['remote_status'] ?? '') === 'publish';
+        finish($return, $published ? 'Draft published on the destination.' : $result['message']);
     }
     finish($status_only ? $return : 'publications', 'Update queued for the existing destination post.');
 }

@@ -106,8 +106,19 @@ function needs_publication_check(array $job): bool {
     return !is_live_publication($job) || (!empty($job['apple_news_enabled']) && empty($job['apple_news_url']));
 }
 
+const PUBLICATION_VIEWS = [
+    'published' => 'Published',
+    'drafts' => 'Drafts',
+    'other' => 'Other deliveries',
+];
+
+function publication_view($view): string {
+    return is_string($view) && isset(PUBLICATION_VIEWS[$view]) ? $view : 'published';
+}
+
 function publication_filters(): array {
     return [
+        'publication_view' => publication_view($_GET['publication_view'] ?? ''),
         'publication_search' => sanitize_text_field(wp_unslash($_GET['publication_search'] ?? '')),
         'publication_page' => max(1, absint($_GET['publication_page'] ?? 1)),
         'show_hidden' => ($_GET['show_hidden'] ?? '') === '1' ? '1' : '',
@@ -124,6 +135,7 @@ function publication_filter_fields(array $filters): void {
 
 function publication_return(): string {
     return 'publications&' . http_build_query(array_filter([
+        'publication_view' => publication_view(input('publication_view')),
         'publication_page' => max(1, absint(input('publication_page'))),
         'publication_search' => sanitize_text_field(input('publication_search')),
         'show_hidden' => input('show_hidden') === '1' ? '1' : '',
@@ -187,8 +199,25 @@ function publications_screen(): void {
     }
     usort($entries, static fn(array $a, array $b) =>
         [$b['date'], $b['record'], $b['destination']] <=> [$a['date'], $a['record'], $a['destination']]);
-    $entries = array_filter(array_slice($entries, 0, 50),
-        static fn(array $entry) => publication_matches($entry, $filters['publication_search']));
+    $groups = array_fill_keys(array_keys(PUBLICATION_VIEWS), []);
+    foreach (array_slice($entries, 0, 50) as $entry) {
+        if (!publication_matches($entry, $filters['publication_search'])) {
+            continue;
+        }
+        $status = $entry['job']['state'] === 'Delivered' ? ($entry['job']['remote_status'] ?? '') : '';
+        $group = match ($status) {
+            'publish' => 'published',
+            'draft' => 'drafts',
+            default => 'other',
+        };
+        $groups[$group][] = $entry;
+    }
+    $view = $filters['publication_view'];
+    $entries = $groups[$view];
+    $base = add_query_arg(array_filter([
+        'page' => PAGE, 'tab' => 'publications', 'publication_search' => $filters['publication_search'],
+        'show_hidden' => $filters['show_hidden'],
+    ]), admin_url('admin.php'));
     $pages = max(1, (int) ceil(count($entries) / 10));
     $filters['publication_page'] = min($filters['publication_page'], $pages);
     $rows = array_slice($entries, ($filters['publication_page'] - 1) * 10, 10);
@@ -202,10 +231,21 @@ function publications_screen(): void {
         esc_attr(wp_create_nonce('grit_send_all')));
     printf('<form method="get" action="%s"><input type="hidden" name="page" value="%s"><input type="hidden" name="tab" value="publications">',
         esc_url(admin_url('admin.php')), esc_attr(PAGE));
+    publication_filter_fields(['publication_view' => $view]);
     printf('<p><label>Search recent deliveries <input type="search" name="publication_search" value="%s" placeholder="Title, outlet, or URL"></label> <button type="submit" class="button">Search</button></p>',
         esc_attr($filters['publication_search']));
     printf('<p><label><input type="checkbox" name="show_hidden" value="1"%s> Show hidden items</label> <button type="submit" class="button">Apply</button></p></form>',
         checked($filters['show_hidden'], '1', false));
+
+    echo '<nav class="grit-publication-actions" aria-label="Publication status">';
+    foreach (PUBLICATION_VIEWS as $key => $label) {
+        printf('<a class="button%s" href="%s"%s>%s (%d)</a>',
+            $key === $view ? ' button-primary' : '',
+            esc_url(add_query_arg('publication_view', $key, $base)),
+            $key === $view ? ' aria-current="page"' : '',
+            esc_html($label), count($groups[$key]));
+    }
+    echo '</nav>';
 
     if ($rows) {
         echo '<ul class="grit-publication-list">';
@@ -217,15 +257,12 @@ function publications_screen(): void {
         echo '<p>No recent deliveries match this view.</p>';
     }
     if ($pages > 1) {
-        $base = add_query_arg(array_filter([
-            'page' => PAGE, 'tab' => 'publications', 'publication_search' => $filters['publication_search'],
-            'show_hidden' => $filters['show_hidden'],
-        ]), admin_url('admin.php'));
+        $page_url = add_query_arg('publication_view', $view, $base);
         echo '<nav class="grit-publication-actions" aria-label="Recent publications pages">';
         for ($page = 1; $page <= $pages; $page++) {
             printf('<a class="button%s" href="%s"%s>%d</a>',
                 $page === $filters['publication_page'] ? ' button-primary' : '',
-                esc_url(add_query_arg('publication_page', $page, $base)),
+                esc_url(add_query_arg('publication_page', $page, $page_url)),
                 $page === $filters['publication_page'] ? ' aria-current="page"' : '', $page);
         }
         echo '</nav>';
@@ -271,17 +308,16 @@ function publication_row(array $entry, bool $live, array $filters): void {
         echo '<small>Requested Published, but the destination returned Draft.</small>';
     }
     echo '<div class="grit-publication-actions">';
-    delivery_actions($entry['record'], $entry['destination'], $job, 'publications');
+    delivery_actions($entry['record'], $entry['destination'], $job, 'publications', $filters);
     $revision = get_post_meta($entry['record'], '_grit_revision_' . $entry['destination'], true);
     if ($entry['can_check'] && in_array($job['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true) &&
         (!is_array($revision) || $revision['state'] === 'Delivered' || ($revision['error'] ?? '') === 'grit_remote_changed')) {
+        if ($job['remote_status'] === 'draft') {
+            publication_status_form($entry, $filters);
+            echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
+        }
         echo '<details><summary>Change status</summary>';
-        form('grit_save_revision');
-        wp_nonce_field('grit_status_' . $entry['record'] . '_' . $entry['destination'], 'grit_revision_token', false);
-        printf('<input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s">
-            <input type="hidden" name="status_only" value="1"><input type="hidden" name="current_status" value="%s">',
-            $entry['record'], esc_attr($entry['destination']), esc_attr($job['remote_status']));
-        publication_filter_fields($filters);
+        publication_status_form($entry, $filters);
         revision_status_fields(false);
         echo '<button type="submit" class="button button-primary">Queue status change</button></form></details>';
     }
@@ -296,4 +332,13 @@ function publication_row(array $entry, bool $live, array $filters): void {
     }
     echo '</div>';
     echo '</div></li>';
+}
+
+function publication_status_form(array $entry, array $filters): void {
+    form('grit_save_revision');
+    wp_nonce_field('grit_status_' . $entry['record'] . '_' . $entry['destination'], 'grit_revision_token', false);
+    printf('<input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s">
+        <input type="hidden" name="status_only" value="1"><input type="hidden" name="current_status" value="%s">',
+        $entry['record'], esc_attr($entry['destination']), esc_attr($entry['job']['remote_status']));
+    publication_filter_fields($filters);
 }

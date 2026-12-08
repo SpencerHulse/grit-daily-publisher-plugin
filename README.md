@@ -61,4 +61,4 @@ Importing externally hosted images, per-site image overrides, additional SEO fie
 
 Validate deployments on authorized staging sites before connecting production.
 
-Recent Publications shows up to 50 deliveries, 10 per page. Use **Change status** to queue a status-only update, or set **Post status** while editing an article opened by URL. These controls require Connector 0.8.9. **Send now** starts queued changes immediately. Scheduled dates use UTC.
+Recent Publications shows up to 50 deliveries across Published, Drafts, and Other deliveries, with 10 per page. Use **Publish now** in Drafts to publish an existing destination draft immediately. Use **Change status** to queue a status-only update, or set **Post status** while editing an article opened by URL. These controls require Connector 0.8.9. **Send now** starts queued changes immediately. Scheduled dates use UTC.

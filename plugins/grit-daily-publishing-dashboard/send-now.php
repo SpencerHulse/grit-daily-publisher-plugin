@@ -21,17 +21,19 @@ function run_locked_delivery(int $record, string $destination, callable $send): 
     }
 }
 
-function send_now_button(int $record, string $destination, string $return_to): void {
-    printf('<form method="post" action="%s"><input type="hidden" name="action" value="grit_send_now"><input type="hidden" name="_wpnonce" value="%s"><input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s"><input type="hidden" name="return_to" value="%s"><button type="submit" class="button">Send now</button></form>',
+function send_now_button(int $record, string $destination, string $return_to, array $filters = []): void {
+    printf('<form method="post" action="%s"><input type="hidden" name="action" value="grit_send_now"><input type="hidden" name="_wpnonce" value="%s"><input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s"><input type="hidden" name="return_to" value="%s">',
         esc_url(admin_url('admin-post.php')), esc_attr(wp_create_nonce('grit_send_' . $record . '_' . $destination)),
         $record, esc_attr($destination), esc_attr($return_to));
+    publication_filter_fields($filters);
+    echo '<button type="submit" class="button">Send now</button></form>';
 }
 
 function send_now(): void {
     $record = absint(input('record'));
     $destination = sanitize_key(input('destination'));
     authorize('grit_send_' . $record . '_' . $destination);
-    $return_to = input('return_to') === 'publications' ? 'publications' : 'submit#grit-history';
+    $return_to = input('return_to') === 'publications' ? publication_return() : 'submit#grit-history';
     $result = send_queued_delivery($record, $destination);
     finish($return_to, $result['message']);
 }

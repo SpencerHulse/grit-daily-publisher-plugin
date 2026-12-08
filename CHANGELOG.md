@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.10
+
+- Added Publish now for destination drafts and separate Published, Drafts, and Other deliveries views.
+
 ## 0.8.9
 
 - Added status changes for existing destination posts from Edit by Link and Recent Publications.
