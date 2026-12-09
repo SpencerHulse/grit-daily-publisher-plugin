@@ -21,7 +21,7 @@ Inline images require Connector 0.6.0 on each selected site, and the destination
 
 ## Batch uploads
 
-Open **Submit Article(s)** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 2 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, basic emphasis, hyperlinks, and embedded images. Review complex layouts and tables before queueing.
+Open **Submit Article(s)** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 2 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, emphasis, hyperlinks, embedded images, tables with headers and merged cells, and nested bullet or numbered lists. Tables and lists use the destination theme’s styling. Review documents with custom numbering or complex page layouts before publishing.
 
 In **Submit Article(s)**, paste Google Docs share links one per line and choose **Import Google Docs for review**. Set each document to **Anyone with the link** with Viewer access and allow downloads. The dashboard imports each document as a Word export, using the same 2 MB size limit and the same total of 10 documents awaiting review per administrator. If a link fails, the other imports can still be reviewed.
 

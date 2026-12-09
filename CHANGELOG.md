@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.15
+
+- Preserve tables and nested lists from Word and Google Docs imports, including standard cell merges, header rows, and numbering.
+
 ## 0.8.14
 
 - Made document uploads the default Submit Article(s) workflow and kept pasted articles available from that screen.

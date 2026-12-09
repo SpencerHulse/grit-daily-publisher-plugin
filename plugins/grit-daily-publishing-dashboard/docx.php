@@ -115,6 +115,8 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
     $total = 0;
     $featured = '';
     $body = [];
+    $paragraphs = [];
+    $definitions = $legacy_order ? [] : docx_list_definitions($zip);
     $previous_image = null;
     $run_query = $legacy_order ? 'w:r | w:hyperlink/w:r' : './/w:r';
     $node_query = $legacy_order ? 'w:t | w:br | w:tab | w:drawing | w:pict' :
@@ -220,7 +222,14 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
             }
         }
         if ($text !== '') {
-            $body[] = '<' . $element . '>' . $text . '</' . $element . '>';
+            $html = '<' . $element . '>' . $text . '</' . $element . '>';
+            if ($legacy_order) {
+                $body[] = $html;
+            } else {
+                $paragraphs[$paragraph->getNodePath()] = [
+                    'html' => $html, 'list' => docx_paragraph_list($paragraph, $xpath, $definitions),
+                ];
+            }
         }
         $previous_image = $paragraph_image;
     }
@@ -232,7 +241,10 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
             }
         }
     }
-    return ['body' => implode("\n", $body), 'featured' => $featured, 'assets' => $assets];
+    $counters = [];
+    $root = $xpath->query('/w:document/w:body')->item(0);
+    $html = !$legacy_order && $root ? docx_render_blocks($root, $xpath, $paragraphs, $counters) : implode("\n", $body);
+    return ['body' => $html, 'featured' => $featured, 'assets' => $assets];
 }
 
 function docx_image_filename(string $path, string $mime): string {
