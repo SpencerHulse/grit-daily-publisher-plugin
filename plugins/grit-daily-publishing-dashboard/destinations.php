@@ -106,11 +106,18 @@ function save_choices(array $sites): void {
 
 function destination_settings(): void {
     $choices = saved_choices();
+    printf('<div class="grit-publication-actions" data-grit-connector-controls data-nonce="%s" hidden>
+        <button type="button" class="button" data-grit-check-connectors>Refresh versions</button>
+        <button type="button" class="button button-primary" data-grit-update-connectors>Update all connectors</button>
+        <span role="status" data-grit-connector-progress></span></div>', esc_attr(wp_create_nonce('grit_connector_settings')));
     foreach (destination_groups(sites()) as $group => $accounts) {
         $first = reset($accounts);
         $saved = $choices[$group] ?? [];
-        printf('<details class="grit-site"><summary><strong>%s</strong><small>%s</small></summary>',
-            esc_html($first['label']), esc_html($first['url']));
+        $version = connector_version_cache($group);
+        printf('<details class="grit-site" data-grit-connector-site="%s"><summary><strong>%s</strong><small>%s</small>
+            <small data-grit-connector-version>%s</small><small data-grit-connector-result></small></summary>',
+            esc_attr($group), esc_html($first['label']), esc_html($first['url']),
+            esc_html($version !== '' ? 'Connector ' . $version . ' · Last checked' : 'Connector version unknown'));
         echo '<div class="grit-site-body"><div class="grit-table-scroll"><table class="widefat"><thead><tr><th>Label</th><th>WordPress URL</th><th>WordPress username</th><th>Actions</th></tr></thead><tbody>';
         foreach ($accounts as $id => $site) {
             printf('<tr><td>%s</td><td>%s</td><td>%s</td><td>', esc_html($site['label']), esc_html($site['url']), esc_html($site['user']));

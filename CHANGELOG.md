@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.17
+
+- Show installed connector versions and update availability for each destination.
+- Update all connected sites from Settings with a separate result for each site.
+
 ## 0.8.16
 
 - Use native WordPress captions for inline image credits and imported Word captions.

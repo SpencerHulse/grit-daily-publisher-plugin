@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.8.16
+ * Version: 0.8.17
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -36,6 +36,7 @@ add_action('rest_api_init', static function () {
         'methods' => 'GET',
         'permission_callback' => __NAMESPACE__ . '\require_admin',
         'callback' => static fn() => [
+            'connector_version' => get_file_data(__FILE__, ['version' => 'Version'])['version'],
             'named_terms' => true,
             'document_media' => true,
             'image_captions' => true,
