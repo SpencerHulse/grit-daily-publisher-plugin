@@ -49,7 +49,7 @@ function docx_relationships(\ZipArchive $zip): array {
     return [$paths, $links];
 }
 
-function read_docx(string $path, bool $legacy_order = false, bool $capture_captions = false) {
+function read_docx(string $path, bool $legacy_order = false, bool $capture_captions = false, bool $legacy_inline_captions = false) {
     if (!class_exists('ZipArchive') || !class_exists('DOMDocument')) {
         return new \WP_Error('grit_docx', 'DOCX import requires PHP ZIP and DOM.');
     }
@@ -62,7 +62,7 @@ function read_docx(string $path, bool $legacy_order = false, bool $capture_capti
         if (!$xml) {
             return new \WP_Error('grit_docx', 'The Word document has unreadable or oversized content.');
         }
-        return docx_article($zip, $xml, $legacy_order, $capture_captions);
+        return docx_article($zip, $xml, $legacy_order, $capture_captions, $legacy_inline_captions);
     } finally {
         $zip->close();
     }
@@ -86,7 +86,7 @@ function docx_is_visible(\DOMNode $node, \DOMNode $scope, \DOMXPath $xpath): boo
     return true;
 }
 
-function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, bool $capture_captions) {
+function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, bool $capture_captions, bool $legacy_inline_captions) {
     $xpath = new \DOMXPath($doc);
     $strict = $doc->documentElement?->namespaceURI === 'http://purl.oclc.org/ooxml/wordprocessingml/main';
     $namespaces = [
@@ -214,7 +214,7 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
             if ($caption !== '') {
                 $key = $previous_image['key'];
                 $assets[$key]['caption'] = $assets[$key]['caption'] ?? $caption;
-                if ($previous_image['inline']) {
+                if ($previous_image['inline'] && $legacy_inline_captions) {
                     $assets[$key]['body_caption'] = true;
                 } else {
                     $text = '';
@@ -266,7 +266,7 @@ function document_media_for_delivery(int $record, string $content, bool $has_rep
     }
     try {
         $doc = file_put_contents($temporary, $bytes) === strlen($bytes) ?
-            read_docx($temporary, empty($source['document']['docx_layout']), !empty($source['document']['docx_captions'])) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
+            read_docx($temporary, empty($source['document']['docx_layout']), !empty($source['document']['docx_captions']), (int) ($source['document']['docx_layout'] ?? 0) < 3) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
     } finally {
         unlink($temporary);
     }

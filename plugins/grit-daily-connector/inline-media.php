@@ -123,30 +123,41 @@ function receive_inline_image(\WP_REST_Request $request) {
     }
 }
 
-function append_image_credits(string $html, string $attribute, array $credits): string {
-    if (!$credits) {
+function apply_attachment_captions(string $html, array $captions): string {
+    if (!$captions) {
         return $html;
     }
-    $pattern = <<<'REGEX'
-~<img\b(?:[^>"']|"[^"]*"|'[^']*')*>~i
+    $image = <<<'REGEX'
+<img\b(?:[^>"']|"[^"]*"|'[^']*')*>
 REGEX;
-    return preg_replace_callback($pattern, static function (array $match) use ($attribute, $credits): string {
-        $tag = new \WP_HTML_Tag_Processor($match[0]);
-        $tag->next_tag('IMG');
-        $key = $tag->get_attribute($attribute);
-        if (!is_string($key) || empty($credits[$key])) {
+    $pattern = '~\[caption\b[^\]]*\].*?\[/caption\]|<figure\b[^>]*>.*?</figure>|<a\b[^>]*>\s*(' .
+        $image . ')\s*</a>|(' . $image . ')~is';
+    $html = preg_replace_callback($pattern, static function (array $match) use ($captions): string {
+        $image = ($match[1] ?? '') ?: ($match[2] ?? '');
+        if ($image === '') {
             return $match[0];
         }
-        return $match[0] . '<br><small class="grit-image-credit">' . esc_html($credits[$key]) . '</small>';
+        $tag = new \WP_HTML_Tag_Processor($image);
+        $tag->next_tag('IMG');
+        $classes = (string) $tag->get_attribute('class');
+        if (!preg_match('/(?:^|\s)wp-image-(\d+)(?:\s|$)/', $classes, $id) || empty($captions[(int) $id[1]])) {
+            return $match[0];
+        }
+        $attachment = (int) $id[1];
+        $width = (int) (wp_get_attachment_metadata($attachment)['width'] ?? 0);
+        if ($width < 1) {
+            return $match[0];
+        }
+        $caption = str_replace(['[', ']'], ['&#91;', '&#93;'], esc_html($captions[$attachment]));
+        return sprintf('[caption id="attachment_%d" width="%d"]%s %s[/caption]', $attachment, $width, $match[0], $caption);
     }, $html) ?? $html;
+    return preg_replace('~<p>\s*(\[caption\b[^\]]*\](?:(?!\[/caption\]).)*\[/caption\])\s*</p>~is', '$1', $html) ?? $html;
 }
 
 function render_inline_media(string $html, array $references, string $caption = '') {
-    if ($caption !== '') {
-        $html = append_image_credits($html, 'data-grit-inline', array_fill_keys(array_keys($references), $caption));
-    }
     $images = new \WP_HTML_Tag_Processor($html);
     $urls = [];
+    $captions = [];
     while ($images->next_tag('IMG')) {
         $marker = $images->get_attribute('data-grit-inline');
         if ($marker === null) {
@@ -170,6 +181,10 @@ function render_inline_media(string $html, array $references, string $caption = 
                     return $updated;
                 }
             }
+            $credit = trim($attachment->post_excerpt) ?: $caption;
+            if ($credit !== '') {
+                $captions[$id] = sanitize_text_field($credit);
+            }
             $urls[$reference] = [$url, $id];
         }
         [$url, $id] = $urls[$reference];
@@ -179,5 +194,5 @@ function render_inline_media(string $html, array $references, string $caption = 
         $images->remove_attribute('srcset');
         $images->remove_attribute('sizes');
     }
-    return $images->get_updated_html();
+    return apply_attachment_captions($images->get_updated_html(), $captions);
 }

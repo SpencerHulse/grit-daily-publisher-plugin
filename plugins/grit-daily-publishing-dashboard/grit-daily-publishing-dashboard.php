@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.15
+ * Version: 0.8.16
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -41,7 +41,7 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.14', true);
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.14', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.16', true);
             }
         }
     });
@@ -111,7 +111,7 @@ require __DIR__ . '/send-now.php';
 require __DIR__ . '/edit-by-url.php';
 require __DIR__ . '/inline-media.php';
 
-function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1') {
+function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1', int $timeout = 25) {
     $secret = base64_decode($site['secret'], true);
     if (!function_exists('sodium_crypto_secretbox_open') || !$secret || strlen($secret) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
         return new \WP_Error('grit_credential', 'Save a new destination credential.');
@@ -125,7 +125,7 @@ function request(array $site, string $route, ?array $body = null, array $query =
     $response = wp_safe_remote_request($url, [
         'method' => $body === null ? 'GET' : 'POST',
         'redirection' => 0,
-        'timeout' => 25,
+        'timeout' => $timeout,
         'headers' => [
             'Authorization' => 'Basic ' . base64_encode($site['user'] . ':' . $password),
             'Content-Type' => 'application/json',
@@ -152,6 +152,22 @@ function settings(): void {
         unset($sites[$remove]);
         update_option('grit_sites', $sites, false);
         finish('settings', 'Destination removed.');
+    }
+    $update = sanitize_key(input('update_connector'));
+    if ($update !== '') {
+        $site = $sites[$update] ?? null;
+        if (!$site) {
+            finish('settings', 'This destination account is unavailable.');
+        }
+        $result = request($site, 'update-connector', [], timeout: 90);
+        if (is_wp_error($result)) {
+            $message = $result->get_error_code() === 'rest_no_route' ?
+                'Install Connector 0.8.16 or later once on this destination to enable remote updates.' : $result->get_error_message();
+            finish('settings', $site['label'] . ' · ' . $message);
+        }
+        $version = $result['version'] ?? '';
+        finish('settings', sprintf('%s · Connector %s %s.', $site['label'], $version,
+            !empty($result['updated']) ? 'installed' : 'is current'));
     }
     if (input('save_updates')) {
         update_option('grit_github_updates', input('github_updates') === '1', false);
@@ -229,8 +245,13 @@ function screen(): void {
     } elseif ($tab === 'publications') {
         publications_screen();
     } else {
+        if (isset($_GET['send_submission'])) {
+            submission_history();
+        }
         batch_screen();
-        submission_history();
+        if (!isset($_GET['send_submission'])) {
+            submission_history();
+        }
     }
     echo '</div>';
 }
@@ -310,13 +331,23 @@ function submission_history(): void {
             if (!is_array($job) || get_post_meta($record->ID, '_grit_publication_hidden_' . $id, true) === '1') {
                 continue;
             }
+            $job = publication_job($job);
+            $status = $job['state'] === 'Delivered' ? ([
+                'publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled',
+            ][$job['remote_status'] ?? ''] ?? 'Delivered') : $job['state'];
             printf('<li><span class="grit-status" data-state="%s">%s</span><span><strong>%s</strong>%s</span>',
-                esc_attr(sanitize_title($job['state'])), esc_html($job['state']), esc_html($job['label']),
+                esc_attr(sanitize_title($job['state'])), esc_html($status), esc_html($job['label']),
                 $job['detail'] ? '<small>' . esc_html($job['detail']) . '</small>' : '');
-            if (!empty($job['link'])) {
-                echo '<a href="' . esc_url($job['link']) . '">View post</a>';
+            if (is_live_publication($job)) {
+                echo '<a target="_blank" rel="noopener noreferrer" href="' . esc_url($job['link']) . '">' . esc_html($job['link']) . '</a>';
             }
             delivery_actions($record->ID, $id, $job);
+            $entry = ['record' => $record->ID, 'destination' => $id, 'job' => $job,
+                'can_check' => $job['state'] === 'Delivered' && !empty($job['remote_id']) && isset(sites()[$id])];
+            if (can_change_publication_status($entry) && $job['remote_status'] === 'draft') {
+                publication_status_form($entry, ['return_to' => 'submit']);
+                echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
+            }
             echo '</li>';
         }
         echo '</ul></article>';
@@ -548,7 +579,7 @@ function submit(): void {
         finish('paste', 'The submission could not be saved.');
     }
     $source = ['paste' => base64_encode($raw), 'document' => $document ? [
-        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count, 'docx_layout' => 2, 'docx_captions' => true,
+        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count, 'docx_layout' => 3, 'docx_captions' => true,
     ] : null];
     if (!add_post_meta($record, '_grit_source', $source, true) ||
         ($asset && !add_post_meta($record, '_grit_image', $asset, true)) ||

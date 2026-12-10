@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.16
+
+- Use native WordPress captions for inline image credits and imported Word captions.
+- Show published URLs and Publish now for destination drafts on Submit Article(s).
+- Add a Settings action to update destination connectors from the project's GitHub release.
+
 ## 0.8.15
 
 - Preserve tables and nested lists from Word and Google Docs imports, including standard cell merges, header rows, and numbering.

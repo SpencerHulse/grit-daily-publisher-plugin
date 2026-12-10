@@ -404,10 +404,10 @@ function apply_document_media(array $post, array $document, string $key, array &
     $credits = [];
     foreach (array_intersect_key($assets, $used) as $slot => $image) {
         if (empty($image['body_caption']) && !empty($image['caption'])) {
-            $credits[$slot] = sanitize_text_field($image['caption']);
+            $credits[$attachments[$slot]] = sanitize_text_field($image['caption']);
         }
     }
-    $tags = new \WP_HTML_Tag_Processor(append_image_credits($post['content'], 'data-grit-doc-image', $credits));
+    $tags = new \WP_HTML_Tag_Processor($post['content']);
     while ($tags->next_tag('IMG')) {
         $slot = $tags->get_attribute('data-grit-doc-image');
         if (!is_string($slot) || !isset($attachments[$slot])) {
@@ -424,7 +424,7 @@ function apply_document_media(array $post, array $document, string $key, array &
         $tags->remove_attribute('srcset');
         $tags->remove_attribute('sizes');
     }
-    $post['content'] = $tags->get_updated_html();
+    $post['content'] = apply_attachment_captions($tags->get_updated_html(), $credits);
     return $post;
 }
 

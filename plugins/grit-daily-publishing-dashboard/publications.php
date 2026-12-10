@@ -291,6 +291,12 @@ function publications_screen(): void {
     echo '</section>';
 }
 
+function can_change_publication_status(array $entry, $revision = null): bool {
+    $revision ??= get_post_meta($entry['record'], '_grit_revision_' . $entry['destination'], true);
+    return $entry['can_check'] && in_array($entry['job']['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true) &&
+        (!is_array($revision) || $revision['state'] === 'Delivered' || ($revision['error'] ?? '') === 'grit_remote_changed');
+}
+
 function publication_row(array $entry, bool $live, array $filters): void {
     $job = $entry['job'];
     $status = $job['state'];
@@ -302,8 +308,7 @@ function publication_row(array $entry, bool $live, array $filters): void {
         ][$job['remote_status'] ?? ''] ?? 'Delivered';
     }
     $revision = get_post_meta($entry['record'], '_grit_revision_' . $entry['destination'], true);
-    $can_change = $entry['can_check'] && in_array($job['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true) &&
-        (!is_array($revision) || $revision['state'] === 'Delivered' || ($revision['error'] ?? '') === 'grit_remote_changed');
+    $can_change = can_change_publication_status($entry, $revision);
     echo '<li';
     if ($entry['can_check']) {
         printf(' data-grit-publication-check data-record="%d" data-destination="%s" data-checked="%d"',

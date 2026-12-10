@@ -52,6 +52,17 @@
             // The scheduled queue continues processing if this request is interrupted.
         }
     }
+    try {
+        const response = await fetch(window.ajaxurl, {
+            method: 'POST',
+            body: new URLSearchParams({action: 'grit_submission_history', nonce: panel.dataset.nonce}),
+        });
+        const result = await response.json();
+        const history = document.querySelector('#grit-history');
+        if (result.success && history) history.outerHTML = result.data.html;
+    } catch {
+        // Reloading the page also refreshes the saved submission results.
+    }
     const remaining = deliveries.length - sent - review;
-    status.textContent = sent + ' sent, ' + review + ' need review, ' + remaining + ' to check in Recent Publications.';
+    status.textContent = sent + ' sent, ' + review + ' need review, ' + remaining + ' to check in Recent submissions.';
 })();

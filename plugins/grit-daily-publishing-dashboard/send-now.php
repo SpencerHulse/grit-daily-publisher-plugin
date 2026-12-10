@@ -132,7 +132,15 @@ function auto_send_panel(): void {
     if (!$deliveries) {
         return;
     }
-    printf('<section class="grit-panel" data-grit-auto-send="%s" data-nonce="%s"><h2>Delivery progress</h2><p role="status">Deliveries scheduled.</p><a href="%s">Open Recent Publications</a></section>',
-        esc_attr(wp_json_encode($deliveries)), esc_attr(wp_create_nonce('grit_send_all')),
-        esc_url(admin_url('admin.php?page=' . PAGE . '&tab=publications')));
+    printf('<section class="grit-panel" data-grit-auto-send="%s" data-nonce="%s"><h2>Delivery progress</h2><p role="status">Deliveries scheduled.</p><a href="#grit-history">View submission links and status</a></section>',
+        esc_attr(wp_json_encode($deliveries)), esc_attr(wp_create_nonce('grit_send_all')));
+}
+
+add_action('wp_ajax_grit_submission_history', __NAMESPACE__ . '\submission_history_ajax');
+
+function submission_history_ajax(): void {
+    authorize_bulk_send();
+    ob_start();
+    submission_history();
+    wp_send_json_success(['html' => ob_get_clean()]);
 }

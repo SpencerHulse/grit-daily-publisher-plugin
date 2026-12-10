@@ -115,8 +115,8 @@ function destination_settings(): void {
         foreach ($accounts as $id => $site) {
             printf('<tr><td>%s</td><td>%s</td><td>%s</td><td>', esc_html($site['label']), esc_html($site['url']), esc_html($site['user']));
             form('grit_settings');
-            printf('<input type="hidden" name="group" value="%s"><button class="button" name="refresh_choices" value="%s">Fetch categories and authors</button> <button class="button" name="remove" value="%s">Remove account</button></form></td></tr>',
-                esc_attr($group), esc_attr($id), esc_attr($id));
+            printf('<input type="hidden" name="group" value="%s"><button class="button" name="refresh_choices" value="%s">Fetch categories and authors</button> <button class="button" name="update_connector" value="%s">Update connector</button> <button class="button" name="remove" value="%s">Remove account</button></form></td></tr>',
+                esc_attr($group), esc_attr($id), esc_attr($id), esc_attr($id));
         }
         echo '</tbody></table></div><h3>Manual choices</h3>';
         form('grit_settings');

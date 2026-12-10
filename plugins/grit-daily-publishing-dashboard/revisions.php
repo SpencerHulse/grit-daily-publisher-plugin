@@ -9,6 +9,11 @@ add_action('grit_dispatch_revision', __NAMESPACE__ . '\dispatch_revision', 10, 2
 
 function delivery_failure(int $code, string $remote): string {
     return match (true) {
+        $remote === 'grit_update_permission' => 'The destination account or host does not allow plugin updates.',
+        $remote === 'grit_update_filesystem' => 'This host requires filesystem credentials. Update the Connector in the destination’s WordPress admin.',
+        $remote === 'grit_update_release' => 'The destination could not read the current GitHub release. Try again later.',
+        $remote === 'grit_update_compatibility' => 'The destination must update WordPress or PHP to install this Connector.',
+        $remote === 'grit_update_failed' => 'The destination could not confirm the update. Check its Plugins page before trying again.',
         $remote === 'grit_admin_required' => 'Reconnect this destination using an administrator’s WordPress Application Password.',
         $remote === 'grit_invalid_article_url' => 'That URL does not belong to the destination site. Paste its current article permalink.',
         $remote === 'grit_article_not_found' => 'No standard WordPress post matched that permalink.',
@@ -191,7 +196,7 @@ function queue_revision(): void {
     authorize('grit_save_revision');
     $status_only = input('status_only') === '1';
     $publish_now = $status_only && input('publish_now') === '1';
-    $return = $status_only ? publication_return() : 'edit&' . http_build_query(['record' => $record, 'destination' => $destination]);
+    $return = $status_only ? (input('return_to') === 'submit' ? 'submit#grit-history' : publication_return()) : 'edit&' . http_build_query(['record' => $record, 'destination' => $destination]);
     $token = $status_only ? 'grit_status_' . $record . '_' . $destination :
         'grit_revision_' . $record . '_' . $destination . '_' . $version;
     check_admin_referer($token, 'grit_revision_token');

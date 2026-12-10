@@ -72,7 +72,7 @@ function save_batch_document(array $file, string $google_id = '') {
     try {
         $source = [
             'name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'],
-            'docx_layout' => 2, 'docx_captions' => true,
+            'docx_layout' => 3, 'docx_captions' => true,
         ];
         $meta = [];
         if ($google_id !== '') {
