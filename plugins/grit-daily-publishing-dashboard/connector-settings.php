@@ -57,7 +57,9 @@ function update_connector_site(array $site) {
     if ($version === '') {
         return new \WP_Error('grit_version_unknown', 'The destination did not confirm the installed connector version.');
     }
-    connector_version_cache(site_group($site['url']), $version);
+    $group = site_group($site['url']);
+    connector_version_cache($group, $version);
+    delete_transient('grit_connector_manual_' . $group);
     return ['version' => $version, 'updated' => !empty($result['updated'])];
 }
 
@@ -76,8 +78,13 @@ function connector_settings_ajax(): void {
         $result = $update ? update_connector_site($site) : check_connector_site($site);
         if (!is_wp_error($result)) {
             $version = $update ? $result['version'] : connector_version_cache($group, $result);
+            $latest = latest_connector_version();
+            if ($latest !== '' && version_compare($version, $latest, '>=')) {
+                delete_transient('grit_connector_manual_' . $group);
+            }
             wp_send_json_success([
-                'version' => $version, 'latest' => latest_connector_version(), 'updated' => $update && $result['updated'],
+                'version' => $version, 'latest' => $latest, 'updated' => $update && $result['updated'],
+                'manual' => (bool) get_transient('grit_connector_manual_' . $group),
             ]);
         }
         $code = (int) ($result->get_error_data()['status'] ?? 0);
@@ -85,5 +92,17 @@ function connector_settings_ajax(): void {
             break;
         }
     }
-    wp_send_json_error($result->get_error_message());
+    $manual = $update && remember_manual_connector_update($group, $result);
+    wp_send_json_error(['message' => $result->get_error_message(), 'manual' => $manual]);
+}
+
+function remember_manual_connector_update(string $group, \WP_Error $error): bool {
+    $manual = in_array($error->get_error_code(), [
+        'rest_no_route', 'grit_update_permission', 'grit_update_filesystem', 'grit_update_compatibility',
+        'grit_update_install', 'rest_forbidden', 'rest_cannot_update_plugin',
+    ], true);
+    if ($manual) {
+        set_transient('grit_connector_manual_' . $group, 1, DAY_IN_SECONDS);
+    }
+    return $manual;
 }

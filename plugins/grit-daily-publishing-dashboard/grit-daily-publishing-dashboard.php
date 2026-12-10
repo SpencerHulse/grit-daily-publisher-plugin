@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.17
+ * Version: 0.8.18
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -36,7 +36,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.4', true);
             }
             if (($_GET['tab'] ?? '') === 'settings') {
-                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.17', true);
+                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.18', true);
             }
             if (($_GET['tab'] ?? '') === 'publications') {
                 wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.11', true);
@@ -165,6 +165,7 @@ function settings(): void {
         }
         $result = update_connector_site($site);
         if (is_wp_error($result)) {
+            remember_manual_connector_update(site_group($site['url']), $result);
             finish('settings', $site['label'] . ' · ' . $result->get_error_message());
         }
         $version = $result['version'] ?? '';

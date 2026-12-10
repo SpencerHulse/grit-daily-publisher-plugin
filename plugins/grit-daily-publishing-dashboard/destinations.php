@@ -110,14 +110,31 @@ function destination_settings(): void {
         <button type="button" class="button" data-grit-check-connectors>Refresh versions</button>
         <button type="button" class="button button-primary" data-grit-update-connectors>Update all connectors</button>
         <span role="status" data-grit-connector-progress></span></div>', esc_attr(wp_create_nonce('grit_connector_settings')));
-    foreach (destination_groups(sites()) as $group => $accounts) {
+    echo '<div data-grit-connector-sites>';
+    $groups = destination_groups(sites());
+    $latest = connector_version(get_transient('grit_latest_connector_version'));
+    $positions = array_flip(array_keys($groups));
+    $versions = $manual_updates = [];
+    foreach ($groups as $group => $accounts) {
+        $versions[$group] = connector_version_cache($group);
+        $manual_updates[$group] = (bool) get_transient('grit_connector_manual_' . $group);
+    }
+    $outdated = static fn(string $version): bool => $version !== '' &&
+        (version_compare($version, '0.8.16', '<') || ($latest !== '' && version_compare($version, $latest, '<')));
+    uksort($groups, static fn(string $a, string $b): int =>
+        ($manual_updates[$b] || $outdated($versions[$b])) <=> ($manual_updates[$a] || $outdated($versions[$a])));
+    foreach ($groups as $group => $accounts) {
         $first = reset($accounts);
         $saved = $choices[$group] ?? [];
-        $version = connector_version_cache($group);
-        printf('<details class="grit-site" data-grit-connector-site="%s"><summary><strong>%s</strong><small>%s</small>
-            <small data-grit-connector-version>%s</small><small data-grit-connector-result></small></summary>',
-            esc_attr($group), esc_html($first['label']), esc_html($first['url']),
-            esc_html($version !== '' ? 'Connector ' . $version . ' · Last checked' : 'Connector version unknown'));
+        $version = $versions[$group];
+        $manual = $manual_updates[$group] || ($version !== '' && version_compare($version, '0.8.16', '<'));
+        printf('<details class="grit-site" data-grit-connector-site="%s" data-outdated="%d" data-position="%d"><summary><strong>%s</strong><small>%s</small>
+            <small data-grit-connector-version>%s</small><small data-grit-connector-result>%s</small>
+            <a data-grit-connector-plugins href="%s" target="_blank" rel="noopener noreferrer"%s>Open WordPress Plugins</a></summary>',
+            esc_attr($group), (int) ($manual || $outdated($version)), $positions[$group], esc_html($first['label']), esc_html($first['url']),
+            esc_html($version !== '' ? 'Connector ' . $version . ' · Last checked' : 'Connector version unknown'),
+            $manual ? 'Manual update required' : '',
+            esc_url(trailingslashit($first['url']) . 'wp-admin/plugins.php', ['https']), $manual ? '' : ' hidden');
         echo '<div class="grit-site-body"><div class="grit-table-scroll"><table class="widefat"><thead><tr><th>Label</th><th>WordPress URL</th><th>WordPress username</th><th>Actions</th></tr></thead><tbody>';
         foreach ($accounts as $id => $site) {
             printf('<tr><td>%s</td><td>%s</td><td>%s</td><td>', esc_html($site['label']), esc_html($site['url']), esc_html($site['user']));
@@ -138,6 +155,7 @@ function destination_settings(): void {
         submit_button('Save shortcuts', 'secondary', 'save_choices');
         echo '</form></div></details>';
     }
+    echo '</div>';
 }
 
 function remember_outlet_author(string $group, array $fields): void {

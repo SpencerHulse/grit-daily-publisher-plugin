@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.18
+
+- Show outdated connectors first and link to WordPress Plugins when a manual update is needed.
+
 ## 0.8.17
 
 - Show installed connector versions and update availability for each destination.

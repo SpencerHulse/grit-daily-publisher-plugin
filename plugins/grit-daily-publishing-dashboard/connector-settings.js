@@ -2,7 +2,8 @@
     const panel = document.querySelector('[data-grit-connector-controls]');
     if (!panel) return;
 
-    const sites = [...document.querySelectorAll('[data-grit-connector-site]')];
+    const list = document.querySelector('[data-grit-connector-sites]');
+    const sites = [...list.querySelectorAll('[data-grit-connector-site]')];
     const check = panel.querySelector('[data-grit-check-connectors]');
     const update = panel.querySelector('[data-grit-update-connectors]');
     const progress = panel.querySelector('[data-grit-connector-progress]');
@@ -27,6 +28,7 @@
         async function process(site) {
             const result = site.querySelector('[data-grit-connector-result]');
             const version = site.querySelector('[data-grit-connector-version]');
+            const plugins = site.querySelector('[data-grit-connector-plugins]');
             result.textContent = updating ? 'Updating…' : 'Checking…';
             try {
                 const response = await fetch(window.ajaxurl, {
@@ -38,13 +40,23 @@
                 });
                 const payload = await response.json();
                 if (!response.ok || !payload.success) {
-                    throw new Error(typeof payload.data === 'string' ? payload.data : 'Check the destination’s Plugins page.');
+                    if (payload.data?.manual) {
+                        site.dataset.outdated = '1';
+                        plugins.hidden = false;
+                    }
+                    throw new Error(payload.data?.message || (typeof payload.data === 'string' ? payload.data : 'Check the destination’s Plugins page.'));
                 }
                 const data = payload.data;
+                const outdated = data.latest && compareVersions(data.version, data.latest) < 0;
+                const legacy = compareVersions(data.version, '0.8.16') < 0;
+                const manual = legacy || data.manual;
+                site.dataset.outdated = manual || outdated ? '1' : '0';
+                plugins.hidden = !manual;
                 version.textContent = 'Connector ' + data.version;
                 result.textContent = data.updated ? 'Updated' : data.latest
                     ? (compareVersions(data.version, data.latest) < 0 ? 'Update available · ' + data.latest : 'Up to date')
                     : (updating ? 'Up to date' : 'Latest release unavailable');
+                if (manual) result.textContent = 'Manual update required';
                 if (data.updated) updated++;
             } catch (error) {
                 failed++;
@@ -62,6 +74,11 @@
             await Promise.all(Array.from({length: Math.min(4, sites.length)}, async () => {
                 while (pending.length) await process(pending.shift());
             }));
+        }
+        sites.sort((a, b) => Number(b.dataset.outdated) - Number(a.dataset.outdated) ||
+            Number(a.dataset.position) - Number(b.dataset.position));
+        for (const [index, site] of sites.entries()) {
+            if (list.children[index] !== site) list.insertBefore(site, list.children[index]);
         }
         progress.textContent = updating
             ? updated + ' updated, ' + (completed - updated - failed) + ' up to date, ' + failed + ' need attention.'

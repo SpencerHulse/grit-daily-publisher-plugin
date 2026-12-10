@@ -71,4 +71,4 @@ After submission, **Recent submissions** on **Submit Article(s)** shows confirme
 
 In dashboard **Settings**, expand a destination and select **Update connector**. Install Connector 0.8.16 or later once on each destination to enable the action. The destination account must be allowed to update plugins, and WordPress must have direct filesystem access. The connector checks the project’s GitHub release and updates its own plugin.
 
-Settings shows each destination’s installed Connector version and whether a newer GitHub release is available. **Refresh versions** checks again. **Update all connectors** processes each site once, even with multiple connected accounts, and reports any site needing attention.
+Settings shows each destination’s installed Connector version and puts outdated connectors first. **Open WordPress Plugins** links to the destination when a manual update is needed. **Refresh versions** checks again. **Update all connectors** processes each site once, even with multiple connected accounts, and reports any site needing attention.
