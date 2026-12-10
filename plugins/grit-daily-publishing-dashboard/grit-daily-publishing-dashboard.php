@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.18
+ * Version: 0.8.19
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -44,7 +44,7 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.14', true);
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.16', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.19', true);
             }
         }
     });
@@ -320,7 +320,8 @@ function submission_screen(): void {
 }
 
 function submission_history(): void {
-    echo '<section id="grit-history" class="grit-panel grit-history"><h2>Recent submissions</h2>';
+    printf('<section id="grit-history" class="grit-panel grit-history" data-grit-apple-news-nonce="%s"><h2>Recent submissions</h2>',
+        esc_attr(wp_create_nonce('grit_refresh_publication')));
     $records = get_posts(['post_type' => 'grit_submission', 'post_status' => 'private', 'numberposts' => 10]);
     if (!$records) {
         echo '<p>Submitted articles and their delivery status will appear here.</p></section>';
@@ -343,6 +344,12 @@ function submission_history(): void {
                 $job['detail'] ? '<small>' . esc_html($job['detail']) . '</small>' : '');
             if (is_live_publication($job)) {
                 echo '<a target="_blank" rel="noopener noreferrer" href="' . esc_url($job['link']) . '">' . esc_html($job['link']) . '</a>';
+                apple_news_link($job);
+                if (!empty($job['apple_news_enabled']) && empty($job['apple_news_url']) &&
+                    !empty($job['remote_id']) && isset(sites()[$id])) {
+                    printf('<small data-grit-apple-news-pending data-record="%d" data-destination="%s">Apple News link pending</small>',
+                        $record->ID, esc_attr($id));
+                }
             }
             delivery_actions($record->ID, $id, $job);
             $entry = ['record' => $record->ID, 'destination' => $id, 'job' => $job,

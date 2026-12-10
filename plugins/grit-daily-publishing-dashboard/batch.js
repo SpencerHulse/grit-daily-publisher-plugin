@@ -66,3 +66,40 @@
     const remaining = deliveries.length - sent - review;
     status.textContent = sent + ' sent, ' + review + ' need review, ' + remaining + ' to check in Recent submissions.';
 })();
+
+(() => {
+    if (!document.querySelector('#grit-history')) return;
+
+    async function checkAppleNews() {
+        const history = document.querySelector('#grit-history');
+        if (!document.hidden && history) {
+            const pending = [...history.querySelectorAll('[data-grit-apple-news-pending]')];
+            for (const row of pending) {
+                try {
+                    const response = await fetch(window.ajaxurl, {
+                        method: 'POST',
+                        body: new URLSearchParams({
+                            action: 'grit_refresh_publication', nonce: history.dataset.gritAppleNewsNonce,
+                            record: row.dataset.record, destination: row.dataset.destination, apple_news_only: '1',
+                        }),
+                    });
+                    const result = await response.json();
+                    const url = result.success && result.data.apple_news_url;
+                    if (!url || new URL(url).protocol !== 'https:') continue;
+
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.textContent = 'Apple News';
+                    row.replaceWith(link);
+                } catch {
+                    // Check again while the submission screen is open.
+                }
+            }
+        }
+        setTimeout(checkAppleNews, 60_000);
+    }
+
+    checkAppleNews();
+})();

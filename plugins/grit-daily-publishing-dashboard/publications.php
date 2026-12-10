@@ -92,8 +92,18 @@ function refresh_publication_ajax(): void {
     check_ajax_referer('grit_refresh_publication', 'nonce');
     $record = absint(input('record'));
     $destination = sanitize_key(input('destination'));
-    if (!delivery_job_for($record, $destination)) {
+    $job = delivery_job_for($record, $destination);
+    if (!$job) {
         wp_send_json_error('That delivery was not found.', 404);
+    }
+    if (input('apple_news_only') === '1') {
+        $pending = is_live_publication($job) && !empty($job['apple_news_enabled']) && empty($job['apple_news_url']);
+        if ($pending && time() - (int) ($job['publication_checked_at'] ?? 0) >= MINUTE_IN_SECONDS) {
+            refresh_publication($record, $destination);
+            $job = delivery_job_for($record, $destination) ?? [];
+        }
+        wp_send_json_success(['apple_news_url' => is_live_publication($job) ?
+            esc_url_raw($job['apple_news_url'] ?? '', ['https']) : '']);
     }
     wp_send_json_success(['checked' => refresh_publication($record, $destination, true)]);
 }
@@ -110,6 +120,13 @@ function publish_selected_draft_ajax(): void {
 
 function is_live_publication(array $job): bool {
     return ($job['remote_status'] ?? '') === 'publish' && esc_url($job['link'] ?? '', ['http', 'https']) !== '';
+}
+
+function apple_news_link(array $job): void {
+    $url = esc_url($job['apple_news_url'] ?? '', ['https']);
+    if ($url !== '') {
+        printf('<a target="_blank" rel="noopener noreferrer" href="%s">Apple News</a>', $url);
+    }
 }
 
 function needs_publication_check(array $job): bool {
@@ -328,7 +345,8 @@ function publication_row(array $entry, bool $live, array $filters): void {
     if ($live) {
         echo '<a target="_blank" rel="noopener noreferrer" href="' . esc_url($job['link'], ['http', 'https']) . '">' . esc_html($job['link']) . '</a>';
         if (!empty($job['apple_news_url'])) {
-            echo ' · <a target="_blank" rel="noopener noreferrer" href="' . esc_url($job['apple_news_url'], ['https']) . '">Apple News</a>';
+            echo ' · ';
+            apple_news_link($job);
         }
     } elseif (!empty($job['detail']) && $job['state'] !== 'Delivered') {
         echo '<small>' . esc_html($job['detail']) . '</small>';

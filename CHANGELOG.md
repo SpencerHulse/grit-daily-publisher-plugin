@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.19
+
+- Show Apple News links in Recent submissions and check for delayed Apple News links while the submission page is open.
+
 ## 0.8.18
 
 - Show outdated connectors first and link to WordPress Plugins when a manual update is needed.
