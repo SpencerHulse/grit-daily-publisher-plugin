@@ -26,7 +26,9 @@ function delivery_snapshot(int $id): array {
     ];
     sort($snapshot['categories']);
     sort($snapshot['tags']);
+    $snapshot += search_directives($id);
     $snapshot['version'] = hash('sha256', wp_json_encode($snapshot));
+    $snapshot['supports_search_directives'] = true;
     $snapshot['supports_status_edits'] = true;
     $snapshot['link'] = get_permalink($id);
     return $snapshot;
@@ -179,6 +181,10 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         return delivery_error('grit_remote_changed', 'The destination post changed. Review its current content before sending an edit.', 409);
     }
 
+    $search = \GritDailyArticleSearch\fields($post, $remote_id > 0);
+    if (is_wp_error($search)) {
+        return delivery_error('grit_search_settings', $search->get_error_message(), 400);
+    }
     $description = sanitize_text_field($post['seo_description'] ?? '');
     $seo_key = seo_description_key();
     if (array_key_exists('seo_description', $post) && !$seo_key) {
@@ -257,6 +263,12 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     unset($fields['category_names'], $fields['tag_names']);
     $write->set_body_params($fields);
     $meta = ['_grit_operation' => $operation];
+    if (isset($search['indexing'])) {
+        $meta[INDEXING_META] = $search['indexing'] === 'noindex' ? 'noindex' : '';
+    }
+    if (isset($search['canonical_url'])) {
+        $meta[CANONICAL_META] = $search['canonical_url'];
+    }
     if (array_key_exists('seo_description', $post)) {
         $meta[$seo_key] = $description;
     }

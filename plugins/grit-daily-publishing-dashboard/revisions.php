@@ -14,6 +14,7 @@ function delivery_failure(int $code, string $remote): string {
         $remote === 'grit_update_release' => 'The destination could not read the current GitHub release. Try again later.',
         $remote === 'grit_update_compatibility' => 'The destination must update WordPress or PHP to install this Connector.',
         $remote === 'grit_update_failed' => 'The destination could not confirm the update. Check its Plugins page before trying again.',
+        $remote === 'grit_search_settings' => 'Check the indexing setting and enter a full HTTP or HTTPS canonical URL without a fragment.',
         $remote === 'grit_admin_required' => 'Reconnect this destination using an administrator’s WordPress Application Password.',
         $remote === 'grit_invalid_article_url' => 'That URL does not belong to the destination site. Paste its current article permalink.',
         $remote === 'grit_article_not_found' => 'No standard WordPress post matched that permalink.',
@@ -177,6 +178,9 @@ function revision_screen(): void {
         printf('<p class="grit-field"><label><span>SEO meta description</span><textarea name="seo" rows="2">%s</textarea></label></p>',
             esc_textarea($remote['seo_description'] ?? ''));
     }
+    if (!empty($remote['supports_search_directives'])) {
+        article_search_controls('indexing', 'canonical_url', $remote);
+    }
     echo '<p class="grit-field"><label><span>Replacement featured image</span><input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
     if (!empty($remote['supports_status_edits'])) {
         revision_status_fields(true);
@@ -275,6 +279,13 @@ function store_revision(int $record, string $destination, string $version, bool 
         if (isset($_POST['seo']) && is_string($_POST['seo'])) {
             $post['seo_description'] = sanitize_text_field(input('seo'));
         }
+        if (isset($_POST['indexing'], $_POST['canonical_url'])) {
+            $search = \GritDailyArticleSearch\fields(['indexing' => input('indexing'), 'canonical_url' => input('canonical_url')], true);
+            if (is_wp_error($search)) {
+                return $search;
+            }
+            $post += $search;
+        }
         $refs = destination_inline_refs($content, $destination);
         if (is_wp_error($refs)) {
             return new \WP_Error('grit_revision', $refs->get_error_message());
@@ -327,8 +338,16 @@ function dispatch_queued_revision(int $record, string $destination): void {
     if (!empty($pending['inline_refs'])) {
         $payload['inline_refs'] = $pending['inline_refs'];
     }
-    $result = $site ? request($site, 'post/' . $pending['remote_id'] . '/' . $pending['key'], $payload) :
-        new \WP_Error('grit_missing', 'The destination account was removed.');
+    $needs_search = isset($pending['post']['indexing']) || isset($pending['post']['canonical_url']);
+    $capabilities = $site && $needs_search ? request($site, 'connection') : [];
+    if (!$site) {
+        $result = new \WP_Error('grit_missing', 'The destination account was removed.');
+    } elseif ($needs_search && (is_wp_error($capabilities) || empty($capabilities['search_directives']))) {
+        $result = is_wp_error($capabilities) ? $capabilities :
+            new \WP_Error('grit_search_settings', 'Update the destination Connector to 0.8.21 to set indexing or canonical URLs.');
+    } else {
+        $result = request($site, 'post/' . $pending['remote_id'] . '/' . $pending['key'], $payload);
+    }
     $revision = $pending;
     if (is_wp_error($result) || (int) ($result['id'] ?? 0) !== (int) $pending['remote_id']) {
         $revision['state'] = 'Needs review';

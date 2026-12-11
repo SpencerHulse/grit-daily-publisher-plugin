@@ -172,6 +172,14 @@ function remember_outlet_author(string $group, array $fields): void {
     update_user_meta($user, $key, array_slice($usage, 0, 30, true));
 }
 
+function article_search_controls(string $indexing, string $canonical, array $values = []): void {
+    printf('<p class="grit-field"><label><span>Search indexing</span><select name="%s">
+        <option value="index"%s>Index (site default)</option><option value="noindex"%s>Noindex</option></select></label></p>',
+        esc_attr($indexing), selected(($values['indexing'] ?? 'index'), 'index', false),
+        selected(($values['indexing'] ?? 'index'), 'noindex', false));
+    field('Canonical URL (optional)', $canonical, 'url', value: is_string($values['canonical_url'] ?? null) ? $values['canonical_url'] : '');
+}
+
 function destination_picker(array $sites, string $field_root = 'destination', array $values = [], bool $seo = false): void {
     $all = saved_choices();
     $groups = destination_groups($sites);
@@ -202,6 +210,7 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
         field('Slug override', $prefix . '[slug]', value: $current('slug'));
         if ($seo) {
             field('SEO meta description override', $prefix . '[meta]', value: $current('meta'));
+            article_search_controls($prefix . '[indexing]', $prefix . '[canonical_url]', $value);
         }
         $authors = array_replace($saved['library']['authors'] ?? [], $saved['authors'] ?? []);
         asort($authors, SORT_NATURAL | SORT_FLAG_CASE);

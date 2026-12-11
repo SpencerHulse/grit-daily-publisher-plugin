@@ -21,6 +21,7 @@ function failed_delivery_editor(int $record, string $destination, array $job): v
     printf('<p class="grit-field"><label><span>Article body (HTML)</span><textarea name="content" rows="14" required>%s</textarea></label></p>',
         esc_textarea($post['content'] ?? ''));
     field('Excerpt', 'excerpt', 'text', false, $post['excerpt'] ?? '');
+    article_search_controls('indexing', 'canonical_url', $post);
     field('SEO meta description', 'meta', 'text', false, $post['seo_description'] ?? '');
     field('Author ID', 'author', 'text', false, (string) ($post['author'] ?? ''));
     field('Category names or IDs, separated by commas', 'categories', 'text', false,
@@ -63,6 +64,7 @@ function resend_failed_delivery(): void {
         $updated = delivery_job($site, [
             'status' => input('status'), 'date' => input('date'), 'author' => input('author'),
             'categories' => $categories, 'tags' => input('tags'), 'meta' => input('meta'),
+            'indexing' => input('indexing') ?: 'index', 'canonical_url' => input('canonical_url'),
         ], $title, $content, input('excerpt'), input('slug'));
         if (is_wp_error($updated)) {
             $message = $updated->get_error_message();

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.21
+
+- Add per-destination search indexing and canonical URL controls for submissions and edits.
+
 ## 0.8.20
 
 - Add a modal preview for imported and pasted articles before submission.

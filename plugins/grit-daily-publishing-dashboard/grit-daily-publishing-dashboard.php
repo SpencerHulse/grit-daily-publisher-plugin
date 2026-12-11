@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.20
+ * Version: 0.8.21
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -65,6 +65,10 @@ function suite_screen(): void {
 add_action('admin_post_grit_settings', __NAMESPACE__ . '\settings');
 add_action('admin_post_grit_submit', __NAMESPACE__ . '\submit');
 add_action('grit_dispatch', __NAMESPACE__ . '\dispatch', 10, 2);
+if (!function_exists('GritDailyArticleSearch\fields')) {
+    $search_fields = __DIR__ . '/article-search.php';
+    require is_readable($search_fields) ? $search_fields : dirname(__DIR__) . '/shared/article-search.php';
+}
 if (!function_exists('GritDailyReleaseUpdates\register')) {
     $release_updates = __DIR__ . '/release-updates.php';
     require is_readable($release_updates) ? $release_updates : dirname(__DIR__) . '/shared/release-updates.php';
@@ -497,7 +501,11 @@ function delivery_job(array $site, array $fields, string $title, string $content
     if ($meta !== '') {
         $post['seo_description'] = $meta;
     }
-    return ['label' => $site['label'], 'key' => wp_generate_uuid4(), 'post' => $post, 'state' => 'Queued', 'detail' => ''];
+    $search = \GritDailyArticleSearch\fields($fields);
+    if (is_wp_error($search)) {
+        return $search;
+    }
+    return ['label' => $site['label'], 'key' => wp_generate_uuid4(), 'post' => $post + $search, 'state' => 'Queued', 'detail' => ''];
 }
 
 function submit(): void {
@@ -640,12 +648,19 @@ function dispatch_queued_post(int $record, string $id): void {
     $site = sites()[$id] ?? null;
     $image = $job['replacement_image'] ?? get_post_meta($record, '_grit_image', true);
     $needs_caption_support = !empty($job['image_caption']) || !empty($image['caption']);
-    $capabilities = $site && (!empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media']) || $needs_caption_support) ?
+    $needs_search = isset($job['post']['indexing']) || isset($job['post']['canonical_url']);
+    $capabilities = $site && ($needs_search || !empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media']) || $needs_caption_support) ?
         request($site, 'connection') : null;
     if ($capabilities !== null && (is_wp_error($capabilities) ||
         ((!empty($job['post']['tag_names']) || !empty($job['post']['category_names'])) && empty($capabilities['named_terms'])))) {
         $job['state'] = 'Needs review';
         $job['detail'] = is_wp_error($capabilities) ? $capabilities->get_error_message() : 'Update the destination connector to use named categories or tags.';
+        update_post_meta($record, $meta, wp_slash($job));
+        return;
+    }
+    if ($needs_search && empty($capabilities['search_directives'])) {
+        $job['state'] = 'Needs review';
+        $job['detail'] = 'Update the destination Connector to 0.8.21 to set indexing or canonical URLs.';
         update_post_meta($record, $meta, wp_slash($job));
         return;
     }
