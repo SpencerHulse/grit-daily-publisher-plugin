@@ -545,3 +545,47 @@
 .grit-dashboard .grit-author-results button:focus-visible {
     background: var(--grit-tint);
 }
+
+.grit-dashboard .grit-preview {
+    width: min(880px, calc(100% - 32px));
+    max-height: calc(100% - 32px);
+    padding: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    color: #172638;
+    background: #fff;
+}
+
+.grit-dashboard .grit-preview::backdrop {
+    background: rgb(15 23 42 / 55%);
+}
+
+.grit-dashboard .grit-preview-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 16px 20px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.grit-dashboard .grit-preview-header h2,
+.grit-dashboard .grit-preview-header p {
+    margin: 0;
+}
+
+.grit-dashboard .grit-preview iframe {
+    display: block;
+    width: 100%;
+    height: min(65vh, 680px);
+    border: 0;
+}
+
+.grit-dashboard .grit-preview [hidden],
+.grit-dashboard .grit-preview [role="status"]:empty {
+    display: none;
+}
+
+.grit-dashboard .grit-preview [role="status"] {
+    margin: 16px 20px;
+}

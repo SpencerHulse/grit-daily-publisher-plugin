@@ -256,9 +256,8 @@ function docx_image_filename(string $path, string $mime): string {
     return $stem . '.' . ($mime === 'image/jpeg' ? 'jpg' : substr($mime, 6));
 }
 
-function document_media_for_delivery(int $record, string $content, bool $has_replacement, string $title = '', string $caption = '') {
-    $source = get_post_meta($record, '_grit_source', true);
-    $encoded = $source['document']['bytes'] ?? '';
+function read_stored_docx(array $source) {
+    $encoded = $source['bytes'] ?? '';
     $bytes = is_string($encoded) ? base64_decode($encoded, true) : false;
     $temporary = $bytes ? tempnam(get_temp_dir(), 'grit-docx-') : false;
     if (!$temporary) {
@@ -266,10 +265,16 @@ function document_media_for_delivery(int $record, string $content, bool $has_rep
     }
     try {
         $doc = file_put_contents($temporary, $bytes) === strlen($bytes) ?
-            read_docx($temporary, empty($source['document']['docx_layout']), !empty($source['document']['docx_captions']), (int) ($source['document']['docx_layout'] ?? 0) < 3) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
+            read_docx($temporary, empty($source['docx_layout']), !empty($source['docx_captions']), (int) ($source['docx_layout'] ?? 0) < 3) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
     } finally {
         unlink($temporary);
     }
+    return $doc;
+}
+
+function document_media_for_delivery(int $record, string $content, bool $has_replacement, string $title = '', string $caption = '') {
+    $source = get_post_meta($record, '_grit_source', true);
+    $doc = read_stored_docx($source['document'] ?? []);
     if (is_wp_error($doc)) {
         return $doc;
     }

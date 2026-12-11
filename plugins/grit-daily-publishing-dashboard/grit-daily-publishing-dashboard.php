@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.19
+ * Version: 0.8.20
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -28,7 +28,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen) {
         if ($hook === $screen) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.14');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.20');
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.2', true);
             }
@@ -44,6 +44,7 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.14', true);
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.20', true);
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.19', true);
             }
         }
@@ -108,6 +109,7 @@ require __DIR__ . '/docx-structure.php';
 require __DIR__ . '/document-title.php';
 require __DIR__ . '/docx-links.php';
 require __DIR__ . '/batch.php';
+require __DIR__ . '/preview.php';
 require __DIR__ . '/google-docs.php';
 require __DIR__ . '/revisions.php';
 require __DIR__ . '/failed-deliveries.php';
@@ -256,6 +258,9 @@ function screen(): void {
             submission_history();
         }
     }
+    if (in_array($tab, ['submit', 'paste'], true)) {
+        article_preview_dialog();
+    }
     echo '</div>';
 }
 
@@ -303,7 +308,7 @@ function submission_screen(): void {
     echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). The first line becomes the title when the document supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
     echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · Up to 5 MB</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div>';
     field('Default image caption (optional)', 'image_caption');
-    echo '<p class="description">Example: Courtesy of Amber Goetz.</p></section>';
+    echo '<p class="description">Example: Courtesy of Amber Goetz.</p><button type="button" class="button" data-grit-preview>Preview article</button></section>';
     echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';
     if ($sites) {
         echo '<p>Select the outlets receiving this article, then review their publishing settings.</p>';

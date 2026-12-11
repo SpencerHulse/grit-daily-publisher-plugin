@@ -374,5 +374,6 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     echo '<p class="description">Featured images can be up to 5 MB. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
     printf('<details class="grit-destination-options"><summary>Review article body</summary><p class="grit-field"><label><span>Article body (HTML)</span><textarea rows="8" name="%s[body]">%s</textarea></label></p></details>',
         esc_attr($prefix), esc_textarea(clean_batch_document_markup($saved['body'] ?? $record->post_content)));
+    printf('<button type="button" class="button" data-grit-preview="%d">Preview article</button> ', $id);
     printf('<button type="submit" class="button" name="discard" value="%d" formnovalidate>Remove from batch</button></div></details>', $id);
 }

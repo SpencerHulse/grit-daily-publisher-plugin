@@ -1,0 +1,104 @@
+<?php
+namespace GritDailyDashboard;
+
+defined('ABSPATH') || exit;
+
+add_action('wp_ajax_grit_article_preview', __NAMESPACE__ . '\article_preview_ajax');
+
+function article_preview_dialog(): void {
+    printf('<dialog class="grit-preview" aria-labelledby="grit-preview-title" data-grit-preview-dialog data-nonce="%s">
+        <div class="grit-preview-header"><div><h2 id="grit-preview-title">Article preview</h2>
+        <p>Destination themes may display the article differently.</p></div><button class="button" type="button" data-grit-preview-close autofocus>Close</button></div>
+        <p role="status" data-grit-preview-status></p><iframe title="Article content preview" sandbox hidden></iframe></dialog>',
+        esc_attr(wp_create_nonce('grit_article_preview')));
+}
+
+function preview_image_url(array $asset): string {
+    $type = $asset['mime'] ?? '';
+    if (!in_array($type, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true) || empty($asset['bytes'])) {
+        return '';
+    }
+    return 'data:' . $type . ';base64,' . $asset['bytes'];
+}
+
+function article_preview_ajax(): void {
+    if (!current_user_can(CAPABILITY)) {
+        wp_send_json_error('Administrator access is required.', 403);
+    }
+    check_ajax_referer('grit_article_preview', 'nonce');
+
+    $id = absint(input('record'));
+    $title = sanitize_text_field(input('title'));
+    $body = input('body');
+    $caption = sanitize_text_field(input('caption'));
+    $doc = ['assets' => [], 'featured' => ''];
+    if (strlen($body) > ($id ? BATCH_BODY_LIMIT : MB_IN_BYTES)) {
+        wp_send_json_error('The article body exceeds the preview size limit.', 400);
+    }
+
+    if ($id) {
+        $record = get_post($id);
+        if (!$record || $record->post_type !== 'grit_submission' || $record->post_status !== 'draft' ||
+            (int) $record->post_author !== get_current_user_id()) {
+            wp_send_json_error('This imported draft is unavailable.', 404);
+        }
+        $source = get_post_meta($id, '_grit_batch_source', true);
+        if (!is_array($source)) {
+            wp_send_json_error('This imported draft is unavailable.', 404);
+        }
+        if (!empty($source['images'])) {
+            $doc = read_stored_docx($source);
+        }
+        $body = clean_batch_document_markup($body);
+    } else {
+        $file = batch_upload('preview_document', 0, 2 * MB_IN_BYTES);
+        if (is_wp_error($file)) {
+            wp_send_json_error($file->get_error_message(), 400);
+        }
+        if ($file) {
+            if (strtolower(pathinfo($file['name'], PATHINFO_EXTENSION)) === 'docx') {
+                $doc = read_docx($file['path'], capture_captions: true);
+                if (!is_wp_error($doc)) {
+                    [$heading, $body] = split_word_article($doc['body']);
+                    $title = $title ?: $heading;
+                }
+            } elseif ($body === '') {
+                $article = batch_document($file);
+                if (is_wp_error($article)) {
+                    wp_send_json_error($article->get_error_message(), 400);
+                }
+                $title = $title ?: $article['title'];
+                $body = $article['body'];
+            }
+        }
+    }
+    if (is_wp_error($doc)) {
+        wp_send_json_error($doc->get_error_message(), 400);
+    }
+
+    $upload = batch_upload('preview_image', 0, 5 * MB_IN_BYTES);
+    $replacement = is_wp_error($upload) ? $upload : image_asset($upload);
+    if (is_wp_error($replacement)) {
+        wp_send_json_error($replacement->get_error_message(), 400);
+    }
+    $featured = $replacement ?: ($doc['assets'][$doc['featured']] ?? []);
+    $image = preview_image_url($featured);
+    $body = strip_repeated_title(normalize_article($body), $title);
+    $tags = new \WP_HTML_Tag_Processor($body);
+    while ($tags->next_tag()) {
+        if ($tags->get_tag() === 'A') {
+            $tags->remove_attribute('href');
+        }
+        if ($tags->get_tag() !== 'IMG') {
+            continue;
+        }
+        $key = $tags->get_attribute('data-grit-doc-image');
+        if (is_string($key) && isset($doc['assets'][$key])) {
+            $tags->set_attribute('src', preview_image_url($doc['assets'][$key]));
+        }
+    }
+    wp_send_json_success([
+        'title' => $title, 'html' => $tags->get_updated_html(), 'image' => $image,
+        'caption' => $featured ? ($featured['caption'] ?? $caption) : '',
+    ]);
+}
