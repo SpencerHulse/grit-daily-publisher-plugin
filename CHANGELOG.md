@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.22
+
+- Raise document batch uploads and Google Docs imports to 5 MB per document.
+
 ## 0.8.21
 
 - Add per-destination search indexing and canonical URL controls for submissions and edits.

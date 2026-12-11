@@ -58,7 +58,7 @@ function download_google_doc(array $share) {
     if ($share['resourcekey'] !== '') {
         $url = add_query_arg('resourcekey', $share['resourcekey'], $url);
     }
-    $limit = 2 * MB_IN_BYTES;
+    $limit = BATCH_DOCUMENT_LIMIT;
     for ($step = 0; $step < 4; $step++) {
         if (!google_export_url_allowed($url)) {
             return new \WP_Error('grit_google_access', 'Google redirected to a sign-in or unsupported page. Check the sharing settings.');
@@ -83,7 +83,7 @@ function download_google_doc(array $share) {
         }
         $bytes = wp_remote_retrieve_body($response);
         if (strlen($bytes) > $limit) {
-            return new \WP_Error('grit_google_size', 'The exported Word document exceeds the 2 MB batch limit.');
+            return new \WP_Error('grit_google_size', 'The exported Word document exceeds the 5 MB batch limit.');
         }
         if (!str_starts_with($bytes, "PK\x03\x04")) {
             return new \WP_Error('grit_google_format', 'Google did not return a Word export. Check that this is a shareable Google Doc.');

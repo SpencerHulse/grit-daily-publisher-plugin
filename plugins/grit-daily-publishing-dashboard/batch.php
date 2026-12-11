@@ -4,6 +4,7 @@ namespace GritDailyDashboard;
 defined('ABSPATH') || exit;
 
 const BATCH_LIMIT = 10;
+const BATCH_DOCUMENT_LIMIT = 5 * MB_IN_BYTES;
 const BATCH_BODY_LIMIT = 256 * 1024;
 
 add_action('admin_post_grit_import_batch', __NAMESPACE__ . '\import_batch');
@@ -111,7 +112,7 @@ function import_batch(): void {
     $imported = 0;
     $errors = [];
     foreach (array_keys($names) as $index) {
-        $file = batch_upload('documents', (int) $index, 2 * MB_IN_BYTES);
+        $file = batch_upload('documents', (int) $index, BATCH_DOCUMENT_LIMIT);
         $record = is_array($file) ? save_batch_document($file) : $file;
         if (!is_int($record)) {
             $errors[] = sanitize_file_name($names[$index]) . ': ' .
@@ -319,7 +320,7 @@ function batch_screen(): void {
     if (count($drafts) < BATCH_LIMIT) {
         form('grit_import_batch');
         echo '<p class="grit-field"><label><span>Word or text documents</span><input type="file" name="documents[]" accept=".docx,.txt" multiple required></label></p>';
-        echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 2 MB, subject to your WordPress upload limit.</p>';
+        echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 5 MB, subject to your WordPress upload limit.</p>';
         submit_button('Import for review');
         echo '</form>';
         google_docs_import_form(BATCH_LIMIT - count($drafts));
