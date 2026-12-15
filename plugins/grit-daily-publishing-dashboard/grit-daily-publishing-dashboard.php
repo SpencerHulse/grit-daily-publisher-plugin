@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.22
+ * Version: 0.8.23
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -44,7 +44,7 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.14', true);
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.20', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.23', true);
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.19', true);
             }
         }
@@ -686,7 +686,7 @@ function dispatch_queued_post(int $record, string $id): void {
     if (!empty($job['document_media']) && $site) {
         $media = !empty($capabilities['document_media']) ?
             document_media_for_delivery($record, $job['post']['content'], (bool) $image,
-                $job['image_title'] ?? '', $job['image_caption'] ?? '') :
+                $job['image_title'] ?? '', $job['image_caption'] ?? '', $job['image_captions'] ?? []) :
             new \WP_Error('grit_docx_image', 'Update the destination Connector to 0.7.0 to send embedded Word images.');
         if (!is_wp_error($media) && empty($capabilities['image_captions']) && array_filter(array_column($media['assets'], 'caption'))) {
             $media = new \WP_Error('grit_image_caption', 'Update the destination Connector to send Word image captions.');

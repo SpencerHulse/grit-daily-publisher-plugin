@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.23
+
+- Detect embedded images in imported documents and allow individual caption overrides.
+
 ## 0.8.22
 
 - Raise document batch uploads and Google Docs imports to 5 MB per document.

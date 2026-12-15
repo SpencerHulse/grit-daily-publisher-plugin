@@ -26,6 +26,12 @@
                 caption: field('image_caption').value,
             })) data.set(name, value);
             if (image?.files[0]) data.set('preview_image[0]', image.files[0]);
+            if (id) {
+                data.set('replacement_caption', field('replacement_caption')?.value || '');
+                for (const caption of scope.querySelectorAll('[data-grit-image-caption]')) {
+                    data.set('image_captions[' + caption.dataset.gritImageCaption + ']', caption.value);
+                }
+            }
             const doc = !id && field('document')?.files[0];
             if (doc) data.set('preview_document[0]', doc);
 

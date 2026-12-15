@@ -82,6 +82,9 @@ function article_preview_ajax(): void {
         wp_send_json_error($replacement->get_error_message(), 400);
     }
     $featured = $replacement ?: ($doc['assets'][$doc['featured']] ?? []);
+    $captions = batch_image_captions(wp_unslash($_POST['image_captions'] ?? []));
+    $featured_caption = $replacement ? sanitize_text_field(input('replacement_caption')) : ($captions[$doc['featured']] ?? '');
+    $featured_caption = $featured_caption ?: ($featured['caption'] ?? $caption);
     $image = preview_image_url($featured);
     $body = strip_repeated_title(normalize_article($body), $title);
     $tags = new \WP_HTML_Tag_Processor($body);
@@ -99,6 +102,6 @@ function article_preview_ajax(): void {
     }
     wp_send_json_success([
         'title' => $title, 'html' => $tags->get_updated_html(), 'image' => $image,
-        'caption' => $featured ? ($featured['caption'] ?? $caption) : '',
+        'caption' => $featured ? $featured_caption : '',
     ]);
 }

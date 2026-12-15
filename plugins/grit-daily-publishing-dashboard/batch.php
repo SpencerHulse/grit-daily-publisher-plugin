@@ -57,7 +57,31 @@ function batch_document(array $file) {
     if (trim(wp_strip_all_tags($body)) === '' || strlen($body) > BATCH_BODY_LIMIT) {
         return new \WP_Error('grit_document', 'The article body is empty or exceeds 256 KB of imported text.');
     }
-    return ['title' => $title, 'body' => $body, 'images' => count($doc['assets'] ?? [])];
+    return ['title' => $title, 'body' => $body, 'images' => count($doc['assets'] ?? []),
+        'image_labels' => batch_image_labels($doc ?? [])];
+}
+
+function batch_image_labels(array $doc): array {
+    $labels = [];
+    foreach ($doc['assets'] ?? [] as $key => $asset) {
+        $labels[$key] = [
+            'featured' => $key === $doc['featured'],
+            'label' => $asset['alt'] ?: $asset['name'],
+            'caption' => $asset['caption'] ?? '',
+        ];
+    }
+    return $labels;
+}
+
+function batch_image_captions($input): array {
+    $captions = [];
+    foreach (is_array($input) ? $input : [] as $key => $caption) {
+        if (preg_match('/^doc-[1-9]$/D', (string) $key) && is_string($caption) &&
+            ($caption = sanitize_text_field($caption)) !== '') {
+            $captions[$key] = $caption;
+        }
+    }
+    return $captions;
 }
 
 function save_batch_document(array $file, string $google_id = '') {
@@ -72,7 +96,7 @@ function save_batch_document(array $file, string $google_id = '') {
     }
     try {
         $source = [
-            'name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'],
+            'name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'], 'image_labels' => $document['image_labels'],
             'docx_layout' => 3, 'docx_captions' => true,
         ];
         $meta = [];
@@ -183,8 +207,10 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
         return $asset;
     }
     $caption = sanitize_text_field($fields['image_caption'] ?? '');
-    if ($asset && $caption !== '') {
-        $asset['caption'] = $caption;
+    $captions = batch_image_captions($fields['image_captions'] ?? []);
+    $replacement_caption = sanitize_text_field($fields['replacement_caption'] ?? '') ?: $caption;
+    if ($asset && $replacement_caption !== '') {
+        $asset['caption'] = $replacement_caption;
     }
     $lock = 'grit_batch_queue_' . $id;
     if (!add_option($lock, '1', '', false)) {
@@ -199,7 +225,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
             return new \WP_Error('grit_image_required', 'Add an embedded document image or upload a featured image before submitting.');
         }
         $accounts = array_keys($jobs);
-        update_post_meta($id, '_grit_source', ['paste' => '', 'document' => $source]);
+        update_post_meta($id, '_grit_source', wp_slash(['paste' => '', 'document' => $source]));
         if ($asset) {
             update_post_meta($id, '_grit_image', $asset);
         }
@@ -213,6 +239,9 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
             if (!empty($source['images'])) {
                 $job['document_media'] = true;
                 $job['image_title'] = $title;
+                if ($captions) {
+                    $job['image_captions'] = $captions;
+                }
                 if ($caption !== '') {
                     $job['image_caption'] = $caption;
                 }
@@ -364,7 +393,25 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     printf('<p class="grit-field"><label><span>%s</span><input type="file" name="images[%d]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p></div>', empty($source['images']) ? 'Featured image (required)' : 'Replacement featured image', $id);
     echo '<p class="description">The article’s SEO description and tags apply to every selected outlet unless you enter an override.</p>';
     field('Default image caption (optional)', $prefix . '[image_caption]', value: sanitize_text_field($saved['image_caption'] ?? ''));
-    echo '<p class="description">One credit for this article’s images. Example: Courtesy of Amber Goetz.</p>';
+    echo '<p class="description">The default is used when an image has no individual or imported caption.</p>';
+    field('Uploaded featured image caption (optional)', $prefix . '[replacement_caption]',
+        value: sanitize_text_field($saved['replacement_caption'] ?? ''));
+    $labels = $source['image_labels'] ?? [];
+    if (!isset($source['image_labels']) && !empty($source['images'])) {
+        $doc = read_stored_docx($source);
+        $labels = is_wp_error($doc) ? [] : batch_image_labels($doc);
+    }
+    if ($labels) {
+        $captions = batch_image_captions($saved['image_captions'] ?? []);
+        printf('<details class="grit-destination-options"><summary>Image captions (%d embedded)</summary>', count($labels));
+        foreach ($labels as $key => $image) {
+            $label = ($image['featured'] ? 'Embedded featured image' : 'Body image ' . ((int) substr($key, 4) - 1)) . ' — ' . $image['label'];
+            printf('<p class="grit-field"><label><span>%s</span><input name="%s" value="%s" placeholder="%s" data-grit-image-caption="%s"></label></p>',
+                esc_html($label), esc_attr($prefix . '[image_captions][' . $key . ']'),
+                esc_attr($captions[$key] ?? ''), esc_attr($image['caption'] ?: 'Use default caption'), esc_attr($key));
+        }
+        echo '</details>';
+    }
     if ($sites) {
         printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json>', esc_attr($prefix));
         destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true);

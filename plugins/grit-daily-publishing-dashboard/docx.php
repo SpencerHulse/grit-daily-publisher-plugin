@@ -272,7 +272,7 @@ function read_stored_docx(array $source) {
     return $doc;
 }
 
-function document_media_for_delivery(int $record, string $content, bool $has_replacement, string $title = '', string $caption = '') {
+function document_media_for_delivery(int $record, string $content, bool $has_replacement, string $title = '', string $caption = '', array $captions = []) {
     $source = get_post_meta($record, '_grit_source', true);
     $doc = read_stored_docx($source['document'] ?? []);
     if (is_wp_error($doc)) {
@@ -293,16 +293,18 @@ function document_media_for_delivery(int $record, string $content, bool $has_rep
         $required[$key] = true;
     }
     $assets = array_intersect_key($doc['assets'], $required);
-    if ($title !== '') {
-        $stem = substr(sanitize_file_name(sanitize_title($title)), 0, 80) ?: 'article';
-        foreach ($assets as $key => &$asset) {
+    $stem = substr(sanitize_file_name(sanitize_title($title)), 0, 80) ?: 'article';
+    foreach ($assets as $key => &$asset) {
+        if ($title !== '') {
             $role = $key === $featured ? 'featured' : 'image-' . substr($key, 4);
             $asset['name'] = $stem . '-' . $role . '.' . pathinfo($asset['name'], PATHINFO_EXTENSION);
-            if ($caption !== '' && empty($asset['caption'])) {
-                $asset['caption'] = $caption;
-            }
         }
-        unset($asset);
+        if (isset($captions[$key])) {
+            $asset['caption'] = $captions[$key];
+        } elseif ($caption !== '' && empty($asset['caption'])) {
+            $asset['caption'] = $caption;
+        }
     }
+    unset($asset);
     return ['featured' => $featured, 'assets' => $assets];
 }
