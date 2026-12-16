@@ -351,6 +351,10 @@ function publication_row(array $entry, bool $live, array $filters): void {
     } elseif (!empty($job['detail']) && $job['state'] !== 'Delivered') {
         echo '<small>' . esc_html($job['detail']) . '</small>';
     }
+    $step = delivery_step_label(is_array($revision) && failed_delivery($revision) ? $revision : $job);
+    if ($step !== '') {
+        echo '<small>' . esc_html($step) . '</small>';
+    }
     if (!empty($job['publication_error'])) {
         echo '<small>' . esc_html($job['publication_error']) . '</small>';
     }

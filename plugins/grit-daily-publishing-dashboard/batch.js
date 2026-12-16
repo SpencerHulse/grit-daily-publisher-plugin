@@ -5,10 +5,18 @@
     const form = cards[0].closest('form');
     form.addEventListener('submit', event => {
         if (event.submitter?.name === 'discard') return;
+        const loading = cards.find(card => card.querySelector('[name$="[selected]"]')?.checked &&
+            card.querySelector('[data-grit-load-outlets] button:disabled'));
+        if (loading) {
+            event.preventDefault();
+            loading.querySelector('[data-grit-load-outlets] [role="status"]').textContent =
+                'Wait for these outlet settings to load before submitting.';
+            return;
+        }
 
         for (const card of cards) {
             const output = card.querySelector('[data-grit-destination-json]');
-            if (!output) continue;
+            if (!output || !card.querySelector('[data-grit-destinations]')) continue;
             const destinations = {};
 
             for (const outlet of card.querySelectorAll('.grit-destination:enabled')) {
@@ -40,8 +48,39 @@
         buttons.forEach((button, position) => {
             button.setAttribute('aria-current', position === index ? 'true' : 'false');
             cards[position].hidden = position !== index;
-            if (position === index) cards[position].open = true;
+            if (position === index) {
+                cards[position].open = true;
+                loadOutlets(cards[position]);
+            }
         });
+    }
+    async function loadOutlets(card) {
+        const target = card.querySelector('[data-grit-load-outlets]');
+        const button = target?.querySelector('button');
+        if (!button || button.disabled) return;
+        const status = target.querySelector('[role="status"]');
+        button.disabled = true;
+        status.textContent = 'Loading outlet settings…';
+        try {
+            const response = await fetch(window.ajaxurl, {
+                method: 'POST',
+                body: new URLSearchParams({
+                    action: 'grit_batch_outlets', nonce: navigation.dataset.nonce, record: target.dataset.gritLoadOutlets,
+                }),
+            });
+            const result = await response.json();
+            if (!result.success) throw new Error(typeof result.data === 'string' ? result.data : 'Could not load outlet settings.');
+            target.innerHTML = result.data.html;
+            target.removeAttribute('data-grit-load-outlets');
+            target.dispatchEvent(new Event('grit:outlets-loaded', {bubbles: true}));
+        } catch (error) {
+            status.textContent = error.message;
+            button.disabled = false;
+        }
+    }
+
+    for (const card of cards) {
+        card.querySelector('[data-grit-load-outlets] button')?.addEventListener('click', () => loadOutlets(card));
     }
     buttons.forEach((button, index) => button.addEventListener('click', () => select(index)));
     navigation.closest('form').addEventListener('invalid', event => {
@@ -64,6 +103,8 @@
     const jobs = new Map();
     const keyOf = row => row.record + ':' + row.destination;
     const busy = new Set();
+    const activeSites = new Set();
+    const siteOf = row => row.site || row.destination;
     let sending = true;
 
     const node = (tag, text, className = '') => {
@@ -90,6 +131,7 @@
         jobs.set(key, {row, card});
         const information = node('div', '');
         information.append(node('strong', row.title), node('small', row.outlet));
+        if (row.step) information.append(node('small', row.step));
         if (row.detail) information.append(node('p', row.detail));
         const controls = node('div', '', 'grit-progress-actions');
         controls.append(node('span', busy.has(key) ? 'Working…' : row.status, 'grit-status'));
@@ -147,7 +189,13 @@
 
     async function perform(row, operation) {
         const key = keyOf(row);
+        const site = siteOf(row);
         if (busy.has(key)) return;
+        if (operation !== 'refresh' && activeSites.has(site)) {
+            render({...row, detail: 'Another delivery is sending to this site. Try again when it finishes.'});
+            return;
+        }
+        if (operation !== 'refresh') activeSites.add(site);
         busy.add(key);
         render(row);
         try {
@@ -158,6 +206,7 @@
             busy.delete(key);
             render({...row, detail: error.message});
         }
+        if (operation !== 'refresh') activeSites.delete(site);
         summarize();
     }
 
@@ -177,9 +226,19 @@
     status.textContent = 'Loading delivery status…';
     try {
         const rows = await readProgress();
+        const queues = new Map();
         for (const row of rows) {
-            if (jobs.get(keyOf(row))?.row.status === 'Queued') await perform(row, 'send');
+            if (row.status !== 'Queued') continue;
+            const site = siteOf(row);
+            if (!queues.has(site)) queues.set(site, []);
+            queues.get(site).push(row);
         }
+        const pending = [...queues.values()];
+        await Promise.all(Array.from({length: Math.min(3, pending.length)}, async () => {
+            while (pending.length) {
+                for (const row of pending.shift()) await perform(row, 'send');
+            }
+        }));
     } catch (error) {
         status.textContent = error.message;
     } finally {

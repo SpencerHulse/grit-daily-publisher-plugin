@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.27
+ * Version: 0.8.28
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -33,7 +33,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.2', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
-                wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.4', true);
+                wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.28', true);
             }
             if (($_GET['tab'] ?? '') === 'authors') {
                 wp_enqueue_script('grit-author-create', plugins_url('author-create.js', __FILE__), [], '0.8.26', true);
@@ -45,10 +45,10 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.11', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
-                wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.14', true);
+                wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.28', true);
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
                 wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.24', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.24', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.28', true);
             }
         }
     });
@@ -153,7 +153,9 @@ function request(array $site, string $route, ?array $body = null, array $query =
     $data = json_decode(wp_remote_retrieve_body($response), true);
     if ($code < 200 || $code >= 300 || !is_array($data)) {
         $remote = is_array($data) && is_string($data['code'] ?? null) ? sanitize_key($data['code']) : '';
-        return new \WP_Error($remote ?: 'grit_remote', delivery_failure((int) $code, $remote, $route), ['status' => $code]);
+        return new \WP_Error($remote ?: 'grit_remote', delivery_failure((int) $code, $remote, $route), ['status' => $code,
+            'delivery_stage' => is_array($data['data'] ?? null) && is_string($data['data']['grit_stage'] ?? null) ? $data['data']['grit_stage'] : '',
+        ]);
     }
     return $data;
 }
@@ -628,7 +630,11 @@ function submit(): void {
 }
 
 function dispatch(int $record, string $id): bool {
-    return run_locked_delivery($record, $id, __NAMESPACE__ . '\dispatch_queued_post');
+    $finished = run_locked_delivery($record, $id, __NAMESPACE__ . '\dispatch_queued_post');
+    if (!$finished && doing_action('grit_dispatch') && queued_delivery_type($record, $id) === 'job') {
+        wp_schedule_single_event(time() + 30, 'grit_dispatch', [$record, $id]);
+    }
+    return $finished;
 }
 
 function dispatch_queued_post(int $record, string $id): void {
@@ -646,24 +652,28 @@ function dispatch_queued_post(int $record, string $id): void {
     if ($capabilities !== null && (is_wp_error($capabilities) ||
         ((!empty($job['post']['tag_names']) || !empty($job['post']['category_names'])) && empty($capabilities['named_terms'])))) {
         $job['state'] = 'Needs review';
+        $job['failure_step'] = 'connection';
         $job['detail'] = is_wp_error($capabilities) ? $capabilities->get_error_message() : 'Update the destination connector to use named categories or tags.';
         update_post_meta($record, $meta, wp_slash($job));
         return;
     }
     if ($needs_search && empty($capabilities['search_directives'])) {
         $job['state'] = 'Needs review';
+        $job['failure_step'] = 'connection';
         $job['detail'] = 'Update the destination Connector to 0.8.21 to set indexing or canonical URLs.';
         update_post_meta($record, $meta, wp_slash($job));
         return;
     }
     if (!empty($job['post']['seo_description']) && empty($capabilities['seo_description'])) {
         $job['state'] = 'Needs review';
+        $job['failure_step'] = 'connection';
         $job['detail'] = 'A meta description requires an updated connector with Yoast SEO or Rank Math on the destination.';
         update_post_meta($record, $meta, wp_slash($job));
         return;
     }
     if ($needs_caption_support && empty($capabilities['image_captions'])) {
         $job['state'] = 'Needs review';
+        $job['failure_step'] = 'connection';
         $job['detail'] = 'Update the destination Connector to send image captions.';
         update_post_meta($record, $meta, wp_slash($job));
         return;
@@ -685,6 +695,7 @@ function dispatch_queued_post(int $record, string $id): void {
         }
         if (is_wp_error($media)) {
             $job['state'] = 'Needs review';
+            $job['failure_step'] = 'prepare_images';
             $job['detail'] = $media->get_error_message();
             update_post_meta($record, $meta, wp_slash($job));
             return;
@@ -698,10 +709,11 @@ function dispatch_queued_post(int $record, string $id): void {
     if (is_wp_error($result) || empty($result['id'])) {
         $job['state'] = 'Needs review';
         $job['error'] = is_wp_error($result) ? $result->get_error_code() : 'grit_uncertain';
+        $job['failure_step'] = delivery_failure_step($result, 'confirm');
         $job['detail'] = is_wp_error($result) ? $result->get_error_message() : 'Destination did not confirm a post ID.';
     } else {
         $job['state'] = 'Delivered';
-        unset($job['replacement_image']);
+        unset($job['replacement_image'], $job['failure_step']);
         $job = record_remote_post($job, $site, $result);
     }
     update_post_meta($record, $meta, wp_slash($job));

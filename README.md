@@ -21,7 +21,7 @@ Inline images require Connector 0.6.0 on each selected site, and the destination
 
 ## Batch uploads
 
-Choose an article from the review list to edit it. The review form keeps your edits as you move between articles. Open **Submit Article(s)** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 5 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, emphasis, hyperlinks, embedded images, tables with headers and merged cells, and nested bullet or numbered lists. Tables and lists use the destination theme’s styling. Review documents with custom numbering or complex page layouts before publishing.
+Choose an article from the review list to load its outlet settings. The review form keeps your edits as you move between articles. Open **Submit Article(s)** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 5 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, emphasis, hyperlinks, embedded images, tables with headers and merged cells, and nested bullet or numbered lists. Tables and lists use the destination theme’s styling. Review documents with custom numbering or complex page layouts before publishing.
 
 In **Submit Article(s)**, paste Google Docs share links one per line and choose **Import Google Docs for review**. Set each document to **Anyone with the link** with Viewer access and allow downloads. The dashboard imports each document as a Word export, using the same 5 MB size limit and the same total of 10 documents awaiting review per administrator. If a link fails, the other imports can still be reviewed.
 
@@ -65,7 +65,7 @@ Recent Publications shows up to 50 deliveries across Published, Drafts, Failed, 
 
 In **Recent Publications → Failed**, choose **Edit and resend** to update and resend a failed delivery, including one created in Batch Upload. The destination must run Connector 0.8.12 to verify whether the first attempt already created a post. If it did, the dashboard restores the link to the existing post. **Remove from recent** is reversible using **Show hidden items** and keeps the original submission.
 
-**Submit Article(s)** opens the document workflow. Use **Paste an article instead** for the editor. New outlet selections default to Published. After you submit, the dashboard starts sending your deliveries and WordPress keeps them scheduled if you leave the screen. Each article needs at least one embedded document image or an uploaded featured image. Article-wide SEO and tags apply when the outlet override is blank. The author picker lists your five most-used authors for each outlet first, and category search filters the available checkboxes without clearing your selections.
+**Submit Article(s)** opens the document workflow. Use **Paste an article instead** for the editor. New outlet selections default to Published. After you submit, the dashboard sends to up to three different sites at a time, with one delivery at a time per site. WordPress keeps deliveries scheduled if you leave the screen. Each article needs at least one embedded document image or an uploaded featured image. Article-wide SEO and tags apply when the outlet override is blank. The author picker lists your five most-used authors for each outlet first, and category search filters the available checkboxes without clearing your selections.
 
 After submission, the **Submission progress** dialog shows current destination URLs, retry actions, and **Publish now** for drafts. Newly sent inline images use standard WordPress captions.
 
@@ -78,3 +78,5 @@ Under an outlet’s **Publishing options**, **Search indexing** defaults to **In
 Open **Authors** to create a WordPress Author account on one or more connected destinations. Choose one account per site and review each result on the Authors page. Enter a display name, username, email, and optional bio and headshot. The headshot appears through WordPress avatar support. The destination must run Connector 0.8.24 or later, and the connected account needs permission to create users.
 
 **Settings → Dashboard updates → Update dashboard** checks GitHub and opens WordPress’s installer when there is a newer version.
+
+Submission progress and Recent Publications display the failed delivery step when available. Connector 0.8.28 or later reports whether a destination-side failure occurred during images, categories and tags, or the post write. Retry uses the original delivery ID when available.

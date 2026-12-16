@@ -55,6 +55,40 @@ function delivery_failure(int $code, string $remote, string $route = ''): string
     };
 }
 
+function delivery_step_label(array $job): string {
+    if (!empty($job['status_error']) && empty($job['failure_step'])) {
+        return 'Step: Confirm publishing status';
+    }
+    $labels = [
+        'connection' => 'Connect to the destination',
+        'prepare_images' => 'Prepare document images',
+        'images' => 'Upload or attach images',
+        'terms' => 'Set categories and tags',
+        'post' => 'Save the destination post',
+        'confirm' => 'Confirm the destination response',
+    ];
+    $label = $labels[$job['failure_step'] ?? ''] ?? '';
+    return $label === '' ? '' : 'Step: ' . $label;
+}
+
+function delivery_failure_step($error, string $fallback): string {
+    if (!is_wp_error($error)) {
+        return $fallback;
+    }
+    $step = $error->get_error_data()['delivery_stage'] ?? '';
+    if (in_array($step, ['images', 'terms', 'post'], true)) {
+        return $step;
+    }
+    $code = $error->get_error_code();
+    return match (true) {
+        str_starts_with($code, 'rest_upload_'), in_array($code, ['grit_inline_missing', 'grit_uncertain_media', 'grit_docx_image'], true) => 'images',
+        in_array($code, ['grit_unknown_category', 'grit_create_tag'], true) => 'terms',
+        in_array($code, ['rest_cannot_publish', 'rest_cannot_create', 'rest_invalid_author', 'grit_uncertain_post'], true) => 'post',
+        in_array($code, ['grit_missing', 'grit_credential', 'grit_admin_required'], true) => 'connection',
+        default => $fallback,
+    };
+}
+
 function delivery_job_for(int $record, string $destination): ?array {
     if (get_post_type($record) !== 'grit_submission' || get_post_status($record) !== 'private' ||
         !in_array($destination, (array) get_post_meta($record, '_grit_deliveries', true), true)) {
@@ -121,7 +155,7 @@ function queue_delivery_retry(int $record, string $destination) {
     $updated = $state;
     $updated['state'] = 'Queued';
     $updated['detail'] = '';
-    unset($updated['error']);
+    unset($updated['error'], $updated['failure_step']);
     if (!update_post_meta($record, $key, wp_slash($updated), $state)) {
         return new \WP_Error('grit_retry', 'The delivery changed. Refresh Recent Submissions and check its status.');
     }
@@ -341,7 +375,11 @@ function store_revision(int $record, string $destination, string $version, bool 
 }
 
 function dispatch_revision(int $record, string $destination): bool {
-    return run_locked_delivery($record, $destination, __NAMESPACE__ . '\dispatch_queued_revision');
+    $finished = run_locked_delivery($record, $destination, __NAMESPACE__ . '\dispatch_queued_revision');
+    if (!$finished && doing_action('grit_dispatch_revision') && queued_delivery_type($record, $destination) === 'revision') {
+        wp_schedule_single_event(time() + 30, 'grit_dispatch_revision', [$record, $destination]);
+    }
+    return $finished;
 }
 
 function dispatch_queued_revision(int $record, string $destination): void {
@@ -369,6 +407,7 @@ function dispatch_queued_revision(int $record, string $destination): void {
     $revision = $pending;
     if (is_wp_error($result) || (int) ($result['id'] ?? 0) !== (int) $pending['remote_id']) {
         $revision['state'] = 'Needs review';
+        $revision['failure_step'] = delivery_failure_step($result, $needs_search && (is_wp_error($capabilities) || empty($capabilities['search_directives'])) ? 'connection' : 'confirm');
         $revision['error'] = is_wp_error($result) ? $result->get_error_code() : 'grit_uncertain';
         $revision['detail'] = is_wp_error($result) ? $result->get_error_message() : 'The destination did not confirm the expected post.';
     } else {

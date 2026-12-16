@@ -7,7 +7,9 @@ add_action('admin_post_grit_send_now', __NAMESPACE__ . '\send_now');
 
 function run_locked_delivery(int $record, string $destination, callable $send): bool {
     global $wpdb;
-    $lock = 'grit-send-' . substr(hash('sha256', DB_NAME . ':' . $wpdb->posts . ':' . $record . ':' . $destination), 0, 48);
+    $site = sites()[$destination] ?? null;
+    $scope = $site ? site_group($site['url']) : $destination;
+    $lock = 'grit-send-' . substr(hash('sha256', DB_NAME . ':' . $wpdb->posts . ':' . $scope), 0, 48);
     if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
         return false;
     }
@@ -98,7 +100,7 @@ function send_queued_delivery(int $record, string $destination): array {
     }
     $finished = $type === 'revision' ? dispatch_revision($record, $destination) : dispatch($record, $destination);
     if (!$finished) {
-        return ['state' => 'waiting', 'message' => 'The delivery could not start now. If it is already sending, refresh to check the result.'];
+        return ['state' => 'waiting', 'message' => 'This site is busy. The delivery is still queued.'];
     }
     $result = get_post_meta($record, '_grit_' . $type . '_' . $destination, true);
     if (($result['state'] ?? '') === 'Delivered') {
@@ -188,6 +190,8 @@ function current_delivery_ajax(): void {
         ][$job['remote_status'] ?? ''] ?? 'Delivered') : $job['state'];
         $rows[] = $delivery + [
             'title' => get_the_title($record), 'outlet' => $job['label'],
+            'site' => isset($sites[$destination]) ? site_group($sites[$destination]['url']) : $destination,
+            'step' => delivery_step_label($failed ?? $job),
             'status' => $queued ? 'Queued' : ($failed ? 'Needs review' : $status),
             'detail' => $message ?: ($failed['detail'] ?? $job['status_error'] ?? ''),
             'link' => is_live_publication($job) ? $job['link'] : '',

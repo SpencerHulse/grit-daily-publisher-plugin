@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.28
+
+- Load outlet settings as imported articles are opened and keep edits when switching.
+- Send to up to three sites in parallel from the submission dialog, with one delivery at a time per site.
+- Show the failed delivery step alongside the existing retry and review actions.
+
 ## 0.8.27
 
 - Use a connector-specific lock for remote upgrades so WordPress’s automatic updater lock does not block an otherwise available manual-style update.

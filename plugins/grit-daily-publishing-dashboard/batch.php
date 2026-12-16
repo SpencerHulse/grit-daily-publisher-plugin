@@ -318,6 +318,10 @@ function queue_batch(): void {
             $article['destinations'] = $destinations;
         }
         unset($article['destination_json']);
+        if (!array_key_exists('destinations', $article) && empty($article['outlets_loaded'])) {
+            $saved = (array) get_post_meta($record->ID, '_grit_batch_review', true);
+            $article['destinations'] = batch_destination_values($saved, $sites);
+        }
         $article['selected'] = $article['selected'] ?? '0';
         if (is_string($article['body'] ?? null) && strlen($article['body']) <= BATCH_BODY_LIMIT) {
             update_post_meta($record->ID, '_grit_batch_review', wp_slash($article));
@@ -364,7 +368,7 @@ function batch_screen(): void {
     }
     echo '<p>Open each article and choose its outlets. Review the publishing settings for each selected outlet.</p>';
     form('grit_queue_batch');
-    echo '<div class="grit-review-workspace"><nav class="grit-review-list" aria-label="Imported articles" hidden data-grit-review-list>';
+    echo '<div class="grit-review-workspace"><nav class="grit-review-list" aria-label="Imported articles" hidden data-grit-review-list data-nonce="' . esc_attr(wp_create_nonce('grit_batch_outlets')) . '">';
     foreach ($drafts as $record) {
         printf('<button type="button" aria-controls="grit-review-%d" data-grit-review-target>%s</button>',
             $record->ID, esc_html($record->post_title));
@@ -421,7 +425,12 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     }
     if ($sites) {
         printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json>', esc_attr($prefix));
-        destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true);
+        if ($open) {
+            printf('<input type="hidden" name="%s[outlets_loaded]" value="1">', esc_attr($prefix));
+            destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true);
+        } else {
+            printf('<div data-grit-load-outlets="%d"><button type="button" class="button">Load outlet settings</button><p role="status"></p></div>', $id);
+        }
     }
     if (!empty($source['images'])) {
         echo '<p class="description">The first embedded image will be featured unless you choose a replacement. The remaining document images appear at their markers in the article body.</p>';
@@ -431,4 +440,24 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
         esc_attr($prefix), esc_textarea(clean_batch_document_markup($saved['body'] ?? $record->post_content)));
     printf('<button type="button" class="button" data-grit-preview="%d">Preview article</button> ', $id);
     printf('<button type="submit" class="button" name="discard" value="%d" formnovalidate>Remove from batch</button></div></details>', $id);
+}
+
+add_action('wp_ajax_grit_batch_outlets', __NAMESPACE__ . '\batch_outlets_ajax');
+
+function batch_outlets_ajax(): void {
+    if (!current_user_can(CAPABILITY)) {
+        wp_send_json_error('Administrator access is required.', 403);
+    }
+    check_ajax_referer('grit_batch_outlets', 'nonce');
+    $id = absint(input('record'));
+    $record = get_post($id);
+    if (!$id || !$record || $record->post_type !== 'grit_submission' || $record->post_status !== 'draft' ||
+        (int) $record->post_author !== get_current_user_id() || !get_post_meta($id, '_grit_batch_source', true)) {
+        wp_send_json_error('This imported article is unavailable.', 404);
+    }
+    $sites = sites();
+    $saved = (array) get_post_meta($id, '_grit_batch_review', true);
+    ob_start();
+    destination_picker($sites, 'articles[' . $id . '][destinations]', batch_destination_values($saved, $sites), true);
+    wp_send_json_success(['html' => ob_get_clean()]);
 }

@@ -67,6 +67,11 @@ function apple_news_publication(int $id): array {
     return ['apple_news_enabled' => $enabled, 'apple_news_url' => $url];
 }
 
+function delivery_stage_error(\WP_Error $error, string $stage): \WP_Error {
+    $error->add_data(array_merge((array) $error->get_error_data(), ['grit_stage' => $stage]));
+    return $error;
+}
+
 function delivery_error(string $code, string $message, int $status): \WP_Error {
     return new \WP_Error($code, $message, ['status' => $status]);
 }
@@ -216,7 +221,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         $content = render_inline_media($fields['content'], (array) ($data['inline_refs'] ?? []),
             sanitize_text_field($data['inline_caption'] ?? ''));
         if (is_wp_error($content)) {
-            return $content;
+            return delivery_stage_error($content, 'images');
         }
         $fields['content'] = $content;
     }
@@ -228,18 +233,18 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     if (!$remote_id) {
         $permission = (new \WP_REST_Posts_Controller('post'))->create_item_permissions_check($write);
         if (is_wp_error($permission)) {
-            return $permission;
+            return delivery_stage_error($permission, 'post');
         }
     }
     $fields = apply_named_terms($fields);
     if (is_wp_error($fields)) {
-        return $fields;
+        return delivery_stage_error($fields, 'terms');
     }
 
     if (isset($data['image']) && is_array($data['image'])) {
         $attachment = operation_attachment($data['image'], $key, $receipt, $operation);
         if (is_wp_error($attachment)) {
-            return $attachment;
+            return delivery_stage_error($attachment, 'images');
         }
         $fields['featured_media'] = $attachment;
     }
@@ -250,7 +255,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         }
         $fields = apply_document_media($fields, $document, $key, $receipt, $operation);
         if (is_wp_error($fields)) {
-            return $fields;
+            return delivery_stage_error($fields, 'images');
         }
     }
     if (!delivery_version_matches($remote_id, $data['version'] ?? '')) {
@@ -281,7 +286,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
             'rest_cannot_assign_term'], true)) {
             save_delivery_stage($key, $receipt, 'ready');
         }
-        return $error;
+        return delivery_stage_error($error, 'post');
     }
     return save_delivery_result($key, $receipt, (int) $response->get_data()['id']);
 }
