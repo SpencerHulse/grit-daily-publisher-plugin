@@ -40,3 +40,7 @@ For standalone installations, add your own top-level menu at priority 10 only wh
 ## Screenshots
 
 The local WordPress examples show the dashboard alongside sample Media Database and Podcasts registrations. [Desktop](screenshots/desktop.png) · [Mobile](screenshots/mobile.png)
+
+## Plugin updates
+
+Register the main plugin file using the card's `file` field. The overview reads the installed version from that file and checks WordPress's standard update metadata for the same plugin basename. For private or GitHub-hosted tools, use the plugin's own authorized WordPress updater, such as an `Update URI` provider or an updater that supplies offers through the `update_plugins` site transient. Each updater supplies its own release information and downloadable package. The overview delegates installation to WordPress and uses the same privileges and compatibility checks. Legacy submenu entries need the `file` registration to show version and update status.

@@ -897,19 +897,16 @@
     font-size: 15px;
 }
 
-.grit-dashboard .grit-suite-grid > .grit-connector-card {
-    padding: 14px 16px;
-    border: 1px solid var(--grit-line, #cbd5e1);
-    border-radius: 10px;
-    background: #fff;
-    overflow-wrap: anywhere;
+.grit-dashboard .grit-suite-grid > li {
+    flex-direction: column;
 }
 
-.grit-dashboard .grit-connector-card > div {
-    display: grid;
-    gap: 4px;
-}
-
-.grit-dashboard .grit-connector-card[data-outdated="1"] {
-    border-inline-start: 3px solid #2448ff;
+.grit-dashboard .grit-suite-update {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 4px;
+    min-height: 30px;
 }

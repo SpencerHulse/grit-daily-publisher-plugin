@@ -8,8 +8,7 @@
     const update = panel.querySelector('[data-grit-update-connectors]');
     const progress = panel.querySelector('[data-grit-connector-progress]');
     panel.hidden = false;
-    const eligible = new Set(sites.filter(site => site.dataset.eligible === '1'));
-    update.disabled = eligible.size === 0;
+    const eligible = new Set();
 
     function compareVersions(first, second) {
         const other = second.split('.').map(Number);
@@ -94,5 +93,5 @@
 
     check.addEventListener('click', () => run('check'));
     update.addEventListener('click', () => run('update'));
-    if (panel.hasAttribute('data-auto-check')) await run('check');
+    await run('check');
 })();

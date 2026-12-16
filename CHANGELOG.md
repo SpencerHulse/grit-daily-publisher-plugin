@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.38
+
+- Manage updates for active, registered tools on the Grit Daily Plugins overview. Outlet connector updates are available in Publishing Dashboard Settings.
+
 ## 0.8.37
 
 - Show outlet connector versions and update controls on the Grit Daily Plugins overview.
