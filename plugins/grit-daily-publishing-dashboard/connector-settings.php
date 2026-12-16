@@ -32,7 +32,7 @@ function latest_connector_version(): string {
 }
 
 function check_connector_site(array $site) {
-    $result = request($site, 'connection', timeout: 8);
+    $result = destination_capabilities($site, refresh: true, timeout: 8);
     $version = is_wp_error($result) ? '' : connector_version($result['connector_version'] ?? '');
     if ($version !== '') {
         return $version;
@@ -71,6 +71,7 @@ function update_connector_site(array $site, ?string $installed = null) {
         return new \WP_Error('grit_version_unknown', 'The destination did not confirm the installed connector version.');
     }
     $group = site_group($site['url']);
+    invalidate_destination_lookups($group);
     connector_version_cache($group, $version);
     delete_transient('grit_connector_manual_' . $group);
     return ['version' => $version, 'updated' => !empty($result['updated'])];

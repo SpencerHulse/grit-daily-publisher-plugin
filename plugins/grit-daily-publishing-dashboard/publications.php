@@ -286,7 +286,7 @@ function publications_screen(): void {
             esc_url(add_query_arg(['publication_view' => $view, 'publication_page' => $filters['publication_page']], $base)));
     }
     if ($rows) {
-        echo '<ul class="grit-publication-list">';
+        echo '<ul class="grit-publication-list grit-result-list">';
         foreach ($rows as $entry) {
             publication_row($entry, $entry['job']['state'] === 'Delivered' && is_live_publication($entry['job']), $filters);
         }
@@ -326,12 +326,12 @@ function publication_row(array $entry, bool $live, array $filters): void {
     }
     $revision = get_post_meta($entry['record'], '_grit_revision_' . $entry['destination'], true);
     $can_change = can_change_publication_status($entry, $revision);
-    echo '<li';
+    echo '<li class="grit-result-row"';
     if ($entry['can_check']) {
         printf(' data-grit-publication-check data-record="%d" data-destination="%s" data-checked="%d"',
             $entry['record'], esc_attr($entry['destination']), (int) ($job['publication_checked_at'] ?? 0));
     }
-    echo '><div>';
+    echo '><div class="grit-result-main">';
     if ($can_change && $job['remote_status'] === 'draft') {
         printf('<label hidden data-grit-draft-choice><input type="checkbox" aria-label="%s"> Select draft</label>',
             esc_attr('Select ' . $entry['title'] . ' on ' . $job['label']));
@@ -340,15 +340,8 @@ function publication_row(array $entry, bool $live, array $filters): void {
     if ($live && !empty($job['published_at'])) {
         echo ' · ' . esc_html(wp_date(get_option('date_format'), $job['published_at']));
     }
-    echo '</small></div><div>';
-    printf('<span class="grit-status" data-state="%s">%s</span> ', esc_attr(sanitize_title($job['state'])), esc_html($status));
-    if ($live) {
-        echo '<a target="_blank" rel="noopener noreferrer" href="' . esc_url($job['link'], ['http', 'https']) . '">' . esc_html($job['link']) . '</a>';
-        if (!empty($job['apple_news_url'])) {
-            echo ' · ';
-            apple_news_link($job);
-        }
-    } elseif (!empty($job['detail']) && $job['state'] !== 'Delivered') {
+    echo '</small>';
+    if (!$live && !empty($job['detail']) && $job['state'] !== 'Delivered') {
         echo '<small>' . esc_html($job['detail']) . '</small>';
     }
     $step = delivery_step_label(is_array($revision) && failed_delivery($revision) ? $revision : $job);
@@ -368,13 +361,23 @@ function publication_row(array $entry, bool $live, array $filters): void {
     } elseif (($job['post']['status'] ?? '') === 'publish' && ($job['remote_status'] ?? '') === 'draft') {
         echo '<small>Requested Published, but the destination returned Draft.</small>';
     }
-    echo '<div class="grit-publication-actions">';
+    echo '</div><div class="grit-result-side">';
+    printf('<span class="grit-status" data-state="%s">%s</span>', esc_attr(sanitize_title($status)), esc_html($status));
+    echo '<div class="grit-result-actions grit-publication-actions">';
+    if ($live) {
+        $link = esc_url($job['link'], ['http', 'https']);
+        printf('<a class="button" target="_blank" rel="noopener noreferrer" href="%s">Open post</a>
+            <button type="button" class="button" data-grit-copy-link="%s" hidden>Copy link</button>', $link, $link);
+        if (!empty($job['apple_news_url'])) {
+            apple_news_link($job);
+        }
+    }
+    if ($can_change && $job['remote_status'] === 'draft') {
+        publication_status_form($entry, $filters);
+        echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
+    }
     delivery_actions($entry['record'], $entry['destination'], $job, 'publications', $filters);
     if ($can_change) {
-        if ($job['remote_status'] === 'draft') {
-            publication_status_form($entry, $filters);
-            echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
-        }
         echo '<details><summary>Change status</summary>';
         publication_status_form($entry, $filters);
         revision_status_fields(false);

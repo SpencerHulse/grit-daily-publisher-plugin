@@ -180,3 +180,19 @@
         updateSelection();
     });
 })();
+
+
+(() => {
+    if (!navigator.clipboard) return;
+    for (const button of document.querySelectorAll('[data-grit-copy-link]')) {
+        button.hidden = false;
+        button.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(button.dataset.gritCopyLink);
+                button.textContent = 'Copied';
+            } catch {
+                button.textContent = 'Copy unavailable';
+            }
+        });
+    }
+})();

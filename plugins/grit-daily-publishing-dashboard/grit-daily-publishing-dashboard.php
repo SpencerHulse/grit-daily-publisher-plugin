@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.33
+ * Version: 0.8.34
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -28,7 +28,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen) {
         if ($hook === $screen) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.33');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.34');
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.2', true);
             }
@@ -42,7 +42,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.30', true);
             }
             if (($_GET['tab'] ?? '') === 'publications') {
-                wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.11', true);
+                wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.34', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste', 'edit'], true)) {
                 wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.32', true);
@@ -50,7 +50,7 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
                 wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.24', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.33', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.34', true);
             }
         }
     });
@@ -111,6 +111,7 @@ function sites(): array {
 }
 
 require __DIR__ . '/destinations.php';
+require __DIR__ . '/destination-lookups.php';
 require __DIR__ . '/authors.php';
 require __DIR__ . '/connector-settings.php';
 require __DIR__ . '/publications.php';
@@ -168,6 +169,7 @@ function settings(): void {
     $sites = sites();
     $remove = input('remove');
     if (isset($sites[$remove])) {
+        invalidate_destination_lookups(site_group($sites[$remove]['url']));
         unset($sites[$remove]);
         update_option('grit_sites', $sites, false);
         finish('settings', 'Destination removed.');
@@ -225,6 +227,7 @@ function settings(): void {
             break;
         }
     }
+    invalidate_destination_lookups(site_group($url));
     $sites[$id] = $site;
     update_option('grit_sites', $sites, false);
     finish('settings', 'Destination connected.');
@@ -656,7 +659,7 @@ function dispatch_queued_post(int $record, string $id): void {
     $needs_search = isset($job['post']['indexing']) || isset($job['post']['canonical_url']);
     $checking = hrtime(true);
     $capabilities = $site && ($needs_search || !empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media']) || $needs_caption_support) ?
-        request($site, 'connection') : null;
+        destination_capabilities($site) : null;
     if ($capabilities !== null) {
         $timings['connection'] = delivery_elapsed_ms($checking);
     }

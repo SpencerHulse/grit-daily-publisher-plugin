@@ -123,11 +123,11 @@ function delivery_actions(int $record, string $destination, array $job, string $
             $url = add_query_arg([
                 'action' => 'grit_retry_delivery', 'record' => $record, 'destination' => $destination,
             ], admin_url('admin-post.php'));
-            echo '<a href="' . esc_url(wp_nonce_url($url, 'grit_retry_' . $record . '_' . $destination)) . '">Retry delivery</a>';
+            echo '<a class="button" href="' . esc_url(wp_nonce_url($url, 'grit_retry_' . $record . '_' . $destination)) . '">Retry delivery</a>';
         }
     }
     if (failed_delivery($job) || ($job['state'] === 'Delivered' && !empty(publication_job($job)['remote_id']))) {
-        echo '<a href="' . esc_url(revision_url($record, $destination)) . '">Edit and resend</a>';
+        echo '<a class="button" href="' . esc_url(revision_url($record, $destination)) . '">Edit and resend</a>';
     }
 }
 
@@ -429,7 +429,7 @@ function dispatch_queued_revision(int $record, string $destination): void {
     $needs_search = isset($pending['post']['indexing']) || isset($pending['post']['canonical_url']);
     $needs_author = isset($pending['post']['author']);
     $checking = hrtime(true);
-    $capabilities = $site && ($needs_search || $needs_author) ? request($site, 'connection') : [];
+    $capabilities = $site && ($needs_search || $needs_author) ? destination_capabilities($site) : [];
     if ($site && ($needs_search || $needs_author)) {
         $timings['connection'] = delivery_elapsed_ms($checking);
     }

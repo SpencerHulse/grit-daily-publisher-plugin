@@ -37,7 +37,7 @@ function search_destination_authors(): void {
     if (!$site || strlen($search) < 2 || strlen($search) > 120) {
         wp_send_json_error('Choose an account and enter an author name.', 400);
     }
-    $response = request($site, 'authors', query: ['search' => $search]);
+    $response = destination_author_search($site, $search);
     if (is_wp_error($response) || !is_array($response['items'] ?? null)) {
         wp_send_json_error('Live search is unavailable. Check the destination Connector or use the saved author list.', 400);
     }
@@ -53,6 +53,7 @@ function save_choices(array $sites): void {
     $all = saved_choices();
     $choices = $all[$group] ?? [];
     if (input('refresh_choices')) {
+        invalidate_destination_lookups($group);
         $account = $accounts[input('refresh_choices')] ?? null;
         if (!$account) {
             finish('settings', 'Choose a connected account.');
@@ -99,6 +100,9 @@ function save_choices(array $sites): void {
         $choices['categories'] = comma_names(input('categories'));
         $message = 'Category and author shortcuts saved.';
     }
+    if (!input('refresh_choices')) {
+        invalidate_destination_lookups($group);
+    }
     $all[$group] = $choices;
     update_option('grit_destination_choices', $all, false);
     finish('settings', $message);
@@ -139,7 +143,7 @@ function destination_settings(): void {
         foreach ($accounts as $id => $site) {
             printf('<tr><td>%s</td><td>%s</td><td>%s</td><td>', esc_html($site['label']), esc_html($site['url']), esc_html($site['user']));
             form('grit_settings');
-            printf('<input type="hidden" name="group" value="%s"><button class="button" name="refresh_choices" value="%s">Fetch categories and authors</button> <button class="button" name="update_connector" value="%s">Update connector</button> <button class="button" name="remove" value="%s">Remove account</button></form></td></tr>',
+            printf('<input type="hidden" name="group" value="%s"><button class="button" name="refresh_choices" value="%s">Refresh categories and authors</button> <button class="button" name="update_connector" value="%s">Update connector</button> <button class="button" name="remove" value="%s">Remove account</button></form></td></tr>',
                 esc_attr($group), esc_attr($id), esc_attr($id), esc_attr($id));
         }
         echo '</tbody></table></div><h3>Manual choices</h3>';

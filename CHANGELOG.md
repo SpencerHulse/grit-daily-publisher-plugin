@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.34
+
+- Reuse recent connector capability checks and repeated author searches.
+- Align Pending, Recent Publications, and submission progress rows and controls.
+
 ## 0.8.33
 
 - Show article readiness, selected outlet counts, and a sticky submit bar during batch review.

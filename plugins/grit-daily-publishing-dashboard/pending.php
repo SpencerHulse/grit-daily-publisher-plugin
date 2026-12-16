@@ -46,7 +46,7 @@ function pending_articles_screen(): void {
     if (!$posts) {
         echo '<p>No pending articles on this page.</p>';
     } else {
-        echo '<div class="grit-table-scroll"><table class="widefat striped"><thead><tr><th scope="col">Article</th><th scope="col">Last edited</th><th scope="col">Action</th></tr></thead><tbody>';
+        echo '<ul class="grit-result-list">';
         foreach (array_slice($posts, 0, $size) as $post) {
             $id = absint($post['id'] ?? 0);
             if (!$id) {
@@ -56,11 +56,13 @@ function pending_articles_screen(): void {
             $modified = !empty($post['modified_gmt']) ? strtotime($post['modified_gmt'] . ' UTC') : false;
             $url = add_query_arg(['action' => 'grit_open_pending', 'destination' => $destination, 'post_id' => $id,
                 'pending_page' => $page], admin_url('admin-post.php'));
-            printf('<tr><td>%s</td><td>%s</td><td><a class="button" href="%s">Edit and resend</a></td></tr>',
-                esc_html($title), esc_html($modified ? wp_date(get_option('date_format'), $modified) : '—'),
+            printf('<li class="grit-result-row"><div class="grit-result-main"><h3>%s</h3><small>%s</small></div>
+                <div class="grit-result-side"><span class="grit-status" data-state="pending-review">Pending review</span>
+                <div class="grit-result-actions"><a class="button" href="%s">Edit and resend</a></div></div></li>',
+                esc_html($title), esc_html($modified ? 'Edited ' . wp_date(get_option('date_format'), $modified) : $sites[$destination]['label']),
                 esc_url(wp_nonce_url($url, 'grit_open_pending_' . $destination . '_' . $id)));
         }
-        echo '</tbody></table></div>';
+        echo '</ul>';
     }
     echo '<nav class="grit-publication-actions" aria-label="Pending article pages">';
     if ($page > 1) {

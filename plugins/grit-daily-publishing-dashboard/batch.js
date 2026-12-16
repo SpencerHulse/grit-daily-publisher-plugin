@@ -163,7 +163,7 @@
         return element;
     };
     const link = (text, url) => {
-        const anchor = node('a', text);
+        const anchor = node('a', text, 'button');
         anchor.href = url;
         anchor.target = '_blank';
         anchor.rel = 'noopener noreferrer';
@@ -174,17 +174,20 @@
         const key = keyOf(row);
         let card = jobs.get(key)?.card;
         if (!card) {
-            card = node('article', '', 'grit-progress-row');
+            card = node('article', '', 'grit-progress-row grit-result-row');
             list.append(card);
         }
         jobs.set(key, {row, card});
-        const information = node('div', '');
-        information.append(node('strong', row.title), node('small', row.outlet));
+        const information = node('div', '', 'grit-result-main');
+        information.append(node('h3', row.title), node('small', row.outlet));
         if (row.step) information.append(node('small', row.step));
         if (row.timing) information.append(node('small', row.timing, 'grit-delivery-timing'));
         if (row.detail) information.append(node('p', row.detail));
-        const controls = node('div', '', 'grit-progress-actions');
-        controls.append(node('span', busy.has(key) ? 'Working…' : row.status, 'grit-status'));
+        const side = node('div', '', 'grit-result-side');
+        const controls = node('div', '', 'grit-result-actions');
+        const badge = node('span', busy.has(key) ? 'Working…' : row.status, 'grit-status');
+        badge.dataset.state = busy.has(key) ? 'working' : row.status.toLowerCase().replaceAll(' ', '-');
+        side.append(badge, controls);
         if (row.link) {
             controls.append(link('Open post', row.link));
             if (navigator.clipboard) {
@@ -213,7 +216,7 @@
             button.addEventListener('click', () => perform(row, operation));
             controls.append(button);
         }
-        card.replaceChildren(information, controls);
+        card.replaceChildren(information, side);
     }
 
     async function request(row = {}, operation = '') {

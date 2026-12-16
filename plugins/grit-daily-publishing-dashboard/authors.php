@@ -112,6 +112,7 @@ function save_destination_author(array $site, array $payload) {
         return new \WP_Error('grit_author_unconfirmed', 'The destination did not confirm author creation. Check its Users page.');
     }
     $group = site_group($site['url']);
+    invalidate_destination_lookups($group);
     $choices = saved_choices();
     $choices[$group]['library']['authors'][$id] = sanitize_text_field($result['name'] ?? $payload['name']);
     update_option('grit_destination_choices', $choices, false);
