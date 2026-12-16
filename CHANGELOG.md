@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.37
+
+- Show outlet connector versions and update controls on the Grit Daily Plugins overview.
+
 ## 0.8.36
 
 - Default Pending to Grit Daily and add an All outlets view with independent outlet results.

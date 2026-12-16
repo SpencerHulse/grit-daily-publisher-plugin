@@ -95,5 +95,7 @@ function suite_screen(): void {
         }
         echo '</ul>';
     }
+    echo '</section><section class="grit-suite-directory" aria-labelledby="grit-suite-connectors"><h2 id="grit-suite-connectors">Outlet connectors</h2>';
+    connector_directory();
     echo '</section></div>';
 }

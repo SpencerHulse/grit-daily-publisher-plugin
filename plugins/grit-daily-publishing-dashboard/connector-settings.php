@@ -126,3 +126,53 @@ function remember_manual_connector_update(string $group, \WP_Error $error): bool
     }
     return $manual;
 }
+
+function connector_directory(?array $choices = null): void {
+    $groups = destination_groups(sites());
+    if (!$groups) {
+        echo '<p>Connect an outlet in Publishing Dashboard Settings to check its connector.</p>';
+        return;
+    }
+    $overview = $choices === null;
+    printf('<div class="grit-publication-actions" data-grit-connector-controls data-nonce="%s"%s hidden>
+        <button type="button" class="button" data-grit-check-connectors>Check for updates</button>
+        <button type="button" class="button button-primary" data-grit-update-connectors disabled>Update all outdated connectors</button>
+        <span role="status" data-grit-connector-progress></span></div>', esc_attr(wp_create_nonce('grit_connector_settings')),
+        $overview ? '' : ' data-auto-check');
+    $latest = connector_version(get_transient('grit_latest_connector_version'));
+    $rows = [];
+    foreach ($groups as $group => $accounts) {
+        $version = connector_version_cache($group);
+        $manual = (bool) get_transient('grit_connector_manual_' . $group) ||
+            ($version !== '' && version_compare($version, '0.8.16', '<'));
+        $outdated = $version !== '' && $latest !== '' && version_compare($version, $latest, '<');
+        $rows[$group] = ['version' => $version, 'manual' => $manual, 'outdated' => $outdated, 'position' => count($rows)];
+    }
+    uasort($rows, static fn(array $a, array $b): int =>
+        ($b['manual'] || $b['outdated']) <=> ($a['manual'] || $a['outdated']));
+    echo $overview ? '<ul class="grit-suite-grid grit-connector-grid" data-grit-connector-sites>' : '<div data-grit-connector-sites>';
+    foreach ($rows as $group => $row) {
+        $accounts = $groups[$group];
+        $site = reset($accounts);
+        $version = $row['version'];
+        $manual = $row['manual'];
+        $outdated = $row['outdated'];
+        $status = $manual ? 'Manual update required' : ($outdated ? 'Update available · ' . $latest :
+            ($version === '' || $latest === '' ? 'Check for updates to verify' : 'Up to date · Last checked'));
+        printf('<%1$s class="%2$s" data-grit-connector-site="%3$s" data-outdated="%4$d" data-position="%5$d" data-eligible="%6$d"><%7$s>
+            <strong>%8$s</strong><small>%9$s</small><small data-grit-connector-version>%10$s</small>
+            <small data-grit-connector-result>%11$s</small>
+            <a data-grit-connector-plugins href="%12$s" target="_blank" rel="noopener noreferrer"%13$s>Open WordPress Plugins</a>
+            </%7$s>',
+            $overview ? 'li' : 'details', $overview ? 'grit-connector-card' : 'grit-site', esc_attr($group),
+            (int) ($manual || $outdated), $row['position'], (int) ($outdated && !$manual), $overview ? 'div' : 'summary',
+            esc_html($site['label']), esc_html($site['url']),
+            esc_html($version !== '' ? 'Connector ' . $version : 'Connector version unknown'), esc_html($status),
+            esc_url(trailingslashit($site['url']) . 'wp-admin/plugins.php', ['https']), $manual ? '' : ' hidden');
+        if (!$overview) {
+            destination_account_settings($group, $accounts, $choices[$group] ?? []);
+        }
+        echo $overview ? '</li>' : '</details>';
+    }
+    echo $overview ? '</ul>' : '</div>';
+}
