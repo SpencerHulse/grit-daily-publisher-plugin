@@ -71,8 +71,10 @@ After submission, the **Submission progress** dialog shows current destination U
 
 In dashboard **Settings**, expand a destination and select **Update connector**. Install Connector 0.8.16 or later once on each destination to enable the action. The destination account must be allowed to update plugins, and WordPress must have direct filesystem access. The connector checks the project’s GitHub release and updates its own plugin.
 
-Settings shows each destination’s installed Connector version and puts outdated connectors first. **Open WordPress Plugins** links to the destination when a manual update is needed. **Refresh versions** checks again. **Update all connectors** processes each site once, even with multiple connected accounts, and reports any site needing attention.
+Settings shows each destination’s installed Connector version and puts outdated connectors first. **Open WordPress Plugins** links to the destination when a manual update is needed. **Refresh versions** checks again. **Update outdated connectors** processes each eligible site once, even with multiple connected accounts, and reports any site needing attention.
 
 Under an outlet’s **Publishing options**, **Search indexing** defaults to **Index (site default)**. Choose **Noindex** to request that search engines omit the article. Set a full **Canonical URL** to point to the preferred copy. Edit and resend can change either setting, and clearing the canonical URL restores the destination default. Custom settings require Connector 0.8.21 and work with WordPress core, Yoast SEO, and Rank Math output.
 
 Open **Authors** to create a WordPress Author account on a connected destination. Enter a display name, username, email, and optional bio and headshot. The headshot appears through WordPress avatar support. The destination must run Connector 0.8.24 or later, and the connected account needs permission to create users.
+
+**Settings → Dashboard updates → Update dashboard** checks GitHub and opens WordPress’s installer when there is a newer version.

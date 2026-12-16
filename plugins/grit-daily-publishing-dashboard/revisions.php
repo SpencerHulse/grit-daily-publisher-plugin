@@ -7,7 +7,7 @@ add_action('admin_post_grit_retry_delivery', __NAMESPACE__ . '\retry_delivery');
 add_action('admin_post_grit_save_revision', __NAMESPACE__ . '\queue_revision');
 add_action('grit_dispatch_revision', __NAMESPACE__ . '\dispatch_revision', 10, 2);
 
-function delivery_failure(int $code, string $remote): string {
+function delivery_failure(int $code, string $remote, string $route = ''): string {
     return match (true) {
         $remote === 'grit_update_permission' => 'The destination account or host does not allow plugin updates.',
         $remote === 'grit_update_filesystem' => 'This host requires filesystem credentials. Update the Connector in the destination’s WordPress admin.',
@@ -30,7 +30,14 @@ function delivery_failure(int $code, string $remote): string {
         $remote === 'rest_upload_file_too_big' => 'An image exceeds the destination’s upload limit. Use a smaller image in Edit and resend.',
         in_array($remote, ['rest_upload_file_error', 'rest_upload_sideload_error'], true) => 'The destination rejected the image upload. Check the destination’s upload settings, the image format, and available storage.',
         $remote === 'grit_uncertain' => 'The destination could not verify a previous write. Check its Posts and Media Library before resubmitting.',
-        $remote === 'grit_busy' => 'The destination is already processing a request. Retry shortly.',
+        $remote === 'grit_update_busy' || ($remote === 'grit_busy' && $route === 'update-connector') =>
+            'WordPress has an update lock on this destination. A plugin, theme, or core update may be running. Refresh versions after it finishes and try again.',
+        $remote === 'grit_delivery_busy' => 'The connector has locked this delivery while another attempt runs. Check the delivery status before retrying.',
+        $remote === 'grit_post_busy' => 'Another connector request is updating this same WordPress post. Wait for it to finish and retry the edit.',
+        $remote === 'grit_author_busy' || ($remote === 'grit_busy' && $route === 'authors/create') =>
+            'Another author creation request has the destination lock. Check the destination Users page before retrying.',
+        $remote === 'grit_media_busy' => 'The connector has locked this image while another upload runs. Retry after it finishes.',
+        $remote === 'grit_busy' => 'The destination could not acquire the delivery lock. An earlier attempt may still be running. Check the delivery status before retrying.',
         $remote === 'grit_conflict' => 'This delivery already has a claim or uses a different account or payload. Check the destination before resubmitting.',
         $remote === 'grit_unknown_category' => 'A selected category no longer exists on the destination.',
         $remote === 'grit_create_tag' => 'The publishing account cannot create one or more new tags.',

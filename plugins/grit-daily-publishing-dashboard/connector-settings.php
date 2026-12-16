@@ -46,7 +46,20 @@ function check_connector_site(array $site) {
     return $version !== '' ? $version : new \WP_Error('grit_version_unknown', 'The destination did not report a connector version.');
 }
 
-function update_connector_site(array $site) {
+function update_connector_site(array $site, ?string $installed = null) {
+    $installed ??= check_connector_site($site);
+    if (is_wp_error($installed)) {
+        return $installed;
+    }
+    $latest = latest_connector_version();
+    if ($latest === '') {
+        return new \WP_Error('grit_version_unknown', 'The latest connector version could not be verified. Refresh versions before updating.');
+    }
+    if (version_compare($installed, $latest, '>=')) {
+        $group = site_group($site['url']);
+        delete_transient('grit_connector_manual_' . $group);
+        return ['version' => connector_version_cache($group, $installed), 'updated' => false];
+    }
     $result = request($site, 'update-connector', [], timeout: 90);
     if (is_wp_error($result)) {
         return $result->get_error_code() === 'rest_no_route'
@@ -75,7 +88,10 @@ function connector_settings_ajax(): void {
     }
     $update = input('mode') === 'update';
     foreach ($accounts as $site) {
-        $result = $update ? update_connector_site($site) : check_connector_site($site);
+        $result = check_connector_site($site);
+        if ($update && !is_wp_error($result)) {
+            $result = update_connector_site($site, $result);
+        }
         if (!is_wp_error($result)) {
             $version = $update ? $result['version'] : connector_version_cache($group, $result);
             $latest = latest_connector_version();

@@ -8,6 +8,7 @@
     const update = panel.querySelector('[data-grit-update-connectors]');
     const progress = panel.querySelector('[data-grit-connector-progress]');
     panel.hidden = false;
+    const eligible = new Set();
 
     function compareVersions(first, second) {
         const other = second.split('.').map(Number);
@@ -19,11 +20,12 @@
 
     async function run(mode) {
         if (check.disabled) return;
+        const updating = mode === 'update';
+        const targets = updating ? sites.filter(site => eligible.has(site)) : sites;
         check.disabled = update.disabled = true;
         let completed = 0;
         let updated = 0;
         let failed = 0;
-        const updating = mode === 'update';
 
         async function process(site) {
             const result = site.querySelector('[data-grit-connector-result]');
@@ -50,6 +52,8 @@
                 const outdated = data.latest && compareVersions(data.version, data.latest) < 0;
                 const legacy = compareVersions(data.version, '0.8.16') < 0;
                 const manual = legacy || data.manual;
+                if (outdated && !manual) eligible.add(site);
+                else eligible.delete(site);
                 site.dataset.outdated = manual || outdated ? '1' : '0';
                 plugins.hidden = !manual;
                 version.textContent = 'Connector ' + data.version;
@@ -59,16 +63,17 @@
                 if (manual) result.textContent = 'Manual update required';
                 if (data.updated) updated++;
             } catch (error) {
+                if (!updating || !plugins.hidden) eligible.delete(site);
                 failed++;
                 result.textContent = (updating ? 'Update unconfirmed. ' : 'Version check failed. ') +
                     (error.message === 'Failed to fetch' ? 'Check the destination’s Plugins page.' : error.message);
             }
-            progress.textContent = ++completed + ' of ' + sites.length + ' sites processed.';
+            progress.textContent = ++completed + ' of ' + targets.length + ' sites processed.';
         }
 
         progress.textContent = updating ? 'Updating connectors…' : 'Checking installed versions…';
         if (updating) {
-            for (const site of sites) await process(site);
+            for (const site of targets) await process(site);
         } else {
             const pending = [...sites];
             await Promise.all(Array.from({length: Math.min(4, sites.length)}, async () => {
@@ -83,7 +88,8 @@
         progress.textContent = updating
             ? updated + ' updated, ' + (completed - updated - failed) + ' up to date, ' + failed + ' need attention.'
             : (completed - failed) + ' versions checked, ' + failed + ' unavailable.';
-        check.disabled = update.disabled = false;
+        check.disabled = false;
+        update.disabled = eligible.size === 0;
     }
 
     check.addEventListener('click', () => run('check'));

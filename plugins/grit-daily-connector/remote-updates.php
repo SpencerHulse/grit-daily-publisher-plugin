@@ -37,7 +37,7 @@ function update_connector() {
         return delivery_error('grit_update_filesystem', 'This host requires filesystem credentials for plugin updates.', 409);
     }
     if (!\WP_Upgrader::create_lock('auto_updater', 15 * MINUTE_IN_SECONDS)) {
-        return delivery_error('grit_busy', 'A WordPress update is already running.', 409);
+        return delivery_error('grit_update_busy', 'A WordPress update is already running.', 409);
     }
 
     $offer = static function ($cached) use ($file, $update) {

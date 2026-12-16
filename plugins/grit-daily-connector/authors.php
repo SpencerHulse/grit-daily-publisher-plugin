@@ -24,7 +24,7 @@ function create_author(\WP_REST_Request $request) {
     }
     $lock = 'grit-author-' . substr(hash('sha256', DB_NAME . ':' . get_current_blog_id()), 0, 48);
     if (!lock_delivery($lock)) {
-        return delivery_error('grit_busy', 'Another author is already being created on this site.', 409);
+        return delivery_error('grit_author_busy', 'Another author is already being created on this site.', 409);
     }
     try {
         if (username_exists($login) || email_exists($email)) {

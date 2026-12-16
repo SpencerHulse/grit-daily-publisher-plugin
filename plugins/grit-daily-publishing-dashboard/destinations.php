@@ -108,7 +108,7 @@ function destination_settings(): void {
     $choices = saved_choices();
     printf('<div class="grit-publication-actions" data-grit-connector-controls data-nonce="%s" hidden>
         <button type="button" class="button" data-grit-check-connectors>Refresh versions</button>
-        <button type="button" class="button button-primary" data-grit-update-connectors>Update all connectors</button>
+        <button type="button" class="button button-primary" data-grit-update-connectors>Update outdated connectors</button>
         <span role="status" data-grit-connector-progress></span></div>', esc_attr(wp_create_nonce('grit_connector_settings')));
     echo '<div data-grit-connector-sites>';
     $groups = destination_groups(sites());

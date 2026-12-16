@@ -89,7 +89,7 @@ function receive_inline_image(\WP_REST_Request $request) {
     }
     $lock = 'grit-inline-' . substr($claims['ref'], 0, 48);
     if (!lock_delivery($lock)) {
-        return delivery_error('grit_busy', 'This image is already uploading. Retry shortly.', 409);
+        return delivery_error('grit_media_busy', 'This image is already uploading. Retry shortly.', 409);
     }
     $original_user = get_current_user_id();
     try {

@@ -97,12 +97,12 @@ function deliver(\WP_REST_Request $request) {
     $operation = hash('sha256', $wpdb->options . ':' . $key);
     $operation_lock = 'grit-op-' . substr($operation, 0, 48);
     if (!lock_delivery($operation_lock)) {
-        return delivery_error('grit_busy', 'Delivery is already being processed. Try again shortly.', 409);
+        return delivery_error('grit_delivery_busy', 'Delivery is already being processed. Try again shortly.', 409);
     }
     $post_lock = $remote_id ? 'grit-post-' . substr(hash('sha256', $wpdb->posts . ':' . $remote_id), 0, 48) : '';
     try {
         if ($post_lock && !lock_delivery($post_lock)) {
-            return delivery_error('grit_busy', 'Another update is in progress. Try again shortly.', 409);
+            return delivery_error('grit_post_busy', 'Another update is in progress. Try again shortly.', 409);
         }
         try {
             return process_delivery($request, $key, $operation, $remote_id);
@@ -122,7 +122,7 @@ function retire_delivery(\WP_REST_Request $request) {
     $operation = hash('sha256', $wpdb->options . ':' . $key);
     $lock = 'grit-op-' . substr($operation, 0, 48);
     if (!lock_delivery($lock)) {
-        return delivery_error('grit_busy', 'The original delivery is still running.', 409);
+        return delivery_error('grit_delivery_busy', 'The original delivery is still running.', 409);
     }
     try {
         $stored = get_option($key, '');

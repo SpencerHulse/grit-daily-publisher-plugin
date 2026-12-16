@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.25
+
+- Update only outdated destination connectors and add a dashboard update control in Settings.
+- Report separate update, delivery, post, author, and image lock errors.
+
 ## 0.8.24
 
 - Add compact article navigation and a submission progress dialog with destination links and delivery actions.
