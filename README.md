@@ -75,6 +75,6 @@ Settings shows each destination’s installed Connector version and puts outdate
 
 Under an outlet’s **Publishing options**, **Search indexing** defaults to **Index (site default)**. Choose **Noindex** to request that search engines omit the article. Set a full **Canonical URL** to point to the preferred copy. Edit and resend can change either setting, and clearing the canonical URL restores the destination default. Custom settings require Connector 0.8.21 and work with WordPress core, Yoast SEO, and Rank Math output.
 
-Open **Authors** to create a WordPress Author account on a connected destination. Enter a display name, username, email, and optional bio and headshot. The headshot appears through WordPress avatar support. The destination must run Connector 0.8.24 or later, and the connected account needs permission to create users.
+Open **Authors** to create a WordPress Author account on one or more connected destinations. Choose one account per site and review each result on the Authors page. Enter a display name, username, email, and optional bio and headshot. The headshot appears through WordPress avatar support. The destination must run Connector 0.8.24 or later, and the connected account needs permission to create users.
 
 **Settings → Dashboard updates → Update dashboard** checks GitHub and opens WordPress’s installer when there is a newer version.

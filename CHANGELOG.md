@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.26
+
+- Create an author with the same bio and headshot across selected destinations and show a result for each site.
+
 ## 0.8.25
 
 - Update only outdated destination connectors and add a dashboard update control in Settings.
