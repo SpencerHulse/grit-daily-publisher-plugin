@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.35
+
+- Redesign the Grit Daily Plugins overview as a directory of active tools.
+- Add a shared registration filter for sidebar entries and directory metadata.
+
 ## 0.8.34
 
 - Reuse recent connector capability checks and repeated author searches.

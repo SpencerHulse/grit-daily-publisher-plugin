@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.34
+ * Version: 0.8.35
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -15,20 +15,25 @@ defined('ABSPATH') || exit;
 const PAGE = 'grit-daily-publishing-dashboard';
 const CAPABILITY = 'manage_options';
 
+require __DIR__ . '/suite.php';
+
 add_action('init', static function () {
     register_post_type('grit_submission', ['public' => false, 'show_ui' => false, 'supports' => ['title']]);
 });
 add_action('admin_menu', static function () {
     global $admin_page_hooks;
-    $parent = 'grit-daily-plugins';
+    $parent = SUITE_PAGE;
+    $overview = get_plugin_page_hookname($parent, '');
     if (!isset($admin_page_hooks[$parent])) {
-        add_menu_page('Grit Daily Plugins', 'Grit Daily Plugins', CAPABILITY, $parent, __NAMESPACE__ . '\suite_screen', 'dashicons-admin-plugins');
+        $overview = add_menu_page('Grit Daily Plugins', 'Grit Daily Plugins', CAPABILITY, $parent, __NAMESPACE__ . '\suite_screen', 'dashicons-admin-plugins');
         add_submenu_page($parent, 'Grit Daily Plugins', 'Overview', CAPABILITY, $parent, __NAMESPACE__ . '\suite_screen');
     }
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
-    add_action('admin_enqueue_scripts', static function (string $hook) use ($screen) {
+    add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
+        if ($hook === $screen || $hook === $overview) {
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.35');
+        }
         if ($hook === $screen) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.34');
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.2', true);
             }
@@ -55,17 +60,6 @@ add_action('admin_menu', static function () {
         }
     });
 }, 5);
-
-function suite_screen(): void {
-    global $submenu;
-    echo '<div class="wrap"><h1>Grit Daily Plugins</h1><ul>';
-    foreach ($submenu['grit-daily-plugins'] ?? [] as [$label, $capability, $slug]) {
-        if ($slug !== 'grit-daily-plugins' && current_user_can($capability)) {
-            echo '<li><a href="' . esc_url(menu_page_url($slug, false)) . '">' . esc_html(wp_strip_all_tags($label)) . '</a></li>';
-        }
-    }
-    echo '</ul></div>';
-}
 
 add_action('admin_post_grit_settings', __NAMESPACE__ . '\settings');
 add_action('admin_post_grit_submit', __NAMESPACE__ . '\submit');
