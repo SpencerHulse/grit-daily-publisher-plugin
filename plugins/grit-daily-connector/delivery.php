@@ -30,6 +30,8 @@ function delivery_snapshot(int $id): array {
     $snapshot['version'] = hash('sha256', wp_json_encode($snapshot));
     $snapshot['supports_search_directives'] = true;
     $snapshot['supports_status_edits'] = true;
+    $snapshot['supports_author_edits'] = true;
+    $snapshot['author_name'] = get_userdata($snapshot['author'])->display_name ?? '';
     $snapshot['link'] = get_permalink($id);
     return $snapshot;
 }
@@ -195,9 +197,16 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     if (array_key_exists('seo_description', $post) && !$seo_key) {
         return delivery_error('grit_seo', 'Yoast SEO or Rank Math is required for a meta description.', 400);
     }
-    $allowed = $remote_id ? ['title', 'content', 'status', 'date_gmt'] : ['title', 'content', 'excerpt', 'slug', 'status',
+    $allowed = $remote_id ? ['title', 'content', 'status', 'date_gmt', 'author'] : ['title', 'content', 'excerpt', 'slug', 'status',
         'date_gmt', 'categories', 'tags', 'author', 'featured_media', 'category_names', 'tag_names'];
     $fields = array_intersect_key($post, array_flip($allowed));
+    if ($remote_id && array_key_exists('author', $fields)) {
+        $author = $fields['author'];
+        if (!is_int($author) || $author < 1 || !get_userdata($author) ||
+            (is_multisite() && !is_user_member_of_blog($author))) {
+            return delivery_stage_error(delivery_error('rest_invalid_author', 'Choose a valid destination author.', 400), 'post');
+        }
+    }
     if (array_key_exists('status', $fields)) {
         if (!in_array($fields['status'], ['draft', 'pending', 'future', 'publish'], true)) {
             return delivery_error('grit_invalid', 'Choose a valid post status.', 400);

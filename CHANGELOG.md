@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.32
+
+- Change the author on an existing destination post from Edit and resend.
+- Browse pending posts by connected site and open them in Edit and resend.
+
 ## 0.8.31
 
 - Format imported Word and Google Docs headings in title case and remove empty spacer paragraphs.

@@ -2,7 +2,7 @@
     const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
 
     function initialize(root) {
-        for (const card of root.querySelectorAll('.grit-destination')) {
+        for (const card of root.querySelectorAll('.grit-destination, [data-grit-revision-author]')) {
             for (const search of card.querySelectorAll('[data-grit-category-search]')) {
                 const input = search.querySelector('input');
                 const options = [...search.parentElement.querySelectorAll('.grit-category-grid label')];

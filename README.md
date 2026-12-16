@@ -80,3 +80,5 @@ Open **Authors** to create a WordPress Author account on one or more connected d
 **Settings → Dashboard updates → Update dashboard** checks GitHub and opens WordPress’s installer when there is a newer version.
 
 Submission progress and Recent Publications display the failed delivery step when available. Connector 0.8.28 or later reports whether a destination-side failure occurred during images, categories and tags, or the post write. Retry uses the original delivery ID when available.
+
+Open **Pending** and choose a destination account to browse posts awaiting review, including posts created on that site. **Edit and resend** keeps the current author by default and lets you choose a different destination author with Connector 0.8.32 or later.

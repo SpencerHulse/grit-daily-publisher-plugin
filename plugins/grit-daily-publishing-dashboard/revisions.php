@@ -14,6 +14,7 @@ function delivery_failure(int $code, string $remote, string $route = ''): string
         $remote === 'grit_update_release' => 'The destination could not read the current GitHub release. Try again later.',
         $remote === 'grit_update_compatibility' => 'The destination must update WordPress or PHP to install this Connector.',
         $remote === 'grit_update_failed' => 'The destination could not confirm the update. Check its Plugins page before trying again.',
+        $remote === 'rest_invalid_author' => 'The selected author is unavailable on the destination.',
         $remote === 'grit_search_settings' => 'Check the indexing setting and enter a full HTTP or HTTPS canonical URL without a fragment.',
         $remote === 'grit_author_permission' => 'The destination account needs permission to create authors.',
         $remote === 'grit_author_exists' => 'A destination user already has that username or email.',
@@ -222,6 +223,16 @@ function revision_screen(): void {
     printf('<input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s"><input type="hidden" name="version" value="%s">',
         $record, esc_attr($destination), esc_attr($remote['version']));
     printf('<p class="grit-field"><label><span>Title</span><input required name="title" value="%s"></label></p>', esc_attr($remote['title'] ?? ''));
+    if (!empty($remote['supports_author_edits'])) {
+        $group = site_group($site['url']);
+        $name = $remote['author_name'] ?: 'Author #' . (int) $remote['author'];
+        printf('<div data-grit-revision-author><input type="hidden" data-grit-publishing-account value="%s">',
+            esc_attr($destination));
+        outlet_author_picker($group, saved_choices()[$group] ?? [], '', [], true, 'Keep ' . $name);
+        echo '</div>';
+    } else {
+        echo '<p class="description">Update the destination Connector to change the post author.</p>';
+    }
     echo '<p class="grit-editor-label"><label for="grit_revision_content">Destination article body</label></p>';
     inline_image_button('grit_revision_content');
     wp_editor($remote['content'] ?? '', 'grit_revision_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
@@ -239,7 +250,7 @@ function revision_screen(): void {
     } else {
         echo '<p>Update the destination Connector to change the post status here.</p>';
     }
-    echo '<p class="description">The existing post keeps its slug, author, and taxonomy. Its featured image stays in place unless you upload a replacement.</p>';
+    echo '<p class="description">The existing post keeps its slug and taxonomy. Its featured image stays in place unless you upload a replacement.</p>';
     echo '<label class="grit-check"><input type="checkbox" name="confirm" value="1" required> I reviewed the current destination version and approve this update.</label>';
     submit_button('Queue edit');
     echo '</form></section>';
@@ -261,8 +272,19 @@ function queue_revision(): void {
         finish($return, $result['message']);
     }
     $queued = store_revision($record, $destination, $version, $status_only, false);
-    finish($status_only || is_wp_error($queued) ? $return : 'publications',
-        is_wp_error($queued) ? $queued->get_error_message() : 'Update queued for the existing destination post.');
+    if (is_wp_error($queued)) {
+        finish($return, $queued->get_error_message());
+    }
+    if (!$status_only) {
+        $job = delivery_job_for($record, $destination);
+        $view = match ($job['remote_status'] ?? '') {
+            'publish' => 'published',
+            'draft' => 'drafts',
+            default => 'other',
+        };
+        $return = 'publications&publication_view=' . $view;
+    }
+    finish($return, 'Update queued for the existing destination post.');
 }
 
 function publish_destination_draft(int $record, string $destination): array {
@@ -325,6 +347,13 @@ function store_revision(int $record, string $destination, string $version, bool 
             return new \WP_Error('grit_revision', $asset->get_error_message());
         }
         $post['title'] = $title;
+        $author = input('author');
+        if ($author !== '') {
+            if (!preg_match('/^[1-9][0-9]*$/D', $author) || !filter_var($author, FILTER_VALIDATE_INT)) {
+                return new \WP_Error('grit_revision', 'Choose a valid destination author.');
+            }
+            $post['author'] = (int) $author;
+        }
         if ($replace_body) {
             $post['content'] = $content;
         }
@@ -395,19 +424,24 @@ function dispatch_queued_revision(int $record, string $destination): void {
         $payload['inline_refs'] = $pending['inline_refs'];
     }
     $needs_search = isset($pending['post']['indexing']) || isset($pending['post']['canonical_url']);
-    $capabilities = $site && $needs_search ? request($site, 'connection') : [];
+    $needs_author = isset($pending['post']['author']);
+    $capabilities = $site && ($needs_search || $needs_author) ? request($site, 'connection') : [];
     if (!$site) {
         $result = new \WP_Error('grit_missing', 'The destination account was removed.');
-    } elseif ($needs_search && (is_wp_error($capabilities) || empty($capabilities['search_directives']))) {
-        $result = is_wp_error($capabilities) ? $capabilities :
-            new \WP_Error('grit_search_settings', 'Update the destination Connector to 0.8.21 to set indexing or canonical URLs.');
+    } elseif (is_wp_error($capabilities)) {
+        $result = $capabilities;
+    } elseif ($needs_author && empty($capabilities['author_edits'])) {
+        $result = new \WP_Error('grit_author_edits', 'Update the destination Connector to 0.8.32 to change the post author.');
+    } elseif ($needs_search && empty($capabilities['search_directives'])) {
+        $result = new \WP_Error('grit_search_settings', 'Update the destination Connector to 0.8.21 to set indexing or canonical URLs.');
     } else {
         $result = request($site, 'post/' . $pending['remote_id'] . '/' . $pending['key'], $payload);
     }
     $revision = $pending;
     if (is_wp_error($result) || (int) ($result['id'] ?? 0) !== (int) $pending['remote_id']) {
         $revision['state'] = 'Needs review';
-        $revision['failure_step'] = delivery_failure_step($result, $needs_search && (is_wp_error($capabilities) || empty($capabilities['search_directives'])) ? 'connection' : 'confirm');
+        $revision['failure_step'] = delivery_failure_step($result, is_wp_error($capabilities) || ($needs_search && empty($capabilities['search_directives'])) ||
+            ($needs_author && empty($capabilities['author_edits'])) ? 'connection' : 'confirm');
         $revision['error'] = is_wp_error($result) ? $result->get_error_code() : 'grit_uncertain';
         $revision['detail'] = is_wp_error($result) ? $result->get_error_message() : 'The destination did not confirm the expected post.';
     } else {

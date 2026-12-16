@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.31
+ * Version: 0.8.32
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -44,8 +44,10 @@ add_action('admin_menu', static function () {
             if (($_GET['tab'] ?? '') === 'publications') {
                 wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.11', true);
             }
+            if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste', 'edit'], true)) {
+                wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.32', true);
+            }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
-                wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.28', true);
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
                 wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.24', true);
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.28', true);
@@ -123,6 +125,7 @@ require __DIR__ . '/revisions.php';
 require __DIR__ . '/failed-deliveries.php';
 require __DIR__ . '/send-now.php';
 require __DIR__ . '/edit-by-url.php';
+require __DIR__ . '/pending.php';
 require __DIR__ . '/inline-media.php';
 
 function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1', int $timeout = 25) {
@@ -236,7 +239,7 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
+    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'pending' => 'Pending', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
     $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste'], true)) ? $requested_tab : 'submit';
@@ -257,6 +260,8 @@ function screen(): void {
         settings_screen();
     } elseif ($tab === 'authors') {
         authors_screen();
+    } elseif ($tab === 'pending') {
+        pending_articles_screen();
     } elseif ($tab === 'open') {
         edit_by_url_screen();
     } elseif ($tab === 'edit') {

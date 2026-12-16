@@ -180,6 +180,39 @@ function article_search_controls(string $indexing, string $canonical, array $val
     field('Canonical URL (optional)', $canonical, 'url', value: is_string($values['canonical_url'] ?? null) ? $values['canonical_url'] : '');
 }
 
+function outlet_author_picker(string $group, array $saved, string $prefix, array $value, bool $seo, string $default_label = 'Use the connected account'): void {
+    $current = static fn(string $key): string => is_string($value[$key] ?? null) ? $value[$key] : '';
+    $field_name = static fn(string $key): string => $prefix === '' ? $key : $prefix . '[' . $key . ']';
+    $authors = array_replace($saved['library']['authors'] ?? [], $saved['authors'] ?? []);
+    asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
+    $usage = array_filter((array) get_user_meta(get_current_user_id(), '_grit_author_usage_' . $group, true), 'is_array');
+    $favorites = [];
+    foreach (array_slice($usage, 0, 5, true) as $id => $used) {
+        $favorites[$id] = $authors[$id] ?? ($used['name'] ?: 'Author');
+    }
+    $authors = $favorites + $authors;
+    if ($seo) {
+        printf('<div class="grit-field grit-author-picker" data-grit-author-search data-nonce="%s" hidden>
+            <label><span>Post author</span><input type="search" autocomplete="off" maxlength="120" placeholder="%s" data-grit-author-query aria-expanded="false"></label>
+            <input type="hidden" name="%s" data-grit-author-label>
+            <div class="grit-author-results" data-grit-author-results hidden>
+            <small role="status" data-grit-author-status></small><div data-grit-author-options></div></div></div>',
+            esc_attr(wp_create_nonce('grit_search_authors')), esc_attr($default_label), esc_attr($field_name('author_label')));
+    }
+    printf('<p class="grit-field" data-grit-author-fallback><label><span>Post author</span><select name="%s" data-grit-author-select><option value="">%s</option>', esc_attr($field_name('author')), esc_html($default_label));
+    foreach ($authors as $id => $name) {
+        printf('<option value="%s"%s data-name="%s"%s>%s</option>', esc_attr($id), selected($current('author'), $id, false),
+            esc_attr($name), isset($favorites[$id]) ? ' data-frequent' : '', esc_html($name . ' (#' . $id . ')'));
+    }
+    $current_author = $current('author');
+    if ($current_author !== '' && !isset($authors[$current_author]) && ctype_digit($current_author)) {
+        $current_name = sanitize_text_field($current('author_label')) ?: 'Author';
+        printf('<option value="%s" data-name="%s" selected>%s</option>', esc_attr($current_author), esc_attr($current_name),
+            esc_html($current_name . ' (#' . $current_author . ')'));
+    }
+    echo '</select></label></p>';
+}
+
 function destination_picker(array $sites, string $field_root = 'destination', array $values = [], bool $seo = false): void {
     $all = saved_choices();
     $groups = destination_groups($sites);
@@ -212,34 +245,7 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
             field('SEO meta description override', $prefix . '[meta]', value: $current('meta'));
             article_search_controls($prefix . '[indexing]', $prefix . '[canonical_url]', $value);
         }
-        $authors = array_replace($saved['library']['authors'] ?? [], $saved['authors'] ?? []);
-        asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
-        $usage = array_filter((array) get_user_meta(get_current_user_id(), '_grit_author_usage_' . $group, true), 'is_array');
-        $favorites = [];
-        foreach (array_slice($usage, 0, 5, true) as $id => $used) {
-            $favorites[$id] = $authors[$id] ?? ($used['name'] ?: 'Author');
-        }
-        $authors = $favorites + $authors;
-        if ($seo) {
-            printf('<div class="grit-field grit-author-picker" data-grit-author-search data-nonce="%s" hidden>
-                <label><span>Post author</span><input type="search" autocomplete="off" maxlength="120" placeholder="Use the connected account" data-grit-author-query aria-expanded="false"></label>
-                <input type="hidden" name="%s" data-grit-author-label>
-                <div class="grit-author-results" data-grit-author-results hidden>
-                <small role="status" data-grit-author-status></small><div data-grit-author-options></div></div></div>',
-                esc_attr(wp_create_nonce('grit_search_authors')), esc_attr($prefix . '[author_label]'));
-        }
-        printf('<p class="grit-field" data-grit-author-fallback><label><span>Post author</span><select name="%s" data-grit-author-select><option value="">Use the connected account</option>', esc_attr($prefix . '[author]'));
-        foreach ($authors as $id => $name) {
-            printf('<option value="%s"%s data-name="%s"%s>%s</option>', esc_attr($id), selected($current('author'), $id, false),
-                esc_attr($name), isset($favorites[$id]) ? ' data-frequent' : '', esc_html($name . ' (#' . $id . ')'));
-        }
-        $current_author = $current('author');
-        if ($current_author !== '' && !isset($authors[$current_author]) && ctype_digit($current_author)) {
-            $current_name = sanitize_text_field($current('author_label')) ?: 'Author';
-            printf('<option value="%s" data-name="%s" selected>%s</option>', esc_attr($current_author), esc_attr($current_name),
-                esc_html($current_name . ' (#' . $current_author . ')'));
-        }
-        echo '</select></label></p>';
+        outlet_author_picker($group, $saved, $prefix, $value, $seo);
         $categories = $saved['library']['categories'] ?? [];
         foreach ($saved['categories'] ?? [] as $name) {
             if (!in_array($name, $categories, true)) {
