@@ -74,14 +74,11 @@
         }
 
         progress.textContent = updating ? 'Updating connectors…' : 'Checking installed versions…';
-        if (updating) {
-            for (const site of targets) await process(site);
-        } else {
-            const pending = [...sites];
-            await Promise.all(Array.from({length: Math.min(4, sites.length)}, async () => {
-                while (pending.length) await process(pending.shift());
-            }));
-        }
+        const pending = [...targets];
+        const concurrency = updating ? 3 : 4;
+        await Promise.all(Array.from({length: Math.min(concurrency, pending.length)}, async () => {
+            while (pending.length) await process(pending.shift());
+        }));
         sites.sort((a, b) => Number(b.dataset.outdated) - Number(a.dataset.outdated) ||
             Number(a.dataset.position) - Number(b.dataset.position));
         for (const [index, site] of sites.entries()) {

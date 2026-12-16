@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.29
+
+- Update outdated connectors on up to three sites at once.
+
 ## 0.8.28
 
 - Load outlet settings as imported articles are opened and keep edits when switching.
