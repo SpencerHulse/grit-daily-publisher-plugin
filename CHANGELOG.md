@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.33
+
+- Show article readiness, selected outlet counts, and a sticky submit bar during batch review.
+- Record preparation, destination request, and response confirmation times for delivery attempts.
+
 ## 0.8.32
 
 - Change the author on an existing destination post from Edit and resend.

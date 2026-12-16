@@ -355,6 +355,11 @@ function publication_row(array $entry, bool $live, array $filters): void {
     if ($step !== '') {
         echo '<small>' . esc_html($step) . '</small>';
     }
+    $timing = delivery_timing_summary(is_array($revision) && isset($revision['timing_ms']) &&
+        !failed_delivery($job) ? $revision : $job);
+    if ($timing !== '') {
+        echo '<small class="grit-delivery-timing">' . esc_html($timing) . '</small>';
+    }
     if (!empty($job['publication_error'])) {
         echo '<small>' . esc_html($job['publication_error']) . '</small>';
     }

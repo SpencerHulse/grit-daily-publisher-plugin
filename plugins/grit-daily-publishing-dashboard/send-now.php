@@ -23,6 +23,32 @@ function run_locked_delivery(int $record, string $destination, callable $send): 
     }
 }
 
+function delivery_elapsed_ms($started): int {
+    return (int) round((hrtime(true) - $started) / 1000000);
+}
+
+function save_delivery_attempt(int $record, string $key, array $job, array $timings, $started): void {
+    $job['timing_ms'] = $timings + ['total' => delivery_elapsed_ms($started)];
+    update_post_meta($record, $key, wp_slash($job));
+}
+
+function delivery_timing_summary(array $job): string {
+    $timings = $job['timing_ms'] ?? [];
+    if (!isset($timings['total'])) {
+        return '';
+    }
+    $labels = ['total' => 'Attempt', 'connection' => 'Connection check', 'prepare' => 'Prepare content',
+        'request' => 'Destination request', 'confirm' => 'Confirm response'];
+    $parts = [];
+    foreach ($labels as $key => $label) {
+        if (isset($timings[$key])) {
+            $milliseconds = (int) $timings[$key];
+            $parts[] = $label . ' ' . ($milliseconds < 100 ? '<0.1 s' : number_format_i18n($milliseconds / 1000, 1) . ' s');
+        }
+    }
+    return implode(' · ', $parts);
+}
+
 function send_now_button(int $record, string $destination, string $return_to, array $filters = []): void {
     printf('<form method="post" action="%s"><input type="hidden" name="action" value="grit_send_now"><input type="hidden" name="_wpnonce" value="%s"><input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s"><input type="hidden" name="return_to" value="%s">',
         esc_url(admin_url('admin-post.php')), esc_attr(wp_create_nonce('grit_send_' . $record . '_' . $destination)),
@@ -192,6 +218,8 @@ function current_delivery_ajax(): void {
             'title' => get_the_title($record), 'outlet' => $job['label'],
             'site' => isset($sites[$destination]) ? site_group($sites[$destination]['url']) : $destination,
             'step' => delivery_step_label($failed ?? $job),
+            'timing' => delivery_timing_summary(is_array($revision) && isset($revision['timing_ms']) &&
+                !failed_delivery($job) ? $revision : $job),
             'status' => $queued ? 'Queued' : ($failed ? 'Needs review' : $status),
             'detail' => $message ?: ($failed['detail'] ?? $job['status_error'] ?? ''),
             'link' => is_live_publication($job) ? $job['link'] : '',

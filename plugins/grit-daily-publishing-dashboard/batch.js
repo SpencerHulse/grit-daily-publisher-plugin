@@ -44,13 +44,58 @@
     if (!navigation) return;
     const buttons = [...navigation.querySelectorAll('button')];
     const cards = buttons.map(button => document.getElementById(button.getAttribute('aria-controls')));
+    const active = document.querySelector('[data-grit-review-active]');
+    let activeIndex = 0;
+
+    function readiness(card) {
+        const included = card.querySelector('[name$="[selected]"]')?.checked;
+        const title = card.querySelector('[name$="[title]"]')?.value.trim();
+        const body = card.querySelector('[name$="[body]"]')?.value.trim();
+        const image = card.dataset.gritEmbeddedImage === '1' || card.querySelector('input[type="file"]')?.files.length;
+        const picker = card.querySelector('[data-grit-destinations]');
+        const outlets = picker ? [...picker.querySelectorAll('[data-grit-outlet]:checked')] : [];
+        const count = picker ? outlets.length : Number(card.dataset.gritSavedOutlets || 0);
+        const accountMissing = outlets.some(outlet => {
+            const fieldset = document.getElementById(outlet.getAttribute('aria-controls'));
+            return !fieldset?.querySelector('[data-grit-publishing-account]')?.value;
+        });
+        const missing = [];
+        if (!title) missing.push('title');
+        if (!body) missing.push('body');
+        if (!image) missing.push('image');
+        if (!count) missing.push('outlet');
+        if (accountMissing) missing.push('publishing account');
+
+        return {title, count, included, missing};
+    }
+
+    function updateReadiness(index) {
+        const {title, count, included, missing} = readiness(cards[index]);
+        const button = buttons[index];
+        const name = button.querySelector('[data-grit-review-name]');
+        const state = button.querySelector('[data-grit-review-state]');
+        const outlets = count + (count === 1 ? ' outlet selected' : ' outlets selected');
+        if (name) name.textContent = title || 'Untitled article';
+        if (state) {
+            state.dataset.state = !included ? 'excluded' : missing.length ? 'missing' : 'ready';
+            state.textContent = !included ? 'Excluded' : missing.length ? 'Needs ' + missing.join(', ') : 'Ready · ' + outlets;
+        }
+        if (active && index === activeIndex) {
+            active.querySelector('[data-grit-review-title]').textContent = title || 'Untitled article';
+            active.querySelector('[data-grit-review-count]').textContent = outlets;
+            active.hidden = false;
+        }
+    }
+
     function select(index) {
+        activeIndex = index;
         buttons.forEach((button, position) => {
             button.setAttribute('aria-current', position === index ? 'true' : 'false');
             cards[position].hidden = position !== index;
             if (position === index) {
                 cards[position].open = true;
                 loadOutlets(cards[position]);
+                updateReadiness(position);
             }
         });
     }
@@ -73,15 +118,19 @@
             target.innerHTML = result.data.html;
             target.removeAttribute('data-grit-load-outlets');
             target.dispatchEvent(new Event('grit:outlets-loaded', {bubbles: true}));
+            updateReadiness(cards.indexOf(card));
         } catch (error) {
             status.textContent = error.message;
             button.disabled = false;
         }
     }
 
-    for (const card of cards) {
+    cards.forEach((card, index) => {
         card.querySelector('[data-grit-load-outlets] button')?.addEventListener('click', () => loadOutlets(card));
-    }
+        card.addEventListener('input', () => updateReadiness(index));
+        card.addEventListener('change', () => updateReadiness(index));
+        updateReadiness(index);
+    });
     buttons.forEach((button, index) => button.addEventListener('click', () => select(index)));
     navigation.closest('form').addEventListener('invalid', event => {
         const index = cards.findIndex(card => card.contains(event.target));
@@ -132,6 +181,7 @@
         const information = node('div', '');
         information.append(node('strong', row.title), node('small', row.outlet));
         if (row.step) information.append(node('small', row.step));
+        if (row.timing) information.append(node('small', row.timing, 'grit-delivery-timing'));
         if (row.detail) information.append(node('p', row.detail));
         const controls = node('div', '', 'grit-progress-actions');
         controls.append(node('span', busy.has(key) ? 'Working…' : row.status, 'grit-status'));

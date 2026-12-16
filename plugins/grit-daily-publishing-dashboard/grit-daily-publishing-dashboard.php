@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.32
+ * Version: 0.8.33
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -28,7 +28,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen) {
         if ($hook === $screen) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.24');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.33');
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.2', true);
             }
@@ -50,7 +50,7 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
                 wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.24', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.28', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.33', true);
             }
         }
     });
@@ -648,41 +648,48 @@ function dispatch_queued_post(int $record, string $id): void {
     if (!is_array($job) || $job['state'] !== 'Queued') {
         return;
     }
+    $started = hrtime(true);
+    $timings = [];
     $site = sites()[$id] ?? null;
     $image = $job['replacement_image'] ?? get_post_meta($record, '_grit_image', true);
     $needs_caption_support = !empty($job['image_caption']) || !empty($image['caption']);
     $needs_search = isset($job['post']['indexing']) || isset($job['post']['canonical_url']);
+    $checking = hrtime(true);
     $capabilities = $site && ($needs_search || !empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media']) || $needs_caption_support) ?
         request($site, 'connection') : null;
+    if ($capabilities !== null) {
+        $timings['connection'] = delivery_elapsed_ms($checking);
+    }
     if ($capabilities !== null && (is_wp_error($capabilities) ||
         ((!empty($job['post']['tag_names']) || !empty($job['post']['category_names'])) && empty($capabilities['named_terms'])))) {
         $job['state'] = 'Needs review';
         $job['failure_step'] = 'connection';
         $job['detail'] = is_wp_error($capabilities) ? $capabilities->get_error_message() : 'Update the destination connector to use named categories or tags.';
-        update_post_meta($record, $meta, wp_slash($job));
+        save_delivery_attempt($record, $meta, $job, $timings, $started);
         return;
     }
     if ($needs_search && empty($capabilities['search_directives'])) {
         $job['state'] = 'Needs review';
         $job['failure_step'] = 'connection';
         $job['detail'] = 'Update the destination Connector to 0.8.21 to set indexing or canonical URLs.';
-        update_post_meta($record, $meta, wp_slash($job));
+        save_delivery_attempt($record, $meta, $job, $timings, $started);
         return;
     }
     if (!empty($job['post']['seo_description']) && empty($capabilities['seo_description'])) {
         $job['state'] = 'Needs review';
         $job['failure_step'] = 'connection';
         $job['detail'] = 'A meta description requires an updated connector with Yoast SEO or Rank Math on the destination.';
-        update_post_meta($record, $meta, wp_slash($job));
+        save_delivery_attempt($record, $meta, $job, $timings, $started);
         return;
     }
     if ($needs_caption_support && empty($capabilities['image_captions'])) {
         $job['state'] = 'Needs review';
         $job['failure_step'] = 'connection';
         $job['detail'] = 'Update the destination Connector to send image captions.';
-        update_post_meta($record, $meta, wp_slash($job));
+        save_delivery_attempt($record, $meta, $job, $timings, $started);
         return;
     }
+    $preparing = hrtime(true);
     $payload = ['post' => $job['post'], 'image' => $image ?: null];
     if (!empty($job['inline_refs'])) {
         $payload['inline_refs'] = $job['inline_refs'];
@@ -702,15 +709,22 @@ function dispatch_queued_post(int $record, string $id): void {
             $job['state'] = 'Needs review';
             $job['failure_step'] = 'prepare_images';
             $job['detail'] = $media->get_error_message();
-            update_post_meta($record, $meta, wp_slash($job));
+            $timings['prepare'] = delivery_elapsed_ms($preparing);
+            save_delivery_attempt($record, $meta, $job, $timings, $started);
             return;
         }
         if ($media['assets']) {
             $payload['document_media'] = $media;
         }
     }
+    $timings['prepare'] = delivery_elapsed_ms($preparing);
+    $sending = hrtime(true);
     $result = $site ? request($site, 'deliver/' . $job['key'], $payload) :
         new \WP_Error('grit_missing', 'Destination was removed.');
+    if ($site) {
+        $timings['request'] = delivery_elapsed_ms($sending);
+    }
+    $confirming = hrtime(true);
     if (is_wp_error($result) || empty($result['id'])) {
         $job['state'] = 'Needs review';
         $job['error'] = is_wp_error($result) ? $result->get_error_code() : 'grit_uncertain';
@@ -721,5 +735,6 @@ function dispatch_queued_post(int $record, string $id): void {
         unset($job['replacement_image'], $job['failure_step']);
         $job = record_remote_post($job, $site, $result);
     }
-    update_post_meta($record, $meta, wp_slash($job));
+    $timings['confirm'] = delivery_elapsed_ms($confirming);
+    save_delivery_attempt($record, $meta, $job, $timings, $started);
 }

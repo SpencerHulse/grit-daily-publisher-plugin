@@ -740,3 +740,49 @@
         justify-content: flex-start;
     }
 }
+
+.grit-dashboard .grit-review-toolbar {
+    position: sticky;
+    top: 32px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    background: var(--grit-surface);
+    border: 1px solid var(--grit-rule);
+    border-radius: 8px;
+}
+
+.grit-dashboard .grit-review-toolbar [data-grit-review-active] {
+    min-width: 0;
+}
+
+.grit-dashboard .grit-review-toolbar strong,
+.grit-dashboard .grit-review-toolbar small,
+.grit-dashboard .grit-review-list [data-grit-review-state] {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.grit-dashboard .grit-review-list [data-grit-review-state],
+.grit-dashboard .grit-review-toolbar small,
+.grit-dashboard .grit-delivery-timing {
+    color: var(--grit-muted);
+}
+
+.grit-dashboard .grit-review-list [data-state="ready"] {
+    color: #176044;
+}
+
+.grit-dashboard .grit-review-list [data-state="missing"] {
+    color: #854b12;
+}
+
+@media (max-width: 782px) {
+    .grit-dashboard .grit-review-toolbar {
+        top: 46px;
+    }
+}

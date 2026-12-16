@@ -368,9 +368,15 @@ function batch_screen(): void {
     }
     echo '<p>Open each article and choose its outlets. Review the publishing settings for each selected outlet.</p>';
     form('grit_queue_batch');
+    echo '<div class="grit-review-toolbar"><div data-grit-review-active hidden><strong data-grit-review-title></strong>
+        <small data-grit-review-count></small></div>';
+    if ($sites) {
+        submit_button('Submit selected articles', 'primary', 'submit', false);
+    }
+    echo '</div>';
     echo '<div class="grit-review-workspace"><nav class="grit-review-list" aria-label="Imported articles" hidden data-grit-review-list data-nonce="' . esc_attr(wp_create_nonce('grit_batch_outlets')) . '">';
     foreach ($drafts as $record) {
-        printf('<button type="button" aria-controls="grit-review-%d" data-grit-review-target>%s</button>',
+        printf('<button type="button" aria-controls="grit-review-%d" data-grit-review-target><span data-grit-review-name>%s</span><small data-grit-review-state></small></button>',
             $record->ID, esc_html($record->post_title));
     }
     echo '</nav><div class="grit-review-content">';
@@ -378,11 +384,6 @@ function batch_screen(): void {
         batch_review_card($record, $sites, $index === 0);
     }
     echo '</div></div>';
-    if ($sites) {
-        echo '<div class="grit-submit">';
-        submit_button('Submit selected articles');
-        echo '</div>';
-    }
     echo '</form></section>';
 }
 
@@ -392,8 +393,16 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     $source = get_post_meta($id, '_grit_batch_source', true);
     $saved = (array) get_post_meta($id, '_grit_batch_review', true);
     $title = $saved['title'] ?? $record->post_title;
-    printf('<details class="grit-site grit-batch-article" id="grit-review-%d"%s><summary><strong>%s</strong><small>%s</small></summary><div class="grit-site-body">',
-        $id, $open ? ' open' : '', esc_html($record->post_title), esc_html($source['name'] ?? ''));
+    $saved_outlets = 0;
+    $selection = batch_destination_values($saved, $sites);
+    foreach (destination_groups($sites) as $group => $accounts) {
+        $account = $selection[$group]['account'] ?? '';
+        if (is_string($account) && isset($accounts[$account])) {
+            $saved_outlets++;
+        }
+    }
+    printf('<details class="grit-site grit-batch-article" id="grit-review-%d" data-grit-embedded-image="%d" data-grit-saved-outlets="%d"%s><summary><strong>%s</strong><small>%s</small></summary><div class="grit-site-body">',
+        $id, (int) !empty($source['images']), $saved_outlets, $open ? ' open' : '', esc_html($record->post_title), esc_html($source['name'] ?? ''));
     printf('<label class="grit-check"><input type="checkbox" name="%s[selected]" value="1" %s> Include in this submission</label>',
         esc_attr($prefix), checked(($saved['selected'] ?? '1') === '1', true, false));
     echo '<div class="grit-batch-fields">';

@@ -156,7 +156,7 @@ function queue_delivery_retry(int $record, string $destination) {
     $updated = $state;
     $updated['state'] = 'Queued';
     $updated['detail'] = '';
-    unset($updated['error'], $updated['failure_step']);
+    unset($updated['error'], $updated['failure_step'], $updated['timing_ms']);
     if (!update_post_meta($record, $key, wp_slash($updated), $state)) {
         return new \WP_Error('grit_retry', 'The delivery changed. Refresh Recent Submissions and check its status.');
     }
@@ -419,13 +419,20 @@ function dispatch_queued_revision(int $record, string $destination): void {
     if (!$job || !is_array($pending) || $pending['state'] !== 'Queued') {
         return;
     }
+    $started = hrtime(true);
+    $timings = [];
     $payload = ['version' => $pending['version'], 'post' => $pending['post'], 'image' => $pending['image']];
     if (!empty($pending['inline_refs'])) {
         $payload['inline_refs'] = $pending['inline_refs'];
     }
+    $timings['prepare'] = delivery_elapsed_ms($started);
     $needs_search = isset($pending['post']['indexing']) || isset($pending['post']['canonical_url']);
     $needs_author = isset($pending['post']['author']);
+    $checking = hrtime(true);
     $capabilities = $site && ($needs_search || $needs_author) ? request($site, 'connection') : [];
+    if ($site && ($needs_search || $needs_author)) {
+        $timings['connection'] = delivery_elapsed_ms($checking);
+    }
     if (!$site) {
         $result = new \WP_Error('grit_missing', 'The destination account was removed.');
     } elseif (is_wp_error($capabilities)) {
@@ -435,8 +442,11 @@ function dispatch_queued_revision(int $record, string $destination): void {
     } elseif ($needs_search && empty($capabilities['search_directives'])) {
         $result = new \WP_Error('grit_search_settings', 'Update the destination Connector to 0.8.21 to set indexing or canonical URLs.');
     } else {
+        $sending = hrtime(true);
         $result = request($site, 'post/' . $pending['remote_id'] . '/' . $pending['key'], $payload);
+        $timings['request'] = delivery_elapsed_ms($sending);
     }
+    $confirming = hrtime(true);
     $revision = $pending;
     if (is_wp_error($result) || (int) ($result['id'] ?? 0) !== (int) $pending['remote_id']) {
         $revision['state'] = 'Needs review';
@@ -452,5 +462,7 @@ function dispatch_queued_revision(int $record, string $destination): void {
         $revision['detail'] = $job['status_error'] ?? ('Update delivered to post #' . $result['id'] . '.');
         unset($revision['image'], $revision['error']);
     }
+    $timings['confirm'] = delivery_elapsed_ms($confirming);
+    $revision['timing_ms'] = $timings + ['total' => delivery_elapsed_ms($started)];
     update_post_meta($record, $key, wp_slash($revision), $pending);
 }
