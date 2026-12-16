@@ -109,7 +109,10 @@ function connector_settings_ajax(): void {
         }
     }
     $manual = $update && remember_manual_connector_update($group, $result);
-    wp_send_json_error(['message' => $result->get_error_message(), 'manual' => $manual]);
+    wp_send_json_error([
+        'message' => $result->get_error_message(), 'manual' => $manual,
+        'show_plugins' => $update && in_array($result->get_error_code(), ['grit_busy', 'grit_update_busy', 'grit_connector_update_busy'], true),
+    ]);
 }
 
 function remember_manual_connector_update(string $group, \WP_Error $error): bool {

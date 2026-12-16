@@ -36,10 +36,24 @@ function update_connector() {
     if (get_filesystem_method([], WP_PLUGIN_DIR) !== 'direct') {
         return delivery_error('grit_update_filesystem', 'This host requires filesystem credentials for plugin updates.', 409);
     }
-    if (!\WP_Upgrader::create_lock('auto_updater', 15 * MINUTE_IN_SECONDS)) {
-        return delivery_error('grit_update_busy', 'A WordPress update is already running.', 409);
+    // WordPress's manual plugin updater does not acquire the site-wide automatic update lock.
+    $lock = 'grit-connector-upgrade-' . substr(hash('sha256', DB_NAME . ':' . WP_PLUGIN_DIR), 0, 40);
+    if (!lock_delivery($lock)) {
+        return delivery_error('grit_connector_update_busy', 'The connector update lock is unavailable.', 409);
     }
+    try {
+        clearstatcache(true, $path);
+        $current = get_file_data($path, ['version' => 'Version'])['version'];
+        if (version_compare($update['version'], $current, '<=')) {
+            return ['updated' => false, 'version' => $current];
+        }
+        return install_connector_release($slug, $file, $path, $update);
+    } finally {
+        unlock_delivery($lock);
+    }
+}
 
+function install_connector_release(string $slug, string $file, string $path, array $update) {
     $offer = static function ($cached) use ($file, $update) {
         $cached = is_object($cached) ? clone $cached : new \stdClass();
         $cached->response[$file] = (object) $update;
@@ -64,7 +78,6 @@ function update_connector() {
     } finally {
         remove_filter('site_transient_update_plugins', $offer);
         remove_filter('upgrader_source_selection', $validate_package, 20);
-        \WP_Upgrader::release_lock('auto_updater');
     }
     clearstatcache(true, $path);
     $installed = get_file_data($path, ['version' => 'Version'])['version'];

@@ -31,7 +31,9 @@ function delivery_failure(int $code, string $remote, string $route = ''): string
         in_array($remote, ['rest_upload_file_error', 'rest_upload_sideload_error'], true) => 'The destination rejected the image upload. Check the destination’s upload settings, the image format, and available storage.',
         $remote === 'grit_uncertain' => 'The destination could not verify a previous write. Check its Posts and Media Library before resubmitting.',
         $remote === 'grit_update_busy' || ($remote === 'grit_busy' && $route === 'update-connector') =>
-            'WordPress has an update lock on this destination. A plugin, theme, or core update may be running. Refresh versions after it finishes and try again.',
+            'This connector could not acquire WordPress’s automatic update lock. The destination Plugins page can still offer a manual update.',
+        $remote === 'grit_connector_update_busy' =>
+            'The connector could not acquire its update lock. Another dashboard update may be running. Refresh versions before retrying.',
         $remote === 'grit_delivery_busy' => 'The connector has locked this delivery while another attempt runs. Check the delivery status before retrying.',
         $remote === 'grit_post_busy' => 'Another connector request is updating this same WordPress post. Wait for it to finish and retry the edit.',
         $remote === 'grit_author_busy' || ($remote === 'grit_busy' && $route === 'authors/create') =>

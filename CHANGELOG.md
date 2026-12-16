@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.27
+
+- Use a connector-specific lock for remote upgrades so WordPress’s automatic updater lock does not block an otherwise available manual-style update.
+- Show the destination Plugins link when a remote upgrade reports a lock.
+
 ## 0.8.26
 
 - Create an author with the same bio and headshot across selected destinations and show a result for each site.

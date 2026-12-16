@@ -42,7 +42,9 @@
                 });
                 const payload = await response.json();
                 if (!response.ok || !payload.success) {
+                    if (payload.data?.show_plugins) plugins.hidden = false;
                     if (payload.data?.manual) {
+                        eligible.delete(site);
                         site.dataset.outdated = '1';
                         plugins.hidden = false;
                     }
@@ -63,7 +65,7 @@
                 if (manual) result.textContent = 'Manual update required';
                 if (data.updated) updated++;
             } catch (error) {
-                if (!updating || !plugins.hidden) eligible.delete(site);
+                if (!updating) eligible.delete(site);
                 failed++;
                 result.textContent = (updating ? 'Update unconfirmed. ' : 'Version check failed. ') +
                     (error.message === 'Failed to fetch' ? 'Check the destination’s Plugins page.' : error.message);
