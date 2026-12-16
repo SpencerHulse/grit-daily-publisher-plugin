@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.31
+
+- Format imported Word and Google Docs headings in title case and remove empty spacer paragraphs.
+
 ## 0.8.30
 
 - Keep remote connector updates sequential.
