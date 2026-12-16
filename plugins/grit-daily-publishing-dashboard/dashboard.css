@@ -589,3 +589,154 @@
 .grit-dashboard .grit-preview [role="status"] {
     margin: 16px 20px;
 }
+
+/* Keep navigation and content aligned with the surrounding WordPress admin. */
+.grit-dashboard {
+    --grit-paper: #f4f6fa;
+    --grit-rule: #d9e0eb;
+    --grit-accent: #233cce;
+    --grit-radius: 12px;
+}
+
+.grit-dashboard .grit-masthead {
+    padding: clamp(20px, 3vw, 36px);
+    border-left-width: 1px;
+    background: #14243c;
+}
+
+.grit-dashboard .grit-masthead::after {
+    inset: 0 0 0 44%;
+    background: radial-gradient(ellipse at top right, #314e8d, transparent 72%);
+}
+
+.grit-dashboard .grit-masthead h1 {
+    max-width: none;
+    color: #fff;
+    font-size: clamp(23px, 3vw, 38px);
+}
+
+.grit-dashboard .grit-masthead h1 span {
+    margin-bottom: 8px;
+    color: #c9d5fc;
+}
+
+.grit-dashboard .grit-nav {
+    gap: 4px 18px;
+    padding-inline: 4px;
+}
+
+.grit-dashboard .grit-panel {
+    box-shadow: 0 2px 8px rgb(20 36 60 / 5%);
+}
+
+.grit-dashboard .grit-panel h2 {
+    letter-spacing: -.025em;
+}
+
+.grit-dashboard .grit-review-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.grit-dashboard .grit-review-workspace:has(.grit-review-list:not([hidden])) {
+    grid-template-columns: minmax(170px, 24%) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+
+.grit-dashboard .grit-review-list:not([hidden]) {
+    display: grid;
+    gap: 4px;
+    max-height: 62vh;
+    overflow: auto;
+}
+
+.grit-dashboard .grit-review-list button {
+    min-height: 42px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 12px;
+    background: transparent;
+    color: var(--grit-ink);
+    text-align: left;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.grit-dashboard .grit-review-list button:hover,
+.grit-dashboard .grit-review-list [aria-current="true"] {
+    background: #edf1ff;
+    border-color: #dce4ff;
+    color: #2038a5;
+}
+
+.grit-dashboard .grit-batch-article[hidden] {
+    display: none;
+}
+
+.grit-dashboard .grit-progress [data-grit-progress-list] {
+    max-height: min(66vh, 640px);
+    overflow: auto;
+    padding: 4px 20px;
+}
+
+.grit-dashboard .grit-progress-row {
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) minmax(150px, 1fr);
+    align-items: start;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid #e5eaf3;
+}
+
+.grit-dashboard .grit-progress-row:last-child {
+    border-bottom: 0;
+}
+
+.grit-dashboard .grit-progress-row small {
+    display: block;
+    margin-top: 3px;
+    color: var(--grit-muted);
+}
+
+.grit-dashboard .grit-progress-row p {
+    margin-bottom: 0;
+    overflow-wrap: anywhere;
+}
+
+.grit-dashboard .grit-progress-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px 10px;
+}
+
+.grit-dashboard .grit-author-form form {
+    max-width: 760px;
+}
+
+.grit-dashboard [data-grit-progress-open] {
+    margin-bottom: 12px;
+}
+
+@media (max-width: 780px) {
+    .grit-dashboard .grit-review-workspace:has(.grit-review-list:not([hidden])),
+    .grit-dashboard .grit-progress-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .grit-dashboard .grit-review-list:not([hidden]) {
+        display: flex;
+        overflow-x: auto;
+    }
+
+    .grit-dashboard .grit-review-list button {
+        flex: 0 0 min(190px, 70%);
+    }
+
+    .grit-dashboard .grit-progress-actions {
+        justify-content: flex-start;
+    }
+}

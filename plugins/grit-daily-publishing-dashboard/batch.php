@@ -264,6 +264,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
         $failed = 0;
         $sending = [];
         foreach ($jobs as $account => $job) {
+            $sending[] = ['record' => $id, 'destination' => $account];
             if (wp_schedule_single_event(time(), 'grit_dispatch', [$id, $account], true) !== true &&
                 !wp_next_scheduled('grit_dispatch', [$id, $account])) {
                 $job['state'] = 'Failed';
@@ -271,7 +272,6 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
                 update_post_meta($id, '_grit_job_' . $account, wp_slash($job));
                 $failed++;
             } else {
-                $sending[] = ['record' => $id, 'destination' => $account];
                 $group = site_group($sites[$account]['url']);
                 remember_outlet_author($group, $selection[$group]);
             }
@@ -333,7 +333,7 @@ function queue_batch(): void {
             $deliveries += $result['queued'];
             $sending = array_merge($sending, $result['sending']);
             if ($result['failed']) {
-                $errors[] = sprintf('%s: %d outlet(s) could not be scheduled. Retry in Recent submissions.', $record->post_title, $result['failed']);
+                $errors[] = sprintf('%s: %d outlet(s) could not be scheduled. Retry in Submission progress.', $record->post_title, $result['failed']);
             }
         }
     }
@@ -364,9 +364,16 @@ function batch_screen(): void {
     }
     echo '<p>Open each article and choose its outlets. Review the publishing settings for each selected outlet.</p>';
     form('grit_queue_batch');
+    echo '<div class="grit-review-workspace"><nav class="grit-review-list" aria-label="Imported articles" hidden data-grit-review-list>';
+    foreach ($drafts as $record) {
+        printf('<button type="button" aria-controls="grit-review-%d" data-grit-review-target>%s</button>',
+            $record->ID, esc_html($record->post_title));
+    }
+    echo '</nav><div class="grit-review-content">';
     foreach ($drafts as $index => $record) {
         batch_review_card($record, $sites, $index === 0);
     }
+    echo '</div></div>';
     if ($sites) {
         echo '<div class="grit-submit">';
         submit_button('Submit selected articles');
@@ -381,8 +388,8 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     $source = get_post_meta($id, '_grit_batch_source', true);
     $saved = (array) get_post_meta($id, '_grit_batch_review', true);
     $title = $saved['title'] ?? $record->post_title;
-    printf('<details class="grit-site grit-batch-article"%s><summary><strong>%s</strong><small>%s</small></summary><div class="grit-site-body">',
-        $open ? ' open' : '', esc_html($record->post_title), esc_html($source['name'] ?? ''));
+    printf('<details class="grit-site grit-batch-article" id="grit-review-%d"%s><summary><strong>%s</strong><small>%s</small></summary><div class="grit-site-body">',
+        $id, $open ? ' open' : '', esc_html($record->post_title), esc_html($source['name'] ?? ''));
     printf('<label class="grit-check"><input type="checkbox" name="%s[selected]" value="1" %s> Include in this submission</label>',
         esc_attr($prefix), checked(($saved['selected'] ?? '1') === '1', true, false));
     echo '<div class="grit-batch-fields">';

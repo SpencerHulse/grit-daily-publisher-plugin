@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.23
+ * Version: 0.8.24
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -28,7 +28,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen) {
         if ($hook === $screen) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.20');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.24');
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.7.2', true);
             }
@@ -44,8 +44,8 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-author-search', plugins_url('author-search.js', __FILE__), [], '0.8.14', true);
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.23', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.19', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.24', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations'], '0.8.24', true);
             }
         }
     });
@@ -106,6 +106,7 @@ function sites(): array {
 }
 
 require __DIR__ . '/destinations.php';
+require __DIR__ . '/authors.php';
 require __DIR__ . '/connector-settings.php';
 require __DIR__ . '/publications.php';
 require __DIR__ . '/docx.php';
@@ -227,24 +228,27 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'publications' => 'Recent Publications', 'settings' => 'Settings'];
+    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
     $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste'], true)) ? $requested_tab : 'submit';
     $notice = get_transient('grit_notice_' . get_current_user_id());
     delete_transient('grit_notice_' . get_current_user_id());
+    $active = ['paste' => 'submit', 'edit' => 'open'][$tab] ?? $tab;
     echo '<div class="wrap grit-dashboard"><header class="grit-masthead"><h1><span>Grit Daily</span> Publishing Dashboard</h1></header>';
     echo '<nav class="grit-nav" aria-label="Publishing dashboard">';
     foreach ($tabs as $id => $title) {
         printf('<a href="%s"%s>%s</a>', esc_url(admin_url('admin.php?page=' . PAGE . '&tab=' . $id)),
-            $tab === $id ? ' aria-current="page"' : '', esc_html($title));
+            $active === $id ? ' aria-current="page"' : '', esc_html($title));
     }
-    echo '<a class="grit-nav-history" href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=submit#grit-history')) . '">Recent submissions</a></nav>';
+    echo '</nav>';
     if ($notice) {
         echo '<div class="notice notice-info"><p>' . esc_html($notice) . '</p></div>';
     }
     if ($tab === 'settings') {
         settings_screen();
+    } elseif ($tab === 'authors') {
+        authors_screen();
     } elseif ($tab === 'open') {
         edit_by_url_screen();
     } elseif ($tab === 'edit') {
@@ -254,13 +258,7 @@ function screen(): void {
     } elseif ($tab === 'publications') {
         publications_screen();
     } else {
-        if (isset($_GET['send_submission'])) {
-            submission_history();
-        }
         batch_screen();
-        if (!isset($_GET['send_submission'])) {
-            submission_history();
-        }
     }
     if (in_array($tab, ['submit', 'paste'], true)) {
         article_preview_dialog();
@@ -325,53 +323,6 @@ function submission_screen(): void {
             esc_url(admin_url('admin.php?page=' . PAGE . '&tab=settings')) . '">Connect a site</a>';
     }
     echo '</section></div></form>';
-    submission_history();
-}
-
-function submission_history(): void {
-    printf('<section id="grit-history" class="grit-panel grit-history" data-grit-apple-news-nonce="%s"><h2>Recent submissions</h2>',
-        esc_attr(wp_create_nonce('grit_refresh_publication')));
-    $records = get_posts(['post_type' => 'grit_submission', 'post_status' => 'private', 'numberposts' => 10]);
-    if (!$records) {
-        echo '<p>Submitted articles and their delivery status will appear here.</p></section>';
-        return;
-    }
-    echo '<p>Queued articles are waiting for WordPress. Use Send now to start a delivery immediately.</p>';
-    foreach ($records as $record) {
-        echo '<article class="grit-history-entry"><h3>' . esc_html($record->post_title) . '</h3><ul>';
-        foreach ((array) get_post_meta($record->ID, '_grit_deliveries', true) as $id) {
-            $job = get_post_meta($record->ID, '_grit_job_' . $id, true);
-            if (!is_array($job) || get_post_meta($record->ID, '_grit_publication_hidden_' . $id, true) === '1') {
-                continue;
-            }
-            $job = publication_job($job);
-            $status = $job['state'] === 'Delivered' ? ([
-                'publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled',
-            ][$job['remote_status'] ?? ''] ?? 'Delivered') : $job['state'];
-            printf('<li><span class="grit-status" data-state="%s">%s</span><span><strong>%s</strong>%s</span>',
-                esc_attr(sanitize_title($job['state'])), esc_html($status), esc_html($job['label']),
-                $job['detail'] ? '<small>' . esc_html($job['detail']) . '</small>' : '');
-            if (is_live_publication($job)) {
-                echo '<a target="_blank" rel="noopener noreferrer" href="' . esc_url($job['link']) . '">' . esc_html($job['link']) . '</a>';
-                apple_news_link($job);
-                if (!empty($job['apple_news_enabled']) && empty($job['apple_news_url']) &&
-                    !empty($job['remote_id']) && isset(sites()[$id])) {
-                    printf('<small data-grit-apple-news-pending data-record="%d" data-destination="%s">Apple News link pending</small>',
-                        $record->ID, esc_attr($id));
-                }
-            }
-            delivery_actions($record->ID, $id, $job);
-            $entry = ['record' => $record->ID, 'destination' => $id, 'job' => $job,
-                'can_check' => $job['state'] === 'Delivered' && !empty($job['remote_id']) && isset(sites()[$id])];
-            if (can_change_publication_status($entry) && $job['remote_status'] === 'draft') {
-                publication_status_form($entry, ['return_to' => 'submit']);
-                echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
-            }
-            echo '</li>';
-        }
-        echo '</ul></article>';
-    }
-    echo '</section>';
 }
 
 function uploaded(string $field, int $limit): ?array {
@@ -617,18 +568,18 @@ function submit(): void {
     $failed = 0;
     $sending = [];
     foreach ($jobs as $id => $job) {
+        $sending[] = ['record' => $record, 'destination' => $id];
         if (wp_schedule_single_event(time(), 'grit_dispatch', [$record, $id], true) !== true) {
             $job['state'] = 'Failed';
             $job['detail'] = 'WordPress could not schedule this delivery.';
             update_post_meta($record, '_grit_job_' . $id, wp_slash($job));
             $failed++;
         } else {
-            $sending[] = ['record' => $record, 'destination' => $id];
             $group = site_group($sites[$id]['url']);
             remember_outlet_author($group, $selection[$group]);
         }
     }
-    $notice = sprintf('Submission saved. %d waiting to send, %d scheduling failures. Check Recent submissions for delivery results.', count($jobs) - $failed, $failed);
+    $notice = sprintf('Submission saved. %d waiting to send, %d scheduling failures. Follow the results in Submission progress.', count($jobs) - $failed, $failed);
     if ($image_count) {
         $notice .= sprintf(' Found %d embedded Word image(s).', $image_count);
     }

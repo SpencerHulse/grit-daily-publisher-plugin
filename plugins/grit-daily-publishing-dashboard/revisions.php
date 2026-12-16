@@ -15,6 +15,10 @@ function delivery_failure(int $code, string $remote): string {
         $remote === 'grit_update_compatibility' => 'The destination must update WordPress or PHP to install this Connector.',
         $remote === 'grit_update_failed' => 'The destination could not confirm the update. Check its Plugins page before trying again.',
         $remote === 'grit_search_settings' => 'Check the indexing setting and enter a full HTTP or HTTPS canonical URL without a fragment.',
+        $remote === 'grit_author_permission' => 'The destination account needs permission to create authors.',
+        $remote === 'grit_author_exists' => 'A destination user already has that username or email.',
+        $remote === 'grit_author_invalid' => 'Enter a valid display name, username, and email address.',
+        $remote === 'grit_author_headshot' => 'The destination could not save the headshot. Use a valid image under 5 MB.',
         $remote === 'grit_admin_required' => 'Reconnect this destination using an administrator’s WordPress Application Password.',
         $remote === 'grit_invalid_article_url' => 'That URL does not belong to the destination site. Paste its current article permalink.',
         $remote === 'grit_article_not_found' => 'No standard WordPress post matched that permalink.',
@@ -87,16 +91,21 @@ function retry_delivery(): void {
     $record = absint($_GET['record'] ?? 0);
     $destination = sanitize_key($_GET['destination'] ?? '');
     authorize('grit_retry_' . $record . '_' . $destination);
+    $result = queue_delivery_retry($record, $destination);
+    finish('publications', is_wp_error($result) ? $result->get_error_message() : 'Retry queued for this destination.');
+}
+
+function queue_delivery_retry(int $record, string $destination) {
     $job = delivery_job_for($record, $destination);
     if (!$job || !isset(sites()[$destination])) {
-        finish('submit', 'That delivery is no longer available.');
+        return new \WP_Error('grit_retry', 'That delivery is no longer available.');
     }
     $revision = get_post_meta($record, '_grit_revision_' . $destination, true);
     $editing = $job['state'] === 'Delivered' && is_array($revision) && $revision['state'] === 'Needs review';
     $state = $editing ? $revision : $job;
     if (!in_array($state['state'], ['Failed', 'Needs review'], true) ||
         in_array($state['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict', 'grit_remote_changed'], true)) {
-        finish('submit', 'This delivery cannot be retried from its current state.');
+        return new \WP_Error('grit_retry', 'This delivery cannot be retried from its current state.');
     }
     $hook = $editing ? 'grit_dispatch_revision' : 'grit_dispatch';
     $key = ($editing ? '_grit_revision_' : '_grit_job_') . $destination;
@@ -105,14 +114,14 @@ function retry_delivery(): void {
     $updated['detail'] = '';
     unset($updated['error']);
     if (!update_post_meta($record, $key, wp_slash($updated), $state)) {
-        finish('submit', 'The delivery changed. Refresh Recent Submissions and check its status.');
+        return new \WP_Error('grit_retry', 'The delivery changed. Refresh Recent Submissions and check its status.');
     }
     if (wp_schedule_single_event(time(), $hook, [$record, $destination], true) !== true &&
         !wp_next_scheduled($hook, [$record, $destination])) {
         update_post_meta($record, $key, wp_slash($state), $updated);
-        finish('submit', 'WordPress could not queue the retry.');
+        return new \WP_Error('grit_retry', 'WordPress could not queue the retry.');
     }
-    finish('submit', 'Retry queued for this destination using the original delivery ID.');
+    return true;
 }
 
 function revision_status_fields(bool $keep_current): void {
@@ -144,7 +153,7 @@ function revision_screen(): void {
     }
     $revision = get_post_meta($record, '_grit_revision_' . $destination, true);
     if (is_array($revision) && $revision['state'] === 'Queued') {
-        echo '<p>Resolve or retry the previous edit in Recent submissions before starting another.</p></section>';
+        echo '<p>Resolve or retry the previous edit in Recent Publications before starting another.</p></section>';
         return;
     }
     $remote = request($site, 'post/' . $job['remote_id']);
@@ -200,7 +209,7 @@ function queue_revision(): void {
     authorize('grit_save_revision');
     $status_only = input('status_only') === '1';
     $publish_now = $status_only && input('publish_now') === '1';
-    $return = $status_only ? (input('return_to') === 'submit' ? 'submit#grit-history' : publication_return()) : 'edit&' . http_build_query(['record' => $record, 'destination' => $destination]);
+    $return = $status_only ? (input('return_to') === 'submit' ? 'publications' : publication_return()) : 'edit&' . http_build_query(['record' => $record, 'destination' => $destination]);
     $token = $status_only ? 'grit_status_' . $record . '_' . $destination :
         'grit_revision_' . $record . '_' . $destination . '_' . $version;
     check_admin_referer($token, 'grit_revision_token');

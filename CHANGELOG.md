@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.24
+
+- Add compact article navigation and a submission progress dialog with destination links and delivery actions.
+- Create WordPress authors on connected sites with bios and optional headshots.
+- Refine the dashboard layout and controls across the publishing workflow.
+
 ## 0.8.23
 
 - Detect embedded images in imported documents and allow individual caption overrides.

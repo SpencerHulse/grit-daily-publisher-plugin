@@ -31,75 +31,177 @@
     });
 })();
 
-(async () => {
-    const panel = document.querySelector('[data-grit-auto-send]');
-    if (!panel) return;
-    const deliveries = JSON.parse(panel.dataset.gritAutoSend);
-    const status = panel.querySelector('[role="status"]');
-    let sent = 0;
-    let review = 0;
-    for (const [index, delivery] of deliveries.entries()) {
-        status.textContent = 'Sending ' + (index + 1) + ' of ' + deliveries.length + '…';
-        try {
-            const response = await fetch(window.ajaxurl, {
-                method: 'POST',
-                body: new URLSearchParams({action: 'grit_send_queued_delivery', nonce: panel.dataset.nonce, ...delivery}),
-            });
-            const result = await response.json();
-            if (result.success && result.data.state === 'sent') sent++;
-            if (result.success && result.data.state === 'review') review++;
-        } catch {
-            // The scheduled queue continues processing if this request is interrupted.
-        }
-    }
-    try {
-        const response = await fetch(window.ajaxurl, {
-            method: 'POST',
-            body: new URLSearchParams({action: 'grit_submission_history', nonce: panel.dataset.nonce}),
+(() => {
+    const navigation = document.querySelector('[data-grit-review-list]');
+    if (!navigation) return;
+    const buttons = [...navigation.querySelectorAll('button')];
+    const cards = buttons.map(button => document.getElementById(button.getAttribute('aria-controls')));
+    function select(index) {
+        buttons.forEach((button, position) => {
+            button.setAttribute('aria-current', position === index ? 'true' : 'false');
+            cards[position].hidden = position !== index;
+            if (position === index) cards[position].open = true;
         });
-        const result = await response.json();
-        const history = document.querySelector('#grit-history');
-        if (result.success && history) history.outerHTML = result.data.html;
-    } catch {
-        // Reloading the page also refreshes the saved submission results.
     }
-    const remaining = deliveries.length - sent - review;
-    status.textContent = sent + ' sent, ' + review + ' need review, ' + remaining + ' to check in Recent submissions.';
+    buttons.forEach((button, index) => button.addEventListener('click', () => select(index)));
+    navigation.closest('form').addEventListener('invalid', event => {
+        const index = cards.findIndex(card => card.contains(event.target));
+        if (index < 0) return;
+        select(index);
+        for (let element = event.target.parentElement; element && element !== cards[index]; element = element.parentElement) {
+            if (element.tagName === 'DETAILS') element.open = true;
+        }
+    }, true);
+    navigation.hidden = false;
+    select(0);
 })();
 
-(() => {
-    if (!document.querySelector('#grit-history')) return;
+(async () => {
+    const dialog = document.querySelector('[data-grit-progress]');
+    if (!dialog) return;
+    const list = dialog.querySelector('[data-grit-progress-list]');
+    const status = dialog.querySelector('[role="status"]');
+    const jobs = new Map();
+    const keyOf = row => row.record + ':' + row.destination;
+    const busy = new Set();
+    let sending = true;
 
-    async function checkAppleNews() {
-        const history = document.querySelector('#grit-history');
-        if (!document.hidden && history) {
-            const pending = [...history.querySelectorAll('[data-grit-apple-news-pending]')];
-            for (const row of pending) {
-                try {
-                    const response = await fetch(window.ajaxurl, {
-                        method: 'POST',
-                        body: new URLSearchParams({
-                            action: 'grit_refresh_publication', nonce: history.dataset.gritAppleNewsNonce,
-                            record: row.dataset.record, destination: row.dataset.destination, apple_news_only: '1',
-                        }),
-                    });
-                    const result = await response.json();
-                    const url = result.success && result.data.apple_news_url;
-                    if (!url || new URL(url).protocol !== 'https:') continue;
+    const node = (tag, text, className = '') => {
+        const element = document.createElement(tag);
+        element.className = className;
+        element.textContent = text;
+        return element;
+    };
+    const link = (text, url) => {
+        const anchor = node('a', text);
+        anchor.href = url;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        return anchor;
+    };
 
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.target = '_blank';
-                    link.rel = 'noopener noreferrer';
-                    link.textContent = 'Apple News';
-                    row.replaceWith(link);
-                } catch {
-                    // Check again while the submission screen is open.
-                }
+    function render(row) {
+        const key = keyOf(row);
+        let card = jobs.get(key)?.card;
+        if (!card) {
+            card = node('article', '', 'grit-progress-row');
+            list.append(card);
+        }
+        jobs.set(key, {row, card});
+        const information = node('div', '');
+        information.append(node('strong', row.title), node('small', row.outlet));
+        if (row.detail) information.append(node('p', row.detail));
+        const controls = node('div', '', 'grit-progress-actions');
+        controls.append(node('span', busy.has(key) ? 'Working…' : row.status, 'grit-status'));
+        if (row.link) {
+            controls.append(link('Open post', row.link));
+            if (navigator.clipboard) {
+                const copy = node('button', 'Copy link', 'button');
+                copy.type = 'button';
+                copy.addEventListener('click', async () => {
+                    try {
+                        await navigator.clipboard.writeText(row.link);
+                        copy.textContent = 'Copied';
+                    } catch {
+                        copy.textContent = 'Copy unavailable';
+                    }
+                });
+                controls.append(copy);
             }
         }
-        setTimeout(checkAppleNews, 60_000);
+        if (row.apple) controls.append(link('Apple News', row.apple));
+        if (row.edit) controls.append(link('Edit delivery', row.edit));
+        for (const [enabled, operation, label] of [
+            [row.status === 'Queued', 'send', 'Send now'], [row.retry, 'retry', 'Retry'], [row.publish, 'publish', 'Publish now'], [row.refresh, 'refresh', 'Refresh links'],
+        ]) {
+            if (!enabled) continue;
+            const button = node('button', label, 'button');
+            button.type = 'button';
+            button.disabled = busy.has(key);
+            button.addEventListener('click', () => perform(row, operation));
+            controls.append(button);
+        }
+        card.replaceChildren(information, controls);
     }
 
-    checkAppleNews();
+    async function request(row = {}, operation = '') {
+        const body = new URLSearchParams({
+            action: 'grit_current_delivery', nonce: dialog.dataset.nonce, token: dialog.dataset.token, operation,
+        });
+        if (row.record) {
+            body.set('record', row.record);
+            body.set('destination', row.destination);
+        }
+        const response = await fetch(window.ajaxurl, {method: 'POST', body});
+        const result = await response.json();
+        if (!result.success) throw new Error(typeof result.data === 'string' ? result.data : 'Could not load submission progress.');
+        return result.data;
+    }
+
+    function summarize() {
+        const rows = [...jobs.values()].map(job => job.row);
+        const count = value => rows.filter(row => row.status === value).length;
+        status.textContent = rows.length + ' deliveries · ' + count('Published') + ' published · ' +
+            count('Draft') + ' drafts · ' + count('Queued') + ' queued · ' + count('Needs review') + ' need review';
+    }
+
+    async function perform(row, operation) {
+        const key = keyOf(row);
+        if (busy.has(key)) return;
+        busy.add(key);
+        render(row);
+        try {
+            const [updated] = await request(row, operation);
+            busy.delete(key);
+            render(updated || row);
+        } catch (error) {
+            busy.delete(key);
+            render({...row, detail: error.message});
+        }
+        summarize();
+    }
+
+    async function readProgress() {
+        const rows = await request();
+        for (const row of rows) {
+            const previous = jobs.get(keyOf(row));
+            if (!busy.has(keyOf(row)) && JSON.stringify(previous?.row) !== JSON.stringify(row)) render(row);
+        }
+        summarize();
+        return rows;
+    }
+
+    dialog.querySelector('[data-grit-progress-close]').addEventListener('click', () => dialog.close());
+    document.querySelector('[data-grit-progress-open]').addEventListener('click', () => dialog.showModal());
+    dialog.showModal();
+    status.textContent = 'Loading delivery status…';
+    try {
+        const rows = await readProgress();
+        for (const row of rows) {
+            if (jobs.get(keyOf(row))?.row.status === 'Queued') await perform(row, 'send');
+        }
+    } catch (error) {
+        status.textContent = error.message;
+    } finally {
+        sending = false;
+    }
+    let ticks = 0;
+    setInterval(async () => {
+        if (sending || !dialog.open || busy.size || document.hidden) return;
+        const rows = [...jobs.values()].map(job => job.row);
+        if (!rows.some(row => row.status === 'Queued' || row.refresh)) return;
+        sending = true;
+        try {
+            await readProgress();
+            if (++ticks % 8 === 0) {
+                for (const {row} of jobs.values()) {
+                    if (row.refresh && !row.apple) await perform(row, 'refresh');
+                }
+            }
+        } catch (error) {
+            status.textContent = error.message;
+        } finally {
+            sending = false;
+        }
+    }, 8000);
 })();

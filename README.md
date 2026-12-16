@@ -7,7 +7,7 @@ Install the dashboard ZIP on the central WordPress site and the connector ZIP on
 3. On the central site, open **Grit Daily Publishing Dashboard → Settings** inside the dashboard page. Enter the canonical HTTPS WordPress URL, username, and Application Password. Reconnect the same URL and username to rotate that account’s password. Use a different username to add another account to the same site. Rotating central WordPress authentication salts also requires reconnecting.
 4. In **Settings**, expand a destination and use **Fetch categories and authors** to load its current choices. If lookup is unavailable, save existing category names separated by commas and author shortcuts one per line as `ID: Name`. Shortcuts are shared by all connected accounts on that site.
 5. In **Submit Article**, enter the article, optionally attach a Word or UTF-8 text document and one featured image, and select a publishing account for each destination. Pick categories and a byline, and enter tags by name separated by commas. The destination account must be permitted to assign terms or a different author, and needs permission to create any missing tags. Review the settings, check the confirmation box, and click **Submit article**. A Word upload supplies the article body. With a text upload, an entered body takes precedence. Both originals are retained.
-6. Check **Recent submissions** for each destination result. **Queued** means WordPress has saved the submission and the background worker has yet to send it. Use **Send now** beside a queued destination to start that delivery immediately with its selected status. Refresh the page to see the result. When a draft is delivered, it appears under **Posts** on the destination site. Review any ambiguous result on the destination before sending another submission. The same queued operation ID cannot create a second post.
+6. Check **Submission progress** for each destination result. **Queued** means WordPress has saved the submission and the background worker has yet to send it. Use **Send now** beside a queued destination to start that delivery immediately with its selected status. The dialog shows the result as each destination finishes. When a draft is delivered, it appears under **Posts** on the destination site. Review any ambiguous result on the destination before sending another submission. The same queued operation ID cannot create a second post.
 
 The image becomes an attachment in each selected destination's Media Library and is assigned as the featured image. WordPress handles the destination's permission and file checks. This release supports JPEG, PNG, GIF and WebP up to 5 MB. Images pasted in the editor remain links to their existing URLs.
 
@@ -21,7 +21,7 @@ Inline images require Connector 0.6.0 on each selected site, and the destination
 
 ## Batch uploads
 
-Open **Submit Article(s)** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 5 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, emphasis, hyperlinks, embedded images, tables with headers and merged cells, and nested bullet or numbered lists. Tables and lists use the destination theme’s styling. Review documents with custom numbering or complex page layouts before publishing.
+Choose an article from the review list to edit it. The review form keeps your edits as you move between articles. Open **Submit Article(s)** to import up to 10 Word (`.docx`) or UTF-8 text (`.txt`) files for review. Each file can be up to 5 MB, subject to the site's PHP upload limits. Word import requires PHP ZIP and DOM. It handles paragraphs, standard headings, emphasis, hyperlinks, embedded images, tables with headers and merged cells, and nested bullet or numbered lists. Tables and lists use the destination theme’s styling. Review documents with custom numbering or complex page layouts before publishing.
 
 In **Submit Article(s)**, paste Google Docs share links one per line and choose **Import Google Docs for review**. Set each document to **Anyone with the link** with Viewer access and allow downloads. The dashboard imports each document as a Word export, using the same 5 MB size limit and the same total of 10 documents awaiting review per administrator. If a link fails, the other imports can still be reviewed.
 
@@ -37,7 +37,7 @@ The dashboard, plugin listings, and connector operations are restricted to accou
 
 ## Delivery recovery and corrections
 
-Open **Grit Daily Plugins → Publishing Dashboard**. In **Recent submissions**, retry a failed destination with the same operation ID. If a previous write cannot be confirmed, the dashboard asks you to inspect the destination before sending a new operation. Reconnecting the same publishing account preserves its saved deliveries.
+Open **Grit Daily Plugins → Publishing Dashboard**. In **Submission progress** or **Recent Publications**, retry a failed destination with the same operation ID. If a previous write cannot be confirmed, the dashboard asks you to inspect the destination before sending a new operation. Reconnecting the same publishing account preserves its saved deliveries.
 
 Use **Edit and resend** on a delivered post to review the current destination version and queue a correction to that same post. The slug, status, author, and categories remain in place. The connector rejects the correction if the destination changes after review. Upgrade the Connector to 0.4.0 for destination edit and reconciliation support.
 
@@ -67,10 +67,12 @@ In **Recent Publications → Failed**, choose **Edit and resend** to update and 
 
 **Submit Article(s)** opens the document workflow. Use **Paste an article instead** for the editor. New outlet selections default to Published. After you submit, the dashboard starts sending your deliveries and WordPress keeps them scheduled if you leave the screen. Each article needs at least one embedded document image or an uploaded featured image. Article-wide SEO and tags apply when the outlet override is blank. The author picker lists your five most-used authors for each outlet first, and category search filters the available checkboxes without clearing your selections.
 
-After submission, **Recent submissions** on **Submit Article(s)** shows confirmed destination URLs and **Publish now** for drafts. Newly sent inline images use standard WordPress captions.
+After submission, the **Submission progress** dialog shows current destination URLs, retry actions, and **Publish now** for drafts. Newly sent inline images use standard WordPress captions.
 
 In dashboard **Settings**, expand a destination and select **Update connector**. Install Connector 0.8.16 or later once on each destination to enable the action. The destination account must be allowed to update plugins, and WordPress must have direct filesystem access. The connector checks the project’s GitHub release and updates its own plugin.
 
 Settings shows each destination’s installed Connector version and puts outdated connectors first. **Open WordPress Plugins** links to the destination when a manual update is needed. **Refresh versions** checks again. **Update all connectors** processes each site once, even with multiple connected accounts, and reports any site needing attention.
 
 Under an outlet’s **Publishing options**, **Search indexing** defaults to **Index (site default)**. Choose **Noindex** to request that search engines omit the article. Set a full **Canonical URL** to point to the preferred copy. Edit and resend can change either setting, and clearing the canonical URL restores the destination default. Custom settings require Connector 0.8.21 and work with WordPress core, Yoast SEO, and Rank Math output.
+
+Open **Authors** to create a WordPress Author account on a connected destination. Enter a display name, username, email, and optional bio and headshot. The headshot appears through WordPress avatar support. The destination must run Connector 0.8.24 or later, and the connected account needs permission to create users.
