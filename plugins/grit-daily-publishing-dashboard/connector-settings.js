@@ -75,7 +75,7 @@
 
         progress.textContent = updating ? 'Updating connectors…' : 'Checking installed versions…';
         const pending = [...targets];
-        const concurrency = updating ? 3 : 4;
+        const concurrency = updating ? 1 : 4;
         await Promise.all(Array.from({length: Math.min(concurrency, pending.length)}, async () => {
             while (pending.length) await process(pending.shift());
         }));

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.30
+
+- Keep remote connector updates sequential.
+
 ## 0.8.29
 
 - Update outdated connectors on up to three sites at once.
