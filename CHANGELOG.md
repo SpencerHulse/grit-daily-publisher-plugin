@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.36
+
+- Default Pending to Grit Daily and add an All outlets view with independent outlet results.
+
 ## 0.8.35
 
 - Redesign the Grit Daily Plugins overview as a directory of active tools.
