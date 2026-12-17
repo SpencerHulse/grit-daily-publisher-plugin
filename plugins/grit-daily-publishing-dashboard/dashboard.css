@@ -910,3 +910,148 @@
     padding: 8px 4px;
     min-height: 30px;
 }
+
+.grit-dashboard .grit-signal[data-state],
+.grit-dashboard .grit-status[data-state="working"] {
+    display: inline-flex;
+    align-items: center;
+    gap: .5em;
+}
+
+.grit-dashboard .grit-signal[data-state]::before,
+.grit-dashboard .grit-status[data-state="working"]::before {
+    content: "";
+    inline-size: .55em;
+    block-size: .55em;
+    flex: none;
+    border-radius: 50%;
+    background: var(--grit-signal-color, #64748b);
+}
+
+.grit-dashboard .grit-signal[data-state="current"] {
+    --grit-signal-color: #178456;
+}
+
+.grit-dashboard .grit-signal[data-state="attention"] {
+    --grit-signal-color: #b76909;
+}
+
+.grit-dashboard .grit-signal[data-state="working"]::before,
+.grit-dashboard .grit-status[data-state="working"]::before {
+    background: transparent;
+    inline-size: .85em;
+    block-size: .85em;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    animation: grit-loading-spin .8s linear infinite;
+}
+
+@keyframes grit-loading-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .grit-dashboard .grit-signal[data-state="working"]::before,
+    .grit-dashboard .grit-status[data-state="working"]::before {
+        animation: none;
+    }
+}
+
+.grit-dashboard .grit-calendar-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.grit-dashboard .grit-calendar-header h2,
+.grit-dashboard .grit-calendar-header p {
+    margin: 0;
+}
+
+.grit-dashboard .grit-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.grit-dashboard .grit-calendar-weekday {
+    color: #475569;
+    padding: 4px 8px;
+    font-weight: 600;
+}
+
+.grit-dashboard .grit-calendar-day {
+    grid-column-start: var(--grit-calendar-start, auto);
+    min-height: 82px;
+    padding: 7px;
+    background: #f6f8fc;
+    border: 1px solid #dbe3f2;
+    border-radius: 8px;
+}
+
+.grit-dashboard .grit-calendar-day h3 {
+    margin: 0 0 5px;
+    font-size: 13px;
+}
+
+.grit-dashboard .grit-calendar-day time {
+    display: inline-block;
+    padding: 2px 5px;
+    border-radius: 4px;
+}
+
+.grit-dashboard .grit-calendar-day [aria-current="date"] {
+    color: #fff;
+    background: #2448ff;
+}
+
+.grit-dashboard .grit-calendar-date-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.grit-dashboard .grit-calendar-event {
+    margin-top: 5px;
+    padding: 6px;
+    border-radius: 4px;
+    border-inline-start: 2px solid #2448ff;
+    background: #fff;
+    overflow-wrap: anywhere;
+}
+
+.grit-dashboard .grit-calendar-event small {
+    display: block;
+    color: #475569;
+}
+
+.grit-dashboard .grit-calendar-event a {
+    font-weight: 600;
+}
+
+@media (max-width: 900px) {
+    .grit-dashboard .grit-calendar-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .grit-dashboard :is(.grit-calendar-day-empty, .grit-calendar-weekday, .grit-calendar-number) {
+        display: none;
+    }
+
+    .grit-dashboard .grit-calendar-day {
+        grid-column-start: auto;
+        min-height: 0;
+    }
+
+    .grit-dashboard .grit-calendar-date-full {
+        position: static;
+        width: auto;
+        height: auto;
+        clip-path: none;
+    }
+}

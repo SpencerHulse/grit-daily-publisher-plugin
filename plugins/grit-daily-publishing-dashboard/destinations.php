@@ -133,11 +133,12 @@ function destination_settings(): void {
         $version = $versions[$group];
         $manual = $manual_updates[$group] || ($version !== '' && version_compare($version, '0.8.16', '<'));
         printf('<details class="grit-site" data-grit-connector-site="%s" data-outdated="%d" data-position="%d"><summary><strong>%s</strong><small>%s</small>
-            <small data-grit-connector-version>%s</small><small data-grit-connector-result>%s</small>
+            <small data-grit-connector-version>%s</small><small class="grit-signal" data-grit-connector-result data-state="%s">%s</small>
             <a data-grit-connector-plugins href="%s" target="_blank" rel="noopener noreferrer"%s>Open WordPress Plugins</a></summary>',
             esc_attr($group), (int) ($manual || $outdated($version)), $positions[$group], esc_html($first['label']), esc_html($first['url']),
             esc_html($version !== '' ? 'Connector ' . $version . ' · Last checked' : 'Connector version unknown'),
-            $manual ? 'Manual update required' : '',
+            $manual || $outdated($version) ? 'attention' : ($version && $latest ? 'current' : 'unknown'),
+            $manual ? 'Manual update required' : ($outdated($version) ? 'Update available' : ($version && $latest ? 'Up to date' : 'Status unknown')),
             esc_url(trailingslashit($first['url']) . 'wp-admin/plugins.php', ['https']), $manual ? '' : ' hidden');
         echo '<div class="grit-site-body"><div class="grit-table-scroll"><table class="widefat"><thead><tr><th>Label</th><th>WordPress URL</th><th>WordPress username</th><th>Actions</th></tr></thead><tbody>';
         foreach ($accounts as $id => $site) {

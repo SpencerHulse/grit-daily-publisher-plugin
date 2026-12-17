@@ -23,6 +23,11 @@ function record_remote_post(array $job, array $site, array $post): array {
         $job['status_error'] = sprintf('Requested %s, but the outlet kept this post as %s. Review it on the outlet or use Change status in the dashboard.',
             $labels[$requested] ?? $requested, $labels[$job['remote_status']] ?? $job['remote_status']);
     }
+    if ($job['remote_status'] === 'future' && !empty($post['date_gmt'])) {
+        $job['scheduled_at_gmt'] = $post['date_gmt'];
+    } elseif ($job['remote_status'] !== 'future') {
+        unset($job['scheduled_at_gmt']);
+    }
     $job['link'] = esc_url_raw($post['link'] ?? '', ['http', 'https']);
     if (array_key_exists('apple_news_enabled', $post)) {
         $job['apple_news_enabled'] = (bool) $post['apple_news_enabled'];

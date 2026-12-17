@@ -72,21 +72,21 @@ function check_suite_updates(): void {
 
 function suite_update_status(string $file, string $installed, $updates): array {
     if ($file === '') {
-        return ['Register this plugin to show update status.', false];
+        return ['Register this plugin to show update status.', false, 'unknown'];
     }
     $offer = $updates->response[$file] ?? null;
     $latest = $offer->new_version ?? '';
     if ($installed !== '' && is_string($latest) && version_compare($latest, $installed, '>')) {
         if (!is_wp_version_compatible($offer->requires ?? '') || !is_php_version_compatible($offer->requires_php ?? '')) {
-            return ["Version $latest requires a newer WordPress or PHP version.", false];
+            return ["Version $latest requires a newer WordPress or PHP version.", false, 'attention'];
         }
-        return ["Update available · $latest", !empty($offer->package)];
+        return ["Update available · $latest", !empty($offer->package), 'attention'];
     }
     $current = $updates->no_update[$file] ?? null;
     if ($installed !== '' && !empty($current->package)) {
-        return ['Up to date', false];
+        return ['Up to date', false, 'current'];
     }
-    return ['Update status unavailable', false];
+    return ['Update status unavailable', false, 'unknown'];
 }
 
 function suite_screen(): void {
@@ -121,7 +121,7 @@ function suite_screen(): void {
         $icon = $data['icon'] ?? '';
         $file = $data['file'] ?? '';
         $version = sanitize_text_field($headers['version'] ?? '');
-        [$status, $can_install] = suite_update_status($file, $version, $updates);
+        [$status, $can_install, $state] = suite_update_status($file, $version, $updates);
         $update_url = '';
         if ($can_update && $can_install) {
             $upgradable[$file] = $file;
@@ -134,6 +134,7 @@ function suite_screen(): void {
             'description' => sanitize_text_field($data['description'] ?? '') ?: sanitize_text_field($headers['description'] ?? ''),
             'version' => $version,
             'status' => $status,
+            'update_state' => $state,
             'update_url' => $update_url,
             'icon' => is_string($icon) && preg_match('/^dashicons-[a-z0-9-]+$/D', $icon) ? $icon : 'dashicons-admin-plugins',
         ];
@@ -168,7 +169,8 @@ function suite_screen(): void {
                 echo '<p>' . esc_html($card['description']) . '</p>';
             }
             echo '<span class="grit-suite-open" aria-hidden="true">Open <span class="dashicons dashicons-arrow-right-alt"></span></span></a>';
-            echo '<div class="grit-suite-update"><small>' . esc_html($card['status']) . '</small>';
+            printf('<div class="grit-suite-update"><small class="grit-signal" data-state="%s">%s</small>',
+                esc_attr($card['update_state']), esc_html($card['status']));
             if ($card['update_url'] !== '') {
                 printf('<a class="button" aria-label="%s" href="%s">Update now</a>',
                     esc_attr('Update ' . $card['title']), esc_url($card['update_url']));

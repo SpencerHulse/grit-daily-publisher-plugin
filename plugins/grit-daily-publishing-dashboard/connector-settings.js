@@ -31,6 +31,7 @@
             const result = site.querySelector('[data-grit-connector-result]');
             const version = site.querySelector('[data-grit-connector-version]');
             const plugins = site.querySelector('[data-grit-connector-plugins]');
+            result.dataset.state = 'working';
             result.textContent = updating ? 'Updating…' : 'Checking…';
             try {
                 const response = await fetch(window.ajaxurl, {
@@ -62,17 +63,21 @@
                 result.textContent = data.updated ? 'Updated' : data.latest
                     ? (compareVersions(data.version, data.latest) < 0 ? 'Update available · ' + data.latest : 'Up to date')
                     : (updating ? 'Up to date' : 'Latest release unavailable');
+                result.dataset.state = manual || outdated ? 'attention' : data.latest ? 'current' : 'unknown';
                 if (manual) result.textContent = 'Manual update required';
                 if (data.updated) updated++;
             } catch (error) {
                 if (!updating) eligible.delete(site);
                 failed++;
+                result.dataset.state = 'attention';
                 result.textContent = (updating ? 'Update unconfirmed. ' : 'Version check failed. ') +
                     (error.message === 'Failed to fetch' ? 'Check the destination’s Plugins page.' : error.message);
             }
             progress.textContent = ++completed + ' of ' + targets.length + ' sites processed.';
         }
 
+        progress.classList.add('grit-signal');
+        progress.dataset.state = 'working';
         progress.textContent = updating ? 'Updating connectors…' : 'Checking installed versions…';
         const pending = [...targets];
         const concurrency = updating ? 1 : 4;
@@ -87,6 +92,7 @@
         progress.textContent = updating
             ? updated + ' updated, ' + (completed - updated - failed) + ' up to date, ' + failed + ' need attention.'
             : (completed - failed) + ' versions checked, ' + failed + ' unavailable.';
+        delete progress.dataset.state;
         check.disabled = false;
         update.disabled = eligible.size === 0;
     }

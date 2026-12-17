@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.40
+ * Version: 0.8.41
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,7 +31,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.38');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.41');
         }
         if ($hook === $screen) {
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
@@ -44,7 +44,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-author-create', plugins_url('author-create.js', __FILE__), [], '0.8.26', true);
             }
             if (($_GET['tab'] ?? '') === 'settings') {
-                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.30', true);
+                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.41', true);
             }
             if (($_GET['tab'] ?? '') === 'pending') {
                 wp_enqueue_script('grit-pending', plugins_url('pending.js', __FILE__), [], '0.8.36', true);
@@ -124,6 +124,7 @@ require __DIR__ . '/failed-deliveries.php';
 require __DIR__ . '/send-now.php';
 require __DIR__ . '/edit-by-url.php';
 require __DIR__ . '/pending.php';
+require __DIR__ . '/calendar.php';
 require __DIR__ . '/inline-media.php';
 
 function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1', int $timeout = 25) {
@@ -239,7 +240,7 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'pending' => 'Pending', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
+    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'pending' => 'Pending', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
     $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste'], true)) ? $requested_tab : 'submit';
@@ -262,6 +263,8 @@ function screen(): void {
         authors_screen();
     } elseif ($tab === 'pending') {
         pending_articles_screen();
+    } elseif ($tab === 'calendar') {
+        calendar_screen();
     } elseif ($tab === 'open') {
         edit_by_url_screen();
     } elseif ($tab === 'edit') {

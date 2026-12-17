@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.41
+
+- Add a monthly UTC calendar for scheduled dashboard deliveries.
+- Animate in-progress work and add labeled status lights for plugin and connector updates.
+
 ## 0.8.40
 
 - Retry the requested publish or schedule status on the same post when an outlet initially saves a new article as a draft.
