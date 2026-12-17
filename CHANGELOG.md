@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.43
+
+- Add a Drafts tab that reads drafts directly from connected outlets.
+- Add shared status and recoverable Trash controls for existing posts across editorial views.
+
 ## 0.8.42
 
 - Load live WordPress schedules from connected outlets, including posts scheduled outside the dashboard, with month and outlet filters.

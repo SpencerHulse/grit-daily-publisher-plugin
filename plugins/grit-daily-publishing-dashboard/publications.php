@@ -378,11 +378,8 @@ function publication_row(array $entry, bool $live, array $filters): void {
         echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
     }
     delivery_actions($entry['record'], $entry['destination'], $job, 'publications', $filters);
-    if ($can_change) {
-        echo '<details><summary>Change status</summary>';
-        publication_status_form($entry, $filters);
-        revision_status_fields(false);
-        echo '<button type="submit" class="button button-primary">Queue status change</button></form></details>';
+    if ($entry['can_check'] && in_array($job['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true)) {
+        post_actions_link($entry['destination'], (int) $job['remote_id']);
     }
     if ($entry['hidden'] || !queued_delivery_type($entry['record'], $entry['destination'])) {
         $task = $entry['hidden'] ? 'restore' : 'hide';

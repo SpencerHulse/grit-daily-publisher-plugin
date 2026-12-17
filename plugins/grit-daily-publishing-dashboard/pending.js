@@ -6,14 +6,14 @@
     async function checkOutlets() {
         while (outlets.length) {
             const result = outlets.shift();
-            result.textContent = 'Checking for pending articles…';
+            result.textContent = 'Checking outlet…';
             try {
                 const response = await fetch(directory.dataset.url, {
                     method: 'POST',
                     body: new URLSearchParams({
                         action: 'grit_pending_outlet',
                         nonce: directory.dataset.nonce,
-                        account: result.dataset.account,
+                        account: result.dataset.account, status: directory.dataset.status,
                     }),
                 });
                 const payload = await response.json();

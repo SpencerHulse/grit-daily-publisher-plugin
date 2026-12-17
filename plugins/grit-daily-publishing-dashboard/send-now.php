@@ -212,7 +212,7 @@ function current_delivery_ajax(): void {
         $queued = queued_delivery_type($record, $destination);
         $failed = failed_delivery($job) ? $job : (is_array($revision) && failed_delivery($revision) ? $revision : null);
         $status = $job['state'] === 'Delivered' ? ([
-            'publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled',
+            'publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'trash' => 'Trashed',
         ][$job['remote_status'] ?? ''] ?? 'Delivered') : $job['state'];
         $rows[] = $delivery + [
             'title' => get_the_title($record), 'outlet' => $job['label'],
@@ -228,6 +228,9 @@ function current_delivery_ajax(): void {
                 ($job['remote_status'] ?? '') === 'future' ||
                 (!empty($job['apple_news_enabled']) && is_live_publication($job) && empty($job['apple_news_url']))),
             'retry' => isset($sites[$destination]) && $failed && !in_array($failed['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict', 'grit_remote_changed'], true),
+            'manage' => isset($sites[$destination]) && $job['state'] === 'Delivered' &&
+                in_array($job['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true) && !empty($job['remote_id'])
+                ? post_actions_url($destination, (int) $job['remote_id']) : '',
             'edit' => $failed && isset($sites[$destination]) ? revision_url($record, $destination) : '',
             'publish' => !$queued && can_change_publication_status(['record' => $record, 'destination' => $destination,
                 'job' => $job, 'can_check' => isset($sites[$destination]) && $job['state'] === 'Delivered' && !empty($job['remote_id'])], $revision)

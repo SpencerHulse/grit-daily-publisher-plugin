@@ -20,10 +20,12 @@ function calendar_outlet_ajax(): void {
         wp_send_json_error('Administrator access is required.', 403);
     }
     check_ajax_referer('grit_calendar_outlet', 'nonce');
-    $site = default_outlet_accounts(sites())[sanitize_key(input('outlet'))] ?? null;
+    $sites = sites();
+    $site = default_outlet_accounts($sites)[sanitize_key(input('outlet'))] ?? null;
     if (!$site) {
         wp_send_json_error('This outlet is unavailable.', 404);
     }
+    $destination = (string) array_search($site, $sites, true);
     $month = calendar_month(input('month'));
     $page = max(1, absint(input('posts_page')));
     $total = 0;
@@ -46,6 +48,7 @@ function calendar_outlet_ajax(): void {
             continue;
         }
         $events[] = [
+            'manage' => post_actions_url($destination, $id),
             'id' => $id, 'day' => (int) gmdate('j', $date), 'time' => gmdate('H:i', $date),
             'title' => sanitize_text_field($post['title']['raw'] ?? '') ?: 'Post #' . $id,
             'url' => esc_url_raw(add_query_arg(['post' => $id, 'action' => 'edit'], trailingslashit($site['url']) . 'wp-admin/post.php'), ['https', 'http']),

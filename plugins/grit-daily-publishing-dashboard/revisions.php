@@ -205,6 +205,11 @@ function revision_screen(): void {
         echo '<p>' . esc_html(is_wp_error($remote) ? $remote->get_error_message() : 'Update the destination connector before editing.') . '</p></section>';
         return;
     }
+    if (($remote['status'] ?? '') === 'trash') {
+        echo '<p>This post is in the outlet’s Trash.</p></section>';
+        return;
+    }
+    post_actions_link($destination, (int) $job['remote_id']);
     echo '<p>' . esc_html($site['label']) . ' · ' . esc_html($remote['status'] ?? '') . '</p>';
     if (!empty($remote['link'])) {
         echo '<p><a href="' . esc_url($remote['link']) . '">Open current destination post</a></p>';

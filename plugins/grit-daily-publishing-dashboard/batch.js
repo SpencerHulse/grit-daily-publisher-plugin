@@ -205,6 +205,7 @@
             }
         }
         if (row.apple) controls.append(link('Apple News', row.apple));
+        if (row.manage) controls.append(link('Change status or trash', row.manage));
         if (row.edit) controls.append(link('Edit delivery', row.edit));
         for (const [enabled, operation, label] of [
             [row.status === 'Queued', 'send', 'Send now'], [row.retry, 'retry', 'Retry'], [row.publish, 'publish', 'Publish now'], [row.refresh, 'refresh', 'Refresh links'],

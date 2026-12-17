@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.42
+ * Version: 0.8.43
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,7 +31,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.42');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.43');
         }
         if ($hook === $screen) {
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
@@ -47,10 +47,10 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.41', true);
             }
             if (($_GET['tab'] ?? '') === 'calendar') {
-                wp_enqueue_script('grit-calendar', plugins_url('calendar.js', __FILE__), [], '0.8.42', true);
+                wp_enqueue_script('grit-calendar', plugins_url('calendar.js', __FILE__), [], '0.8.43', true);
             }
-            if (($_GET['tab'] ?? '') === 'pending') {
-                wp_enqueue_script('grit-pending', plugins_url('pending.js', __FILE__), [], '0.8.36', true);
+            if (in_array($_GET['tab'] ?? '', ['pending', 'drafts'], true)) {
+                wp_enqueue_script('grit-pending', plugins_url('pending.js', __FILE__), [], '0.8.43', true);
             }
             if (($_GET['tab'] ?? '') === 'publications') {
                 wp_enqueue_script('grit-publications', plugins_url('publications.js', __FILE__), [], '0.8.34', true);
@@ -61,7 +61,7 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.8', true);
                 wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.24', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.34', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.43', true);
             }
         }
     });
@@ -127,6 +127,7 @@ require __DIR__ . '/failed-deliveries.php';
 require __DIR__ . '/send-now.php';
 require __DIR__ . '/edit-by-url.php';
 require __DIR__ . '/pending.php';
+require __DIR__ . '/post-actions.php';
 require __DIR__ . '/calendar.php';
 require __DIR__ . '/inline-media.php';
 
@@ -244,10 +245,10 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'pending' => 'Pending', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
+    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
-    $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste'], true)) ? $requested_tab : 'submit';
+    $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste', 'manage-post'], true)) ? $requested_tab : 'submit';
     $notice = get_transient('grit_notice_' . get_current_user_id());
     delete_transient('grit_notice_' . get_current_user_id());
     $active = ['paste' => 'submit', 'edit' => 'open'][$tab] ?? $tab;
@@ -267,6 +268,10 @@ function screen(): void {
         authors_screen();
     } elseif ($tab === 'pending') {
         pending_articles_screen();
+    } elseif ($tab === 'drafts') {
+        pending_articles_screen('draft');
+    } elseif ($tab === 'manage-post') {
+        post_actions_screen();
     } elseif ($tab === 'calendar') {
         calendar_screen();
     } elseif ($tab === 'open') {

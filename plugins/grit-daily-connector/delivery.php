@@ -12,6 +12,36 @@ function can_edit_delivery(\WP_REST_Request $request) {
     return get_post_type($id) === 'post' && current_user_can('edit_post', $id);
 }
 
+function trash_destination_post(\WP_REST_Request $request) {
+    global $wpdb;
+    $id = (int) $request['id'];
+    if (!current_user_can('delete_post', $id)) {
+        return delivery_error('rest_cannot_delete', 'This account cannot move the post to Trash.', 403);
+    }
+    if (!EMPTY_TRASH_DAYS) {
+        return delivery_error('grit_trash_disabled', 'WordPress Trash is disabled on this outlet.', 409);
+    }
+    $lock = 'grit-post-' . substr(hash('sha256', $wpdb->posts . ':' . $id), 0, 48);
+    if (!lock_delivery($lock)) {
+        return delivery_error('grit_post_busy', 'Another update is in progress. Try again shortly.', 409);
+    }
+    try {
+        clean_post_cache($id);
+        if (get_post_status($id) === 'trash') {
+            return delivery_result($id);
+        }
+        if (!delivery_version_matches($id, $request['version'] ?? '')) {
+            return delivery_error('grit_remote_changed', 'The post changed on the outlet. Review it before moving it to Trash.', 409);
+        }
+        if (!wp_trash_post($id) || get_post_status($id) !== 'trash') {
+            return delivery_error('grit_trash_failed', 'The outlet did not move the post to Trash.', 409);
+        }
+        return delivery_result($id);
+    } finally {
+        unlock_delivery($lock);
+    }
+}
+
 function delivery_snapshot(int $id): array {
     $post = get_post($id);
     $seo_key = seo_description_key();

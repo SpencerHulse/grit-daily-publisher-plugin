@@ -42,7 +42,11 @@
                         const title = document.createElement(event.url ? 'a' : 'span');
                         if (event.url) title.href = event.url;
                         title.textContent = event.title;
-                        entry.append(detail, title);
+                        const manage = document.createElement('a');
+                        manage.href = event.manage;
+                        manage.textContent = 'Change status or trash';
+                        manage.className = 'grit-calendar-manage';
+                        entry.append(detail, title, manage);
                         const later = Array.from(day.querySelectorAll('.grit-calendar-event'))
                             .find(existing => existing.dataset.time > event.time);
                         day.insertBefore(entry, later || null);
