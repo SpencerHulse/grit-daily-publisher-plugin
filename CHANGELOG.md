@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.42
+
+- Load live WordPress schedules from connected outlets, including posts scheduled outside the dashboard, with month and outlet filters.
+- Select author destinations with checkboxes and use each outlet’s first saved account.
+
 ## 0.8.41
 
 - Add a monthly UTC calendar for scheduled dashboard deliveries.

@@ -8,7 +8,7 @@
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (submit.disabled) return;
-        const selected = outlets.filter(outlet => outlet.value);
+        const selected = outlets.filter(outlet => outlet.checked);
         if (!selected.length) {
             status.textContent = 'Choose at least one outlet.';
             outlets[0]?.focus();
@@ -26,7 +26,7 @@
                 status.textContent = 'Creating author on ' + outlet.dataset.gritAuthorOutlet +
                     ' (' + (index + 1) + ' of ' + selected.length + ')…';
                 result.textContent = 'Working…';
-                data.set('account', outlet.value);
+                data.set('outlet', outlet.value);
                 try {
                     const response = await fetch(window.ajaxurl, {method: 'POST', body: data});
                     const payload = await response.json();
@@ -36,7 +36,7 @@
                         continue;
                     }
                     result.textContent = payload.data;
-                    outlet.value = '';
+                    outlet.checked = false;
                     created++;
                 } catch {
                     result.textContent = 'Creation could not be confirmed. Check the destination’s Users page.';

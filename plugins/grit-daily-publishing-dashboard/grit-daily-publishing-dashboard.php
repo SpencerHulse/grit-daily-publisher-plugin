@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.41
+ * Version: 0.8.42
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,7 +31,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.41');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.42');
         }
         if ($hook === $screen) {
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
@@ -41,10 +41,13 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.28', true);
             }
             if (($_GET['tab'] ?? '') === 'authors') {
-                wp_enqueue_script('grit-author-create', plugins_url('author-create.js', __FILE__), [], '0.8.26', true);
+                wp_enqueue_script('grit-author-create', plugins_url('author-create.js', __FILE__), [], '0.8.42', true);
             }
             if (($_GET['tab'] ?? '') === 'settings') {
                 wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.41', true);
+            }
+            if (($_GET['tab'] ?? '') === 'calendar') {
+                wp_enqueue_script('grit-calendar', plugins_url('calendar.js', __FILE__), [], '0.8.42', true);
             }
             if (($_GET['tab'] ?? '') === 'pending') {
                 wp_enqueue_script('grit-pending', plugins_url('pending.js', __FILE__), [], '0.8.36', true);
@@ -127,7 +130,7 @@ require __DIR__ . '/pending.php';
 require __DIR__ . '/calendar.php';
 require __DIR__ . '/inline-media.php';
 
-function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1', int $timeout = 25) {
+function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1', int $timeout = 25, ?int &$total_pages = null) {
     $secret = base64_decode($site['secret'], true);
     if (!function_exists('sodium_crypto_secretbox_open') || !$secret || strlen($secret) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
         return new \WP_Error('grit_credential', 'Save a new destination credential.');
@@ -159,6 +162,7 @@ function request(array $site, string $route, ?array $body = null, array $query =
             'delivery_stage' => is_array($data['data'] ?? null) && is_string($data['data']['grit_stage'] ?? null) ? $data['data']['grit_stage'] : '',
         ]);
     }
+    $total_pages = absint(wp_remote_retrieve_header($response, 'x-wp-totalpages'));
     return $data;
 }
 

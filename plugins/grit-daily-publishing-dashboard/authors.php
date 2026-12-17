@@ -7,23 +7,18 @@ add_action('admin_post_grit_create_author', __NAMESPACE__ . '\create_destination
 add_action('wp_ajax_grit_create_author', __NAMESPACE__ . '\create_destination_author_ajax');
 
 function authors_screen(): void {
-    $groups = destination_groups(sites());
+    $outlets = default_outlet_accounts(sites());
     echo '<section class="grit-panel grit-author-form"><h2>Create an author</h2>';
-    if (!$groups) {
+    if (!$outlets) {
         echo '<p>Connect a WordPress destination in Settings to add an author.</p></section>';
         return;
     }
     echo '<p>Create a WordPress account with the Author role on one or more connected sites.</p>';
     form('grit_create_author');
-    echo '<fieldset><legend><strong>Destinations</strong></legend><div class="grit-batch-fields">';
-    foreach ($groups as $group => $accounts) {
-        $site = reset($accounts);
-        printf('<p class="grit-field"><label><span>%s</span><select name="accounts[%s]" data-grit-author-outlet="%s"><option value="">Skip this site</option>',
-            esc_html($site['label']), esc_attr($group), esc_attr($site['label']));
-        foreach ($accounts as $id => $account) {
-            printf('<option value="%s">%s · %s</option>', esc_attr($id), esc_html($account['label']), esc_html($account['user']));
-        }
-        echo '</select></label><small data-grit-author-result></small></p>';
+    echo '<fieldset><legend><strong>Destinations</strong></legend><div class="grit-outlet-grid">';
+    foreach ($outlets as $group => $site) {
+        printf('<p><label><input type="checkbox" name="outlets[]" value="%s" data-grit-author-outlet="%s"><span>%s</span></label>
+            <small data-grit-author-result></small></p>', esc_attr($group), esc_attr($site['label']), esc_html($site['label']));
     }
     echo '</div></fieldset><div class="grit-batch-fields">';
     field('Display name', 'name', 'text', true);
@@ -38,18 +33,9 @@ function authors_screen(): void {
 
 function create_destination_author(): void {
     authorize('grit_create_author');
-    $sites = sites();
-    $groups = destination_groups($sites);
-    $selection = isset($_POST['accounts']) && is_array($_POST['accounts']) ? wp_unslash($_POST['accounts']) : [];
-    $targets = [];
-    foreach ($selection as $group => $account) {
-        if (is_string($account) && isset($groups[$group][$account])) {
-            $targets[] = $groups[$group][$account];
-        }
-    }
-    if (!$targets && isset($sites[input('account')])) {
-        $targets[] = $sites[input('account')];
-    }
+    $outlets = default_outlet_accounts(sites());
+    $selection = is_array($_POST['outlets'] ?? null) ? wp_unslash($_POST['outlets']) : [];
+    $targets = array_intersect_key($outlets, array_flip(array_filter($selection, 'is_string')));
     if (!$targets) {
         finish('authors', 'Choose at least one outlet.');
     }
@@ -70,9 +56,9 @@ function create_destination_author_ajax(): void {
         wp_send_json_error('Administrator access is required.', 403);
     }
     check_ajax_referer('grit_create_author', '_wpnonce');
-    $site = sites()[input('account')] ?? null;
+    $site = default_outlet_accounts(sites())[sanitize_key(input('outlet'))] ?? null;
     if (!$site) {
-        wp_send_json_error('This destination account is unavailable.', 404);
+        wp_send_json_error('This outlet is unavailable.', 404);
     }
     $payload = destination_author_payload();
     $result = is_wp_error($payload) ? $payload : save_destination_author($site, $payload);

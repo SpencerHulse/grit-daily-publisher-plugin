@@ -17,6 +17,15 @@ function destination_groups(array $sites): array {
     return $groups;
 }
 
+function default_outlet_accounts(array $sites): array {
+    $outlets = [];
+    foreach ($sites as $site) {
+        $outlets[site_group($site['url'])] ??= $site;
+    }
+    uasort($outlets, static fn(array $a, array $b): int => strnatcasecmp($a['label'], $b['label']));
+    return $outlets;
+}
+
 function comma_names(string $value): array {
     return array_values(array_unique(array_filter(array_map('sanitize_text_field', explode(',', $value)), 'strlen')));
 }
