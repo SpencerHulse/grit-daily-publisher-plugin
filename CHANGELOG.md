@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.39
+
+- Apply edits made in the article body and send article revisions immediately after saving. Preserve intentional opening headings during edits.
+
 ## 0.8.38
 
 - Manage updates for active, registered tools on the Grit Daily Plugins overview. Outlet connector updates are available in Publishing Dashboard Settings.

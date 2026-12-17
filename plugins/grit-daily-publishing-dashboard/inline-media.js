@@ -15,6 +15,19 @@
         let ready = false;
         const editor = () => window.tinymce?.get(textarea.id);
 
+        const replaceBody = form.elements.replace_body;
+        if (replaceBody) {
+            textarea.addEventListener('input', () => {
+                replaceBody.checked = true;
+            });
+            form.addEventListener('submit', () => {
+                const visual = editor();
+                if (visual && !visual.isHidden() && visual.isDirty()) {
+                    replaceBody.checked = true;
+                }
+            }, true);
+        }
+
         button.addEventListener('click', () => {
             const visual = editor();
             selection = visual && !visual.isHidden() ? visual.selection.getBookmark() : textarea.selectionStart;

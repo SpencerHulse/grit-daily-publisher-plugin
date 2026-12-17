@@ -252,7 +252,7 @@ function revision_screen(): void {
     }
     echo '<p class="description">The existing post keeps its slug and taxonomy. Its featured image stays in place unless you upload a replacement.</p>';
     echo '<label class="grit-check"><input type="checkbox" name="confirm" value="1" required> I reviewed the current destination version and approve this update.</label>';
-    submit_button('Queue edit');
+    submit_button('Save and send edit');
     echo '</form></section>';
 }
 
@@ -276,13 +276,17 @@ function queue_revision(): void {
         finish($return, $queued->get_error_message());
     }
     if (!$status_only) {
+        $result = send_queued_delivery($record, $destination);
+        if ($result['state'] === 'review') {
+            finish($return, $result['message']);
+        }
         $job = delivery_job_for($record, $destination);
         $view = match ($job['remote_status'] ?? '') {
             'publish' => 'published',
             'draft' => 'drafts',
             default => 'other',
         };
-        $return = 'publications&publication_view=' . $view;
+        finish('publications&publication_view=' . $view, $result['message']);
     }
     finish($return, 'Update queued for the existing destination post.');
 }
@@ -338,7 +342,7 @@ function store_revision(int $record, string $destination, string $version, bool 
     if (!$status_only) {
         $title = sanitize_text_field(input('title'));
         $replace_body = input('replace_body') === '1';
-        $content = $replace_body ? strip_repeated_title(wp_kses_post(mark_inline_images(input('content'))), $title, $job['post']['title'] ?? '') : '';
+        $content = $replace_body ? wp_kses_post(mark_inline_images(input('content'))) : '';
         if (input('confirm') !== '1' || !$title || ($replace_body && (strlen($content) > MB_IN_BYTES || trim(wp_strip_all_tags($content)) === ''))) {
             return new \WP_Error('grit_revision', 'Review the current post and supply a title and an article body under 1 MB.');
         }
