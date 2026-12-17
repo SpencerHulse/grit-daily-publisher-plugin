@@ -7,16 +7,6 @@ add_action('admin_post_grit_open_pending', __NAMESPACE__ . '\open_pending_articl
 
 add_action('wp_ajax_grit_pending_outlet', __NAMESPACE__ . '\load_pending_outlet');
 
-function default_pending_destination(array $sites): string {
-    foreach ($sites as $id => $site) {
-        $host = strtolower((string) wp_parse_url($site['url'], PHP_URL_HOST));
-        if (in_array($host, ['gritdaily.com', 'www.gritdaily.com'], true)) {
-            return (string) $id;
-        }
-    }
-    return '';
-}
-
 function pending_articles_url(string $destination, int $page = 1, string $status = 'pending'): string {
     return add_query_arg(['page' => PAGE, 'tab' => $status === 'draft' ? 'drafts' : 'pending', 'destination' => $destination, 'pending_page' => $page], admin_url('admin.php'));
 }
@@ -24,7 +14,7 @@ function pending_articles_url(string $destination, int $page = 1, string $status
 function pending_articles_screen(string $status = 'pending'): void {
     $drafts = $status === 'draft';
     $sites = sites();
-    $destination = is_string($_GET['destination'] ?? null) ? sanitize_key($_GET['destination']) : ($drafts ? 'all-outlets' : default_pending_destination($sites));
+    $destination = is_string($_GET['destination'] ?? null) ? sanitize_key($_GET['destination']) : 'all-outlets';
     $page = is_scalar($_GET['pending_page'] ?? null) ? max(1, min(10000, absint($_GET['pending_page']))) : 1;
     echo '<section class="grit-panel"><h2>' . ($drafts ? 'Drafts' : 'Pending articles') . '</h2>';
     if (!$sites) {
@@ -46,10 +36,12 @@ function pending_articles_screen(string $status = 'pending'): void {
     if ($destination === 'all-outlets') {
         printf('<div data-grit-pending-outlets data-status="%s" data-url="%s" data-nonce="%s">',
             esc_attr($status), esc_url(admin_url('admin-ajax.php')), esc_attr(wp_create_nonce('grit_pending_outlet')));
-        foreach ($groups as $accounts) {
-            $account = default_pending_destination($accounts) ?: (string) array_key_first($accounts);
-            printf('<section class="grit-panel"><h3>%s</h3><div data-account="%s" aria-live="polite"><p>Waiting to check…</p></div></section>',
-                esc_html($accounts[$account]['label']), esc_attr($account));
+        echo '<p class="grit-signal" role="status" data-grit-outlet-progress></p>
+            <details hidden data-grit-outlet-report><summary>Outlet check details</summary><ul></ul></details>';
+        foreach (default_outlet_accounts($sites) as $site) {
+            $account = (string) array_search($site, $sites, true);
+            printf('<section class="grit-panel" hidden><h3>%s</h3><div data-account="%s" data-label="%s"></div></section>',
+                esc_html($site['label']), esc_attr($account), esc_attr($site['label']));
         }
         echo '</div><noscript><p>Enable JavaScript to check all outlets, or choose an individual account above.</p></noscript>';
     } elseif (isset($sites[$destination])) {
@@ -69,11 +61,11 @@ function load_pending_outlet(): void {
         wp_send_json_error('This outlet is no longer connected.', 404);
     }
     ob_start();
-    pending_outlet_posts($destination, $site, 1, true, input('status') === 'draft' ? 'draft' : 'pending');
-    wp_send_json_success(ob_get_clean());
+    $count = pending_outlet_posts($destination, $site, 1, true, input('status') === 'draft' ? 'draft' : 'pending');
+    wp_send_json_success(['html' => ob_get_clean(), 'count' => $count]);
 }
 
-function pending_outlet_posts(string $destination, array $site, int $page, bool $all = false, string $status = 'pending'): void {
+function pending_outlet_posts(string $destination, array $site, int $page, bool $all = false, string $status = 'pending'): ?int {
     $size = 20;
     $posts = request($site, 'posts', query: [
         'status' => $status, 'context' => 'edit', 'per_page' => $size + 1, 'offset' => ($page - 1) * $size,
@@ -81,7 +73,7 @@ function pending_outlet_posts(string $destination, array $site, int $page, bool 
     ], namespace: 'wp/v2', timeout: $all ? 8 : 25);
     if (is_wp_error($posts) || !is_array($posts) || !array_is_list($posts)) {
         echo '<p>' . esc_html(is_wp_error($posts) ? $posts->get_error_message() : 'The destination did not return a list of posts.') . '</p>';
-        return;
+        return null;
     }
 
     if (!$posts) {
@@ -99,11 +91,12 @@ function pending_outlet_posts(string $destination, array $site, int $page, bool 
                 'list_status' => $status, 'pending_page' => $page, 'pending_scope' => $all ? 'all-outlets' : ''], admin_url('admin-post.php'));
             printf('<li class="grit-result-row"><div class="grit-result-main"><h3>%s</h3><small>%s</small></div>
                 <div class="grit-result-side"><span class="grit-status" data-state="%s">%s</span>
-                <div class="grit-result-actions"><a class="button" href="%s">Edit and resend</a>',
+                <div class="grit-result-actions"><a class="button" href="%s">%s</a>',
                 esc_html($title), esc_html($modified ? 'Edited ' . wp_date(get_option('date_format'), $modified) : $site['label']),
                 $status === 'draft' ? 'draft' : 'pending-review', $status === 'draft' ? 'Draft' : 'Pending review',
-                esc_url(wp_nonce_url($url, 'grit_open_pending_' . $destination . '_' . $id)));
-            post_actions_link($destination, $id);
+                esc_url(wp_nonce_url($url, 'grit_open_pending_' . $destination . '_' . $id)),
+                $status === 'draft' ? 'Edit' : 'Edit and resend');
+            post_actions_link($destination, $id, $status === 'draft');
             echo '</div></div></li>';
         }
         echo '</ul>';
@@ -117,6 +110,7 @@ function pending_outlet_posts(string $destination, array $site, int $page, bool 
             $all ? 'More from this outlet' : 'Next page');
     }
     echo '</nav>';
+    return min(count($posts), $size);
 }
 
 function open_pending_article(): void {

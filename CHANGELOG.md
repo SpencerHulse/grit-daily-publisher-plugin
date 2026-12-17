@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.44
+
+- Default Drafts and Pending to all outlets, hide successful empty results, and report outlet coverage.
+- Simplify Drafts to Edit and Trash actions.
+
 ## 0.8.43
 
 - Add a Drafts tab that reads drafts directly from connected outlets.
