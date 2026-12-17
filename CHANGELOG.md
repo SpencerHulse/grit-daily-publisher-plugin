@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.40
+
+- Retry the requested publish or schedule status on the same post when an outlet initially saves a new article as a draft.
+- Use editorial status labels when an outlet still returns a different status.
+
 ## 0.8.39
 
 - Apply edits made in the article body and send article revisions immediately after saving. Preserve intentional opening headings during edits.

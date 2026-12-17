@@ -297,7 +297,41 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         }
         return delivery_stage_error($error, 'post');
     }
-    return save_delivery_result($key, $receipt, (int) $response->get_data()['id']);
+    $id = (int) $response->get_data()['id'];
+    if (!$remote_id && in_array($fields['status'], ['publish', 'future'], true)) {
+        retry_initial_draft_status($id, $fields, $operation);
+    }
+    return save_delivery_result($key, $receipt, $id);
+}
+
+function retry_initial_draft_status(int $id, array $fields, string $operation): void {
+    global $wpdb;
+    $lock = 'grit-post-' . substr(hash('sha256', $wpdb->posts . ':' . $id), 0, 48);
+    if (!lock_delivery($lock)) {
+        return;
+    }
+    try {
+        clean_post_cache($id);
+        if (get_post_status($id) !== 'draft' || get_post_meta($id, '_grit_operation', true) !== $operation) {
+            return;
+        }
+        $status = ['status' => $fields['status']];
+        if ($status['status'] === 'future') {
+            if (strtotime($fields['date_gmt'] . ' UTC') <= time() + MINUTE_IN_SECONDS) {
+                return;
+            }
+            $status['date_gmt'] = $fields['date_gmt'];
+        }
+
+        // Some sites save new REST posts as drafts. Use the normal REST update path
+        // once so WordPress still enforces permissions and editorial workflow rules.
+        $update = new \WP_REST_Request('POST', '/wp/v2/posts/' . $id);
+        $update->set_url_params(['id' => $id]);
+        $update->set_body_params($status);
+        rest_do_request($update);
+    } finally {
+        unlock_delivery($lock);
+    }
 }
 
 function delivery_version_matches(int $id, $version): bool {

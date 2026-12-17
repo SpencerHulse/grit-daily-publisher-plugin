@@ -19,8 +19,9 @@ function record_remote_post(array $job, array $site, array $post): array {
     unset($job['status_error']);
     if ($requested !== '' && $requested !== $job['remote_status'] &&
         !($requested === 'future' && $job['remote_status'] === 'publish')) {
-        $job['status_error'] = sprintf('Requested %s, but the destination returned %s. Use Change status to correct it.',
-            $requested === 'publish' ? 'Published' : $requested, $job['remote_status']);
+        $labels = ['publish' => 'Published', 'future' => 'Scheduled', 'draft' => 'Draft', 'pending' => 'Pending review'];
+        $job['status_error'] = sprintf('Requested %s, but the outlet kept this post as %s. Review it on the outlet or use Change status in the dashboard.',
+            $labels[$requested] ?? $requested, $labels[$job['remote_status']] ?? $job['remote_status']);
     }
     $job['link'] = esc_url_raw($post['link'] ?? '', ['http', 'https']);
     if (array_key_exists('apple_news_enabled', $post)) {
