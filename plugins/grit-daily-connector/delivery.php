@@ -525,6 +525,30 @@ function apply_document_media(array $post, array $document, string $key, array &
     return $post;
 }
 
+function resize_article_upload(array $upload): array {
+    $path = $upload['file'] ?? '';
+    if (!$path || !in_array($upload['type'] ?? '', inline_image_mimes(), true)) {
+        return $upload;
+    }
+    $size = wp_getimagesize($path);
+    if (!$size || max($size[0], $size[1]) <= 1500) {
+        return $upload;
+    }
+
+    // Work on the new upload before WordPress generates attachment metadata and thumbnails.
+    $editor = wp_get_image_editor($path);
+    if (!is_wp_error($editor) && !is_wp_error($editor->maybe_exif_rotate()) &&
+        !is_wp_error($editor->resize(1500, 1500, false))) {
+        $saved = $editor->save($path, $upload['type']);
+        if (!is_wp_error($saved) && $saved['path'] === $path && max($saved['width'], $saved['height']) <= 1500) {
+            clearstatcache(true, $path);
+            return $upload;
+        }
+    }
+    wp_delete_file($path);
+    return ['error' => 'The outlet could not resize this article image to 1500 pixels.'];
+}
+
 function rest_write_with_meta(\WP_REST_Request $write, string $type, array $meta): \WP_REST_Response {
     $hook = 'rest_pre_insert_' . $type;
     $prepare = static function ($prepared, $request) use ($write, $meta) {
@@ -534,9 +558,16 @@ function rest_write_with_meta(\WP_REST_Request $write, string $type, array $meta
         return $prepared;
     };
     add_filter($hook, $prepare, 10, 2);
+    $resize = __NAMESPACE__ . '\resize_article_upload';
+    if ($type === 'attachment') {
+        add_filter('wp_handle_upload', $resize);
+    }
     try {
         return rest_do_request($write);
     } finally {
+        if ($type === 'attachment') {
+            remove_filter('wp_handle_upload', $resize);
+        }
         remove_filter($hook, $prepare, 10);
     }
 }

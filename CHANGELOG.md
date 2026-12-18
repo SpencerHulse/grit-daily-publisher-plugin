@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.48
+
+- Resize new article images proportionally to a maximum of 1,500 pixels on the longest side at the destination.
+
 ## 0.8.47
 
 - Support 25 images and 15 MB per document across import, preview and delivery, with up to 5 MB per image.
