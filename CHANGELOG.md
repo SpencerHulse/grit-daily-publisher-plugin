@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.53
+
+- Open submission bodies in Visual mode by default. Switch between Visual and HTML in each batch review, loading the editor only when needed. Preview pasted HTML without overwriting source edits.
+
 ## 0.8.52
 
 - Find accounts by exact email across connected outlets and update selected bios and headshots. Each outlet rechecks both email and account ID. Requires both plugins at 0.8.52.

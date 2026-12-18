@@ -450,8 +450,15 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
         echo '<p class="description">The first embedded image will be featured unless you choose a replacement. The remaining document images appear at their markers in the article body.</p>';
     }
     echo '<p class="description">Featured images can be up to 20 MB before resizing and 5 MB afterward. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
-    printf('<details class="grit-destination-options"><summary>Review article body</summary><p class="grit-field"><label><span>Article body (HTML)</span><textarea rows="8" name="%s[body]">%s</textarea></label></p></details>',
-        esc_attr($prefix), esc_textarea(clean_batch_document_markup($saved['body'] ?? $record->post_content)));
+    wp_enqueue_editor();
+    printf('<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary>
+        <div class="grit-body-modes" role="group" aria-label="Article body view" hidden>
+            <button type="button" class="button" aria-pressed="true">Visual</button>
+            <button type="button" class="button" aria-pressed="false">HTML</button>
+        </div>
+        <textarea aria-label="Article body HTML" rows="16" name="%s[body]" spellcheck="false">%s</textarea>
+        <div hidden><textarea id="grit_visual_%d" aria-label="Visual article body"></textarea></div></details>',
+        esc_attr($prefix), esc_textarea(clean_batch_document_markup($saved['body'] ?? $record->post_content)), $id);
     printf('<button type="button" class="button" data-grit-preview="%d">Preview article</button> ', $id);
     printf('<button type="submit" class="button" name="discard" value="%d" formnovalidate>Remove from batch</button></div></details>', $id);
 }

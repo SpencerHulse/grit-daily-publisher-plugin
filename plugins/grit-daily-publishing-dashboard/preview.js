@@ -24,7 +24,8 @@
             const scope = button.closest(id ? '.grit-batch-article' : 'form');
             const prefix = id ? 'articles[' + id + ']' : '';
             const field = name => scope.querySelector('[name="' + (id ? prefix + '[' + name + ']' : name) + '"]');
-            if (!id) window.tinymce?.get('grit_content')?.save();
+            const editor = !id && window.tinymce?.get('grit_content');
+            if (editor && !editor.isHidden()) editor.save();
             const image = scope.querySelector('[name="' + (id ? 'images[' + id + ']' : 'image') + '"]');
             const data = new FormData();
             for (const [name, value] of Object.entries({

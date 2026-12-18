@@ -1140,3 +1140,21 @@
 }
 .grit-dashboard .grit-author-row span { margin-left: auto; color: var(--grit-accent); }
 .grit-dashboard .grit-author-row:hover { background: var(--grit-tint); }
+
+.grit-dashboard .grit-body-editor [hidden] { display: none !important; }
+.grit-dashboard .grit-body-modes {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    margin: 10px 0 6px;
+}
+.grit-dashboard .grit-body-modes button[aria-pressed="true"] {
+    background: var(--grit-accent);
+    border-color: var(--grit-accent);
+    color: white;
+}
+.grit-dashboard .grit-body-editor > textarea {
+    width: 100%;
+    font: 14px/1.6 monospace;
+    padding: 14px;
+}
