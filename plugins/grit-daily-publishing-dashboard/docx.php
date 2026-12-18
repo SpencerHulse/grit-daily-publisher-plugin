@@ -49,7 +49,7 @@ function docx_relationships(\ZipArchive $zip): array {
     return [$paths, $links];
 }
 
-function read_docx(string $path, bool $legacy_order = false, bool $capture_captions = false, bool $legacy_inline_captions = false) {
+function read_docx(string $path, bool $legacy_order = false, bool $capture_captions = false, bool $legacy_inline_captions = false, int $caption_mode = 1) {
     if (!class_exists('ZipArchive') || !class_exists('DOMDocument')) {
         return new \WP_Error('grit_docx', 'DOCX import requires PHP ZIP and DOM.');
     }
@@ -62,7 +62,7 @@ function read_docx(string $path, bool $legacy_order = false, bool $capture_capti
         if (!$xml) {
             return new \WP_Error('grit_docx', 'The Word document has unreadable or oversized content.');
         }
-        return docx_article($zip, $xml, $legacy_order, $capture_captions, $legacy_inline_captions);
+        return docx_article($zip, $xml, $legacy_order, $capture_captions, $legacy_inline_captions, $caption_mode);
     } finally {
         $zip->close();
     }
@@ -86,7 +86,7 @@ function docx_is_visible(\DOMNode $node, \DOMNode $scope, \DOMXPath $xpath): boo
     return true;
 }
 
-function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, bool $capture_captions, bool $legacy_inline_captions) {
+function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, bool $capture_captions, bool $legacy_inline_captions, int $caption_mode = 1) {
     $xpath = new \DOMXPath($doc);
     $strict = $doc->documentElement?->namespaceURI === 'http://purl.oclc.org/ooxml/wordprocessingml/main';
     $namespaces = [
@@ -209,11 +209,20 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
         if ($open_link !== '') {
             $text .= '</a>';
         }
-        if ($capture_captions && $previous_image && !$paragraph_image && strcasecmp($style, 'Caption') === 0) {
-            $caption = sanitize_text_field(html_entity_decode(wp_strip_all_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-            if ($caption !== '') {
+        $plain = sanitize_text_field(html_entity_decode(wp_strip_all_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if ($capture_captions && $previous_image && !$paragraph_image && $plain !== '' &&
+            (!$caption_mode || $previous_image['parent']->isSameNode($paragraph->parentNode))) {
+            $explicit = strcasecmp($style, 'Caption') === 0;
+            $credit = preg_match('/^(?:(?:image|photo|picture) (?:credit(?:s)?|courtesy|source)|credit(?:s)?|source)\s*:|^courtesy of\b/iu', $plain);
+            $ordinary = $caption_mode && !$legacy_order && $element === 'p' && !docx_paragraph_list($paragraph, $xpath, $definitions);
+            if ($explicit || ($caption_mode && $ordinary && ($credit || $caption_mode === 2))) {
                 $key = $previous_image['key'];
-                $assets[$key]['caption'] = $assets[$key]['caption'] ?? $caption;
+                if (!isset($assets[$key]['caption'])) {
+                    $assets[$key]['caption'] = $plain;
+                    if ($caption_mode && str_contains($text, '<a ')) {
+                        $assets[$key]['caption_html'] = wp_kses($text, ['a' => ['href' => true], 'em' => [], 'strong' => []]);
+                    }
+                }
                 if ($previous_image['inline'] && $legacy_inline_captions) {
                     $assets[$key]['body_caption'] = true;
                 } else {
@@ -231,7 +240,11 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
                 ];
             }
         }
-        $previous_image = $paragraph_image;
+        if ($paragraph_image) {
+            $previous_image = $paragraph_image + ['parent' => $paragraph->parentNode];
+        } elseif (!$caption_mode || $plain !== '') {
+            $previous_image = null;
+        }
     }
     if (!$legacy_order) {
         foreach ($xpath->query('/w:document/w:body//a:blip/@r:embed | /w:document/w:body//v:imagedata/@r:id |
@@ -265,7 +278,8 @@ function read_stored_docx(array $source) {
     }
     try {
         $doc = file_put_contents($temporary, $bytes) === strlen($bytes) ?
-            read_docx($temporary, empty($source['docx_layout']), !empty($source['docx_captions']), (int) ($source['docx_layout'] ?? 0) < 3) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
+            read_docx($temporary, empty($source['docx_layout']), !empty($source['docx_captions']), (int) ($source['docx_layout'] ?? 0) < 3,
+                (int) ($source['docx_layout'] ?? 0) >= 4 ? (!empty($source['caption_next_line']) ? 2 : 1) : 0) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
     } finally {
         unlink($temporary);
     }
@@ -301,6 +315,7 @@ function document_media_for_delivery(int $record, string $content, bool $has_rep
         }
         if (isset($captions[$key])) {
             $asset['caption'] = $captions[$key];
+            unset($asset['caption_html']);
         } elseif ($caption !== '' && empty($asset['caption'])) {
             $asset['caption'] = $caption;
         }

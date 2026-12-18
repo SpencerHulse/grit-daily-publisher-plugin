@@ -21,7 +21,8 @@
             status.textContent = 'Importing ' + (index + 1) + ' of ' + links.length + ' documents…';
             try {
                 const response = await fetch(window.ajaxurl, {
-                    method: 'POST', body: new URLSearchParams({action: 'grit_import_google_doc', nonce: form.dataset.gritNonce, link}),
+                    method: 'POST', body: new URLSearchParams({action: 'grit_import_google_doc', nonce: form.dataset.gritNonce, link,
+                        caption_next_line: form.elements.caption_next_line?.checked ? '1' : '0'}),
                 });
                 const result = await response.json();
                 if (!response.ok || !result.success) {

@@ -123,7 +123,7 @@ function receive_inline_image(\WP_REST_Request $request) {
     }
 }
 
-function apply_attachment_captions(string $html, array $captions): string {
+function apply_attachment_captions(string $html, array $captions, bool $formatted = false): string {
     if (!$captions) {
         return $html;
     }
@@ -132,7 +132,7 @@ function apply_attachment_captions(string $html, array $captions): string {
 REGEX;
     $pattern = '~\[caption\b[^\]]*\].*?\[/caption\]|<figure\b[^>]*>.*?</figure>|<a\b[^>]*>\s*(' .
         $image . ')\s*</a>|(' . $image . ')~is';
-    $html = preg_replace_callback($pattern, static function (array $match) use ($captions): string {
+    $html = preg_replace_callback($pattern, static function (array $match) use ($captions, $formatted): string {
         $image = ($match[1] ?? '') ?: ($match[2] ?? '');
         if ($image === '') {
             return $match[0];
@@ -148,7 +148,7 @@ REGEX;
         if ($width < 1) {
             return $match[0];
         }
-        $caption = str_replace(['[', ']'], ['&#91;', '&#93;'], esc_html($captions[$attachment]));
+        $caption = str_replace(['[', ']'], ['&#91;', '&#93;'], $formatted ? $captions[$attachment] : esc_html($captions[$attachment]));
         return sprintf('[caption id="attachment_%d" width="%d"]%s %s[/caption]', $attachment, $width, $match[0], $caption);
     }, $html) ?? $html;
     return preg_replace('~<p>\s*(\[caption\b[^\]]*\](?:(?!\[/caption\]).)*\[/caption\])\s*</p>~is', '$1', $html) ?? $html;

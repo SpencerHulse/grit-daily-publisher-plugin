@@ -10,6 +10,7 @@ function google_docs_import_form(int $remaining): void {
         esc_attr(wp_create_nonce('grit_import_google_doc')), $remaining);
     echo '<p>Paste one Google Docs share link per line. Set each document to Anyone with the link can view and allow downloads.</p>';
     echo '<p class="grit-field"><label><span>Google Docs share links</span><textarea rows="4" name="links" required></textarea></label></p>';
+    caption_next_line_field();
     echo '<button type="submit" class="button button-primary">Import Google Docs for review</button> <a href="" data-grit-google-review hidden>Open imported drafts</a>';
     echo '<p aria-live="polite" data-grit-google-status></p><ul data-grit-google-errors></ul></form>';
 }
@@ -115,7 +116,7 @@ function import_google_doc_ajax(): void {
     }
     try {
         $record = file_put_contents($path, $bytes) === strlen($bytes) ?
-            save_batch_document(['name' => 'google-doc.docx', 'path' => $path, 'bytes' => $bytes], $share['id']) :
+            save_batch_document(['name' => 'google-doc.docx', 'path' => $path, 'bytes' => $bytes], $share['id'], input('caption_next_line') === '1') :
             new \WP_Error('grit_google_file', 'WordPress could not save the temporary export.');
     } finally {
         unlink($path);

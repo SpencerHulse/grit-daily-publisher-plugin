@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.45
+
+- Import image credit lines as captions and preserve links in uploaded image captions.
+- Add an optional first-paragraph caption setting to Word and Google Docs imports.
+
 ## 0.8.44
 
 - Default Drafts and Pending to all outlets, hide successful empty results, and report outlet coverage.

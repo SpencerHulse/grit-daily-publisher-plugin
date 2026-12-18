@@ -34,10 +34,15 @@ function batch_upload(string $field, int $index, int $limit) {
     return ['name' => sanitize_file_name($file['name'][$index] ?? ''), 'path' => $path, 'bytes' => $bytes];
 }
 
-function batch_document(array $file) {
+function caption_next_line_field(): void {
+    echo '<p><label class="grit-check"><input type="checkbox" name="caption_next_line" value="1">
+        Use the first text paragraph below each image as its caption</label></p>';
+}
+
+function batch_document(array $file, bool $caption_next_line = false) {
     $extension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
     if ($extension === 'docx') {
-        $doc = read_docx($file['path'], capture_captions: true);
+        $doc = read_docx($file['path'], capture_captions: true, caption_mode: $caption_next_line ? 2 : 1);
         if (is_wp_error($doc)) {
             return $doc;
         }
@@ -84,8 +89,8 @@ function batch_image_captions($input): array {
     return $captions;
 }
 
-function save_batch_document(array $file, string $google_id = '') {
-    $document = batch_document($file);
+function save_batch_document(array $file, string $google_id = '', bool $caption_next_line = false) {
+    $document = batch_document($file, $caption_next_line);
     if (is_wp_error($document)) {
         return $document;
     }
@@ -97,7 +102,7 @@ function save_batch_document(array $file, string $google_id = '') {
     try {
         $source = [
             'name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'], 'image_labels' => $document['image_labels'],
-            'docx_layout' => 3, 'docx_captions' => true,
+            'docx_layout' => 4, 'docx_captions' => true, 'caption_next_line' => $caption_next_line,
         ];
         $meta = [];
         if ($google_id !== '') {
@@ -137,7 +142,7 @@ function import_batch(): void {
     $errors = [];
     foreach (array_keys($names) as $index) {
         $file = batch_upload('documents', (int) $index, BATCH_DOCUMENT_LIMIT);
-        $record = is_array($file) ? save_batch_document($file) : $file;
+        $record = is_array($file) ? save_batch_document($file, caption_next_line: input('caption_next_line') === '1') : $file;
         if (!is_int($record)) {
             $errors[] = sanitize_file_name($names[$index]) . ': ' .
                 (is_wp_error($record) ? $record->get_error_message() : 'No file received.');
@@ -354,6 +359,7 @@ function batch_screen(): void {
         form('grit_import_batch');
         echo '<p class="grit-field"><label><span>Word or text documents</span><input type="file" name="documents[]" accept=".docx,.txt" multiple required></label></p>';
         echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 5 MB, subject to your WordPress upload limit.</p>';
+        caption_next_line_field();
         submit_button('Import for review');
         echo '</form>';
         google_docs_import_form(BATCH_LIMIT - count($drafts));

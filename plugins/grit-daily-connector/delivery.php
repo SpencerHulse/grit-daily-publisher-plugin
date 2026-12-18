@@ -421,7 +421,7 @@ function operation_attachment(array $image, string $key, array &$receipt, string
             $params['alt_text'] = sanitize_text_field($image['alt']);
         }
         if (isset($image['caption'])) {
-            $params['caption'] = sanitize_text_field($image['caption']);
+            $params['caption'] = !empty($image['caption_html']) ? document_caption_markup($image) : sanitize_text_field($image['caption']);
         }
         $upload->set_body_params($params);
         $result = rest_write_with_meta($upload, 'attachment', ['_grit_operation' => $operation]);
@@ -447,6 +447,13 @@ function operation_attachment(array $image, string $key, array &$receipt, string
         return delivery_error('grit_storage', 'Could not save the uploaded attachment ID.', 503);
     }
     return $attachment;
+}
+
+function document_caption_markup(array $image): string {
+    $html = $image['caption_html'] ?? '';
+    return is_string($html) && $html !== ''
+        ? wp_kses($html, ['a' => ['href' => true], 'em' => [], 'strong' => []])
+        : esc_html(sanitize_text_field($image['caption'] ?? ''));
 }
 
 function apply_document_media(array $post, array $document, string $key, array &$receipt, string $operation) {
@@ -494,7 +501,7 @@ function apply_document_media(array $post, array $document, string $key, array &
     $credits = [];
     foreach (array_intersect_key($assets, $used) as $slot => $image) {
         if (empty($image['body_caption']) && !empty($image['caption'])) {
-            $credits[$attachments[$slot]] = sanitize_text_field($image['caption']);
+            $credits[$attachments[$slot]] = document_caption_markup($image);
         }
     }
     $tags = new \WP_HTML_Tag_Processor($post['content']);
@@ -514,7 +521,7 @@ function apply_document_media(array $post, array $document, string $key, array &
         $tags->remove_attribute('srcset');
         $tags->remove_attribute('sizes');
     }
-    $post['content'] = apply_attachment_captions($tags->get_updated_html(), $credits);
+    $post['content'] = apply_attachment_captions($tags->get_updated_html(), $credits, formatted: true);
     return $post;
 }
 
