@@ -108,3 +108,89 @@ add_filter('get_avatar_data', static function (array $args, $identity): array {
     }
     return $args;
 }, 10, 2);
+
+add_action('rest_api_init', static function () {
+    register_rest_route('grit-daily/v1', '/authors/directory', [
+        'methods' => 'GET',
+        'permission_callback' => __NAMESPACE__ . '\can_manage_authors',
+        'callback' => __NAMESPACE__ . '\author_directory',
+    ]);
+    register_rest_route('grit-daily/v1', '/authors/(?P<id>[1-9][0-9]*)', [
+        'methods' => 'GET,POST',
+        'permission_callback' => __NAMESPACE__ . '\can_manage_authors',
+        'callback' => __NAMESPACE__ . '\author_profile',
+    ]);
+});
+
+function can_manage_authors() {
+    return current_user_can('manage_options') && current_user_can('list_users') && current_user_can('edit_users')
+        ? true : delivery_error('grit_author_permission', 'Administrator access is required to manage authors.', 403);
+}
+
+function author_directory(\WP_REST_Request $request): array {
+    $term = str_replace('*', '', sanitize_text_field($request->get_param('term') ?? ''));
+    $page = max(1, (int) $request->get_param('pg'));
+    $args = [
+        'role' => 'author', 'number' => 20, 'paged' => $page,
+        'orderby' => ['display_name' => 'ASC', 'ID' => 'ASC'],
+    ];
+    if ($term !== '') {
+        $args['search'] = '*' . $term . '*';
+        $args['search_columns'] = ['display_name', 'user_login'];
+    }
+    $query = new \WP_User_Query($args);
+    $items = [];
+    foreach ($query->get_results() as $user) {
+        if (editable_author($user)) {
+            $items[] = ['id' => $user->ID, 'name' => $user->display_name, 'login' => $user->user_login];
+        }
+    }
+    return ['items' => $items, 'more' => $page * 20 < $query->get_total()];
+}
+
+function editable_author($user): bool {
+    return $user && array_values($user->roles) === ['author'] && current_user_can('edit_user', $user->ID)
+        && !user_can($user, 'manage_options') && !user_can($user, 'edit_users');
+}
+
+function author_profile(\WP_REST_Request $request) {
+    $id = (int) $request->get_url_params()['id'];
+    $user = get_userdata($id);
+    if (!editable_author($user)) {
+        return delivery_error('grit_author_permission', 'Select an editable Author account.', 403);
+    }
+    if ($request->get_method() !== 'POST') {
+        return ['id' => $id, 'name' => $user->display_name, 'login' => $user->user_login,
+            'email' => $user->user_email, 'bio' => $user->description,
+            'headshot' => wp_get_attachment_image_url((int) get_user_meta($id, '_grit_author_headshot', true), 'thumbnail')];
+    }
+    $data = $request->get_json_params();
+    $name = sanitize_text_field($data['name'] ?? '');
+    $email = $data['email'] ?? '';
+    if ($name === '' || !is_string($email) || !is_email($email) || !is_string($data['bio'] ?? null)) {
+        return delivery_error('grit_author_invalid', 'Enter a display name and valid email address.', 400);
+    }
+    $owner = email_exists($email);
+    if ($owner && $owner !== $id) {
+        return delivery_error('grit_author_exists', 'That email belongs to another account.', 409);
+    }
+    $attachment = isset($data['headshot']) ? create_author_headshot($data['headshot'], $name) : 0;
+    if (is_wp_error($attachment)) {
+        return $attachment;
+    }
+    $updates = ['ID' => $id, 'display_name' => wp_slash($name), 'user_email' => $email];
+    if ($data['bio'] !== $user->description) {
+        $updates['description'] = wp_slash(wp_kses_post($data['bio']));
+    }
+    $result = wp_update_user($updates);
+    if (is_wp_error($result)) {
+        if ($attachment) {
+            wp_delete_attachment($attachment, true);
+        }
+        return $result;
+    }
+    if ($attachment) {
+        update_user_meta($id, '_grit_author_headshot', $attachment);
+    }
+    return ['id' => $id, 'name' => get_userdata($id)->display_name];
+}

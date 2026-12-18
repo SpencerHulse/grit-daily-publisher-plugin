@@ -1062,3 +1062,79 @@
     font-size: 12px;
     font-weight: 400;
 }
+
+.grit-dashboard .grit-author-modes {
+    display: inline-flex;
+    padding: 4px;
+    background: var(--grit-tint);
+    border-radius: 9px;
+    margin-bottom: 12px;
+}
+.grit-dashboard .grit-author-modes a {
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--grit-muted);
+}
+.grit-dashboard .grit-author-modes [aria-current] {
+    background: var(--grit-surface);
+    color: var(--grit-accent);
+    box-shadow: 0 1px 4px #18263a20;
+}
+.grit-dashboard .grit-author-form .grit-outlet-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 8px;
+    margin: 10px 0 22px;
+}
+.grit-dashboard .grit-author-form fieldset { min-width: 0; }
+.grit-dashboard .grit-author-form .grit-outlet-grid p {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    min-width: 0;
+}
+.grit-dashboard .grit-author-form .grit-outlet-grid label {
+    display: flex;
+    flex: 1;
+    gap: 10px;
+    min-height: 44px;
+    padding: 10px 12px;
+    line-height: 1.4;
+}
+.grit-dashboard .grit-author-form .grit-outlet-grid input { margin: 0; flex: none; }
+.grit-dashboard .grit-author-form .grit-outlet-grid label:hover { border-color: var(--grit-accent); }
+.grit-dashboard .grit-author-form .grit-outlet-grid label:has(:checked) {
+    background: #edf1ff;
+    color: var(--grit-accent-hover);
+}
+.grit-dashboard .grit-author-editor { max-width: 850px; }
+.grit-dashboard .grit-author-picker {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 12px 0 24px;
+}
+.grit-dashboard .grit-author-picker label {
+    display: grid;
+    gap: 6px;
+    flex: 1 1 220px;
+    min-width: 0;
+    font-weight: 600;
+}
+.grit-dashboard .grit-author-picker :is(select,input,button) { min-height: 40px; width: 100%; min-width: 0; }
+.grit-dashboard .grit-author-picker button { width: auto; }
+.grit-dashboard .grit-author-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 10px;
+    border-top: 1px solid var(--grit-rule);
+    color: var(--grit-muted);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+.grit-dashboard .grit-author-row span { margin-left: auto; color: var(--grit-accent); }
+.grit-dashboard .grit-author-row:hover { background: var(--grit-tint); }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.50
+
+- Keep destination checkboxes aligned when outlet names wrap.
+- Search and edit individual Author profiles on connected sites with Connector 0.8.50.
+
 ## 0.8.49
 
 - Resize article images before applying delivery limits. Accept source documents up to 40 MB and source images up to 20 MB, subject to hosting limits.
