@@ -163,10 +163,10 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
                         return new \WP_Error('grit_docx_image', 'An embedded Word image could not be found.');
                     }
                     if (!isset($keys[$path])) {
-                        $bytes = docx_part($zip, $path, 5 * MB_IN_BYTES - $total);
+                        $bytes = docx_part($zip, $path, min(5 * MB_IN_BYTES, BATCH_DOCUMENT_LIMIT - $total));
                         $type = $bytes ? (@getimagesizefromstring($bytes)['mime'] ?? '') : '';
-                        if (count($assets) >= 9 || !in_array($type, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
-                            return new \WP_Error('grit_docx_image', 'Use up to nine embedded JPEG, PNG, GIF, or WebP images totaling at most 5 MB.');
+                        if (count($assets) >= 25 || !in_array($type, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
+                            return new \WP_Error('grit_docx_image', 'Use up to 25 embedded JPEG, PNG, GIF, or WebP images up to 5 MB each and 15 MB combined.');
                         }
                         $total += strlen($bytes);
                         $key = 'doc-' . (count($assets) + 1);

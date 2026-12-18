@@ -4,7 +4,7 @@ namespace GritDailyDashboard;
 defined('ABSPATH') || exit;
 
 const BATCH_LIMIT = 10;
-const BATCH_DOCUMENT_LIMIT = 5 * MB_IN_BYTES;
+const BATCH_DOCUMENT_LIMIT = 15 * MB_IN_BYTES;
 const BATCH_BODY_LIMIT = 256 * 1024;
 
 add_action('admin_post_grit_import_batch', __NAMESPACE__ . '\import_batch');
@@ -81,7 +81,7 @@ function batch_image_labels(array $doc): array {
 function batch_image_captions($input): array {
     $captions = [];
     foreach (is_array($input) ? $input : [] as $key => $caption) {
-        if (preg_match('/^doc-[1-9]$/D', (string) $key) && is_string($caption) &&
+        if (preg_match('/^doc-(?:[1-9]|1[0-9]|2[0-5])$/D', (string) $key) && is_string($caption) &&
             ($caption = sanitize_text_field($caption)) !== '') {
             $captions[$key] = $caption;
         }
@@ -358,7 +358,7 @@ function batch_screen(): void {
     if (count($drafts) < BATCH_LIMIT) {
         form('grit_import_batch');
         echo '<p class="grit-field"><label><span>Word or text documents</span><input type="file" name="documents[]" accept=".docx,.txt" multiple required></label></p>';
-        echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 5 MB, subject to your WordPress upload limit.</p>';
+        echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 15 MB with up to 25 embedded images (5 MB each), subject to your WordPress upload limit.</p>';
         caption_next_line_field();
         submit_button('Import for review');
         echo '</form>';

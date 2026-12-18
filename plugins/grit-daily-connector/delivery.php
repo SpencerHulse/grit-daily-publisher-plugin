@@ -459,20 +459,20 @@ function document_caption_markup(array $image): string {
 function apply_document_media(array $post, array $document, string $key, array &$receipt, string $operation) {
     $assets = $document['assets'] ?? [];
     $featured = $document['featured'] ?? '';
-    if (!is_array($assets) || count($assets) > 9 || !is_string($featured) ||
+    if (!is_array($assets) || count($assets) > 25 || !is_string($featured) ||
         ($featured !== '' && !isset($assets[$featured]))) {
         return delivery_error('grit_docx_image', 'Invalid embedded Word image references.', 400);
     }
     $total = 0;
     foreach ($assets as $slot => $image) {
-        if (!is_string($slot) || !preg_match('/^doc-[1-9]$/D', $slot) || !is_array($image) ||
+        if (!is_string($slot) || !preg_match('/^doc-(?:[1-9]|1[0-9]|2[0-5])$/D', $slot) || !is_array($image) ||
             !is_string($image['bytes'] ?? null) || !in_array($image['mime'] ?? '', inline_image_mimes(), true)) {
             return delivery_error('grit_docx_image', 'Invalid embedded Word image.', 400);
         }
         $total += strlen($image['bytes']);
     }
-    if ($total > 4 * (int) ceil(5 * MB_IN_BYTES / 3) + 32) {
-        return delivery_error('grit_docx_image', 'Embedded Word images exceed the 5 MB limit.', 400);
+    if ($total > 4 * (int) ceil(15 * MB_IN_BYTES / 3) + 4 * count($assets)) {
+        return delivery_error('grit_docx_image', 'Embedded Word images exceed the 15 MB limit.', 400);
     }
 
     $tags = new \WP_HTML_Tag_Processor($post['content']);

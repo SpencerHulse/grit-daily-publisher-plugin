@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.47
+
+- Support 25 images and 15 MB per document across import, preview and delivery, with up to 5 MB per image.
+
 ## 0.8.46
 
 - Edit featured and embedded image captions below each image in preview and retain imported credit links.

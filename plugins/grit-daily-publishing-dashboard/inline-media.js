@@ -89,8 +89,8 @@
                 return;
             }
             const size = [...selectedImages.values()].reduce((total, [file]) => total + file.size, 0);
-            if (selectedImages.size > 8 || size > imageLimit) {
-                status.textContent = 'Use up to eight inline images totaling no more than 5 MB per article.';
+            if (selectedImages.size > 25 || size > 15 * 1024 * 1024) {
+                status.textContent = 'Use up to 25 inline images totaling no more than 15 MB per article.';
                 return;
             }
             uploading = true;

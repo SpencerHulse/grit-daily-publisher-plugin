@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.46
+ * Version: 0.8.47
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -35,7 +35,7 @@ add_action('admin_menu', static function () {
         }
         if ($hook === $screen) {
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
-                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.8.39', true);
+                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.8.47', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.28', true);
@@ -526,7 +526,7 @@ function submit(): void {
     if (strlen($raw) > MB_IN_BYTES) {
         finish('paste', 'Keep the article body under 1 MB.');
     }
-    $document = uploaded('document', 2 * MB_IN_BYTES);
+    $document = uploaded('document', BATCH_DOCUMENT_LIMIT);
     $source = $raw;
     $document_title = '';
     $image_count = 0;
@@ -733,7 +733,7 @@ function dispatch_queued_post(int $record, string $id): void {
     }
     $timings['prepare'] = delivery_elapsed_ms($preparing);
     $sending = hrtime(true);
-    $result = $site ? request($site, 'deliver/' . $job['key'], $payload) :
+    $result = $site ? request($site, 'deliver/' . $job['key'], $payload, timeout: isset($payload['document_media']) ? 120 : 25) :
         new \WP_Error('grit_missing', 'Destination was removed.');
     if ($site) {
         $timings['request'] = delivery_elapsed_ms($sending);

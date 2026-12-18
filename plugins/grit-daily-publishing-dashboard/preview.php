@@ -51,7 +51,7 @@ function article_preview_ajax(): void {
         }
         $body = clean_batch_document_markup($body);
     } else {
-        $file = batch_upload('preview_document', 0, 2 * MB_IN_BYTES);
+        $file = batch_upload('preview_document', 0, BATCH_DOCUMENT_LIMIT);
         if (is_wp_error($file)) {
             wp_send_json_error($file->get_error_message(), 400);
         }
