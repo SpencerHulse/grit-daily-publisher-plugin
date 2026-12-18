@@ -168,11 +168,16 @@ function author_profile(\WP_REST_Request $request) {
     if (!is_array($data) || array_diff(array_keys($data), ['bio', 'headshot']) || !is_string($data['bio'] ?? null)) {
         return delivery_error('grit_profile_invalid', 'Only the bio and headshot can be edited. Update the Dashboard to 0.8.51 or later.', 400);
     }
+    return save_profile_fields($user, $data);
+}
+
+function save_profile_fields(\WP_User $user, array $data) {
+    $id = $user->ID;
     $attachment = isset($data['headshot']) ? create_author_headshot($data['headshot'], $user->display_name) : 0;
     if (is_wp_error($attachment)) {
         return $attachment;
     }
-    if ($data['bio'] !== $user->description) {
+    if (isset($data['bio']) && $data['bio'] !== $user->description) {
         $bio = wp_kses_post($data['bio']);
         if ($bio !== $user->description && !update_user_meta($id, 'description', wp_slash($bio))) {
             if ($attachment) {
@@ -186,4 +191,38 @@ function author_profile(\WP_REST_Request $request) {
         return delivery_error('grit_profile_photo', 'Check the bio. The headshot could not be saved.', 500);
     }
     return ['id' => $id, 'name' => $user->display_name];
+}
+
+add_action('rest_api_init', static function () {
+    foreach (['match', 'sync'] as $operation) {
+        register_rest_route('grit-daily/v1', '/authors/' . $operation, [
+            'methods' => 'POST',
+            'permission_callback' => __NAMESPACE__ . '\can_manage_authors',
+            'callback' => static fn($request) => profile_by_email($request, $operation === 'sync'),
+        ]);
+    }
+});
+
+function profile_by_email(\WP_REST_Request $request, bool $save) {
+    $data = $request->get_json_params();
+    $email = $data['email'] ?? '';
+    if (!is_string($email) || !is_email($email)) {
+        return delivery_error('grit_profile_email', 'Enter a valid email address.', 400);
+    }
+    $user = get_user_by('email', $email);
+    if (!editable_author($user) || strcasecmp($email, $user->user_email) !== 0) {
+        return ['matched' => false];
+    }
+    if (!$save) {
+        return ['matched' => true, 'id' => $user->ID, 'name' => $user->display_name, 'login' => $user->user_login];
+    }
+    if (($data['id'] ?? null) !== $user->ID) {
+        return ['matched' => false];
+    }
+    if (array_diff(array_keys($data), ['email', 'id', 'bio', 'headshot']) ||
+        (!isset($data['headshot']) && !isset($data['bio'])) ||
+        (isset($data['bio']) && (!is_string($data['bio']) || trim(wp_kses_post($data['bio'])) === ''))) {
+        return delivery_error('grit_profile_invalid', 'Provide a bio or headshot.', 400);
+    }
+    return save_profile_fields($user, $data);
 }

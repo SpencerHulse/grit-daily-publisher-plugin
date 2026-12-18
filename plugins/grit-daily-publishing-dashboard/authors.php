@@ -8,19 +8,24 @@ add_action('wp_ajax_grit_create_author', __NAMESPACE__ . '\create_destination_au
 
 function authors_screen(): void {
     $outlets = default_outlet_accounts(sites());
-    $edit = ($_GET['mode'] ?? '') === 'edit';
+    $mode = in_array($_GET['mode'] ?? '', ['edit', 'sync'], true) ? $_GET['mode'] : '';
     $url = admin_url('admin.php?page=' . PAGE . '&tab=authors');
-    echo '<section class="grit-panel ' . ($edit ? 'grit-author-editor' : 'grit-author-form') . '">';
+    echo '<section class="grit-panel ' . ($mode ? 'grit-author-editor' : 'grit-author-form') . '">';
     echo '<nav class="grit-author-modes" aria-label="Author tools">';
-    foreach (['Create author' => $url, 'Edit profile' => $url . '&mode=edit'] as $label => $href) {
-        printf('<a href="%s"%s>%s</a>', esc_url($href), $edit === ($href !== $url) ? ' aria-current="page"' : '', esc_html($label));
+    foreach (['Create author' => $url, 'Edit profile' => $url . '&mode=edit', 'Update across sites' => $url . '&mode=sync'] as $label => $href) {
+        printf('<a href="%s"%s>%s</a>', esc_url($href), $href === ($mode ? $url . '&mode=' . $mode : $url) ? ' aria-current="page"' : '', esc_html($label));
     }
     echo '</nav>';
     if (!$outlets) {
         echo '<p>Connect a WordPress destination in Settings to manage authors.</p></section>';
         return;
     }
-    if ($edit) {
+    if ($mode === 'sync') {
+        profile_sync_screen($outlets);
+        echo '</section>';
+        return;
+    }
+    if ($mode === 'edit') {
         author_editor($outlets, $url . '&mode=edit');
         echo '</section>';
         return;
@@ -206,4 +211,57 @@ add_action('admin_post_grit_update_author', static function () {
     $payload = destination_author_payload(true);
     $result = is_wp_error($payload) ? $payload : save_destination_author($site, $payload, $id);
     finish("authors&mode=edit&outlet=$group&profile=$id", is_wp_error($result) ? $result->get_error_message() : $result);
+});
+
+function profile_sync_screen(array $outlets): void {
+    echo '<h2>Update across sites</h2><p>Find accounts by exact email on all connected outlets. Review the matches before saving.</p>';
+    echo '<form id="grit-profile-find" class="grit-author-picker" method="post">';
+    wp_nonce_field('grit_profile_sync', '_wpnonce', false);
+    echo '<label>Account email<input type="email" name="email" required></label><button class="button">Find accounts</button></form>';
+    echo '<form id="grit-profile-sync" method="post" hidden><fieldset disabled>';
+    echo '<label><input type="checkbox" data-all> Select all matches</label>';
+    foreach ($outlets as $group => $site) {
+        printf('<label class="grit-author-row"><input type="checkbox" disabled value="%s"><strong>%s</strong><span>Waiting</span></label>', esc_attr($group), esc_html($site['label']));
+    }
+    echo '<p>Leave either field blank to keep its current value on each site.</p>
+        <p class="grit-field"><label><span>New bio</span><textarea name="bio" rows="5"></textarea></label></p>
+        <p class="grit-field"><label><span>New headshot (up to 5 MB)</span><input type="file" name="headshot[0]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>
+        <button class="button button-primary">Update selected accounts</button></fieldset></form>
+        <p id="grit-sync-status" role="status"></p>';
+}
+
+add_action('wp_ajax_grit_profile_sync', static function () {
+    check_ajax_referer('grit_profile_sync', '_wpnonce');
+    if (!current_user_can(CAPABILITY)) {
+        wp_send_json_error('Administrator access required.', 403);
+    }
+    $site = default_outlet_accounts(sites())[sanitize_key(input('outlet'))] ?? null;
+    $email = trim(input('email'));
+    if (!$site || !is_email($email)) {
+        wp_send_json_error('Check the outlet and email address.');
+    }
+    $payload = ['email' => $email];
+    $save = input('operation') === 'save';
+    if ($save) {
+        $fields = destination_author_payload(true);
+        if (is_wp_error($fields)) {
+            wp_send_json_error($fields->get_error_message());
+        }
+        if (trim($fields['bio']) === '') {
+            unset($fields['bio']);
+        }
+        if (!$fields || !absint(input('profile'))) {
+            wp_send_json_error('Choose an account and enter a bio or select a headshot.');
+        }
+        $payload += ['id' => absint(input('profile'))] + $fields;
+    }
+    $result = request($site, $save ? 'authors/sync' : 'authors/match', $payload, timeout: $save ? 60 : 15);
+    if (is_wp_error($result)) {
+        wp_send_json_error($result->get_error_code() === 'rest_no_route' ?
+            'Update Connector to 0.8.52 or later.' : $result->get_error_message());
+    }
+    if ($save && ($result['id'] ?? null) !== $payload['id']) {
+        wp_send_json_error('Update unconfirmed. Check the account and search again.');
+    }
+    wp_send_json_success($result);
 });

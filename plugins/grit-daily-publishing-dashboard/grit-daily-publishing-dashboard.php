@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.51
+ * Version: 0.8.52
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,7 +31,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.50');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.52');
         }
         if ($hook === $screen) {
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
@@ -42,6 +42,7 @@ add_action('admin_menu', static function () {
             }
             if (($_GET['tab'] ?? '') === 'authors') {
                 wp_enqueue_script('grit-author-create', plugins_url('author-create.js', __FILE__), [], '0.8.42', true);
+                wp_enqueue_script('grit-profile-sync', plugins_url('profile-sync.js', __FILE__), [], '0.8.52', true);
             }
             if (($_GET['tab'] ?? '') === 'settings') {
                 wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.41', true);

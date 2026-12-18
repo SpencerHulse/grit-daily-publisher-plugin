@@ -1064,6 +1064,8 @@
 }
 
 .grit-dashboard .grit-author-modes {
+    flex-wrap: wrap;
+    max-width: 100%;
     display: inline-flex;
     padding: 4px;
     background: var(--grit-tint);

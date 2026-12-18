@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.52
+
+- Find accounts by exact email across connected outlets and update selected bios and headshots. Each outlet rechecks both email and account ID. Requires both plugins at 0.8.52.
+
 ## 0.8.51
 
 - Search accounts across all roles in Authors → Edit profile. Limit updates to bio and headshot, keeping account credentials and publishing choices unchanged. Update both plugins.
