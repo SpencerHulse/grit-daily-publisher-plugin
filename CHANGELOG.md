@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.54
+
+- Restore full-width search results below Post author in submissions and edits.
+
 ## 0.8.53
 
 - Open submission bodies in Visual mode by default. Switch between Visual and HTML in each batch review, loading the editor only when needed. Preview pasted HTML without overwriting source edits.
