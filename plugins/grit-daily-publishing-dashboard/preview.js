@@ -11,6 +11,13 @@
         frame.removeAttribute('srcdoc');
     });
 
+    for (const file of document.querySelectorAll('input[name="document"], input[name="image"]')) {
+        file.addEventListener('change', () => {
+            const selector = file.name === 'document' ? 'input[data-grit-image-caption]' : 'input[name="replacement_caption"]';
+            file.form.querySelectorAll(selector).forEach(input => input.remove());
+        });
+    }
+
     for (const button of document.querySelectorAll('[data-grit-preview]')) {
         button.addEventListener('click', async () => {
             const id = button.dataset.gritPreview;
@@ -26,7 +33,7 @@
                 caption: field('image_caption').value,
             })) data.set(name, value);
             if (image?.files[0]) data.set('preview_image[0]', image.files[0]);
-            if (id) {
+            {
                 data.set('replacement_caption', field('replacement_caption')?.value || '');
                 for (const caption of scope.querySelectorAll('[data-grit-image-caption]')) {
                     data.set('image_captions[' + caption.dataset.gritImageCaption + ']', caption.value);
@@ -47,7 +54,7 @@
                 if (request.signal.aborted) return;
 
                 const article = document.createElement('article');
-                const {title, image, caption, html} = result.data;
+                const {title, image, credits, featuredKey, html} = result.data;
                 const heading = document.createElement('h1');
                 heading.textContent = title || 'Untitled article';
                 article.append(heading);
@@ -57,20 +64,65 @@
                     picture.src = image;
                     picture.alt = '';
                     figure.append(picture);
-                    if (caption) {
-                        const credit = document.createElement('figcaption');
-                        credit.textContent = caption;
-                        figure.append(credit);
-                    }
+                    picture.dataset.gritDocImage = featuredKey;
                     article.append(figure);
                 }
 
+                frame.onload = () => {
+                    if (request.signal.aborted) return;
+                    const preview = frame.contentDocument;
+                    const controls = new Map();
+                    for (const picture of preview.querySelectorAll('img[data-grit-doc-image]')) {
+                        const key = picture.dataset.gritDocImage;
+                        if (!Object.hasOwn(credits, key)) continue;
+                        let target = key === 'replacement' ? field('replacement_caption') :
+                            scope.querySelector('[data-grit-image-caption="' + key + '"]');
+                        if (!target && !id) {
+                            target = document.createElement('input');
+                            target.type = 'hidden';
+                            target.name = key === 'replacement' ? 'replacement_caption' : 'image_captions[' + key + ']';
+                            if (key !== 'replacement') target.dataset.gritImageCaption = key;
+                            scope.append(target);
+                        }
+                        if (!target) continue;
+                        const box = preview.createElement('span');
+                        box.className = 'credit';
+                        const label = preview.createElement('label');
+                        label.textContent = key === featuredKey ? 'Featured image caption' : 'Image caption';
+                        const editor = preview.createElement('input');
+                        editor.value = credits[key].text;
+                        editor.placeholder = 'Add a caption';
+                        label.append(editor);
+                        box.append(label);
+                        const sources = new DOMParser().parseFromString(credits[key].html, 'text/html');
+                        for (const link of sources.querySelectorAll('a[href]')) {
+                            const source = preview.createElement('small');
+                            source.textContent = 'Linked credit · ' + link.getAttribute('href');
+                            box.append(source);
+                        }
+                        const peers = controls.get(key) || [];
+                        peers.push(editor);
+                        controls.set(key, peers);
+                        editor.addEventListener('input', () => {
+                            target.value = editor.value;
+                            target.dispatchEvent(new Event('input', {bubbles: true}));
+                            for (const peer of peers) peer.value = editor.value;
+                        });
+                        editor.addEventListener('keydown', event => {
+                            if (event.key === 'Enter') event.preventDefault();
+                        });
+                        (picture.closest('a') || picture).after(box);
+                    }
+                };
                 frame.srcdoc = `<!doctype html><html lang="en"><head><meta charset="utf-8">
                     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
                     <meta name="referrer" content="no-referrer"><style>
                     body{margin:0;color:#172638;background:#fff;font:17px/1.65 Georgia,serif;overflow-wrap:anywhere}
                     article{max-width:720px;margin:auto;padding:24px}h1{font:700 clamp(26px,5vw,42px)/1.15 system-ui;margin:0 0 24px}
                     img{max-width:100%;height:auto}figure{margin:0 0 24px}figcaption{font-size:14px;color:#465771}
+                    .credit{display:block;margin:6px 0 18px;font:13px/1.5 system-ui;color:#465771}
+                    .credit input{display:block;box-sizing:border-box;width:100%;margin:4px 0;padding:8px 10px;border:1px solid #bdcbe5;border-radius:6px;font:italic 15px Georgia}
+                    .credit small{display:block;color:#184bc6}
                     table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5e1;padding:6px 10px;text-align:left}
                     th{background:#eef3fa}td p,th p{margin:0}a{color:#184bc6;text-decoration:underline}
                     </style></head><body>${article.outerHTML.replace('</article>', () => html + '</article>')}</body></html>`;

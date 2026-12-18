@@ -9,7 +9,7 @@ function article_preview_dialog(): void {
     printf('<dialog class="grit-preview" aria-labelledby="grit-preview-title" data-grit-preview-dialog data-nonce="%s">
         <div class="grit-preview-header"><div><h2 id="grit-preview-title">Article preview</h2>
         <p>Destination themes may display the article differently.</p></div><button class="button" type="button" data-grit-preview-close autofocus>Close</button></div>
-        <p role="status" data-grit-preview-status></p><iframe title="Article content preview" sandbox hidden></iframe></dialog>',
+        <p role="status" data-grit-preview-status></p><iframe title="Article content preview" sandbox="allow-same-origin" hidden></iframe></dialog>',
         esc_attr(wp_create_nonce('grit_article_preview')));
 }
 
@@ -86,6 +86,14 @@ function article_preview_ajax(): void {
     $featured_caption = $replacement ? sanitize_text_field(input('replacement_caption')) : ($captions[$doc['featured']] ?? '');
     $featured_caption = $featured_caption ?: ($featured['caption'] ?? $caption);
     $image = preview_image_url($featured);
+    $credits = [];
+    foreach ($doc['assets'] as $key => $asset) {
+        $value = $captions[$key] ?? $asset['caption'] ?? $caption;
+        $credits[$key] = ['text' => $value, 'html' => edited_caption_html($asset, $value)];
+    }
+    if ($replacement) {
+        $credits['replacement'] = ['text' => $featured_caption, 'html' => esc_html($featured_caption)];
+    }
     $body = strip_repeated_title(normalize_article($body), $title);
     $tags = new \WP_HTML_Tag_Processor($body);
     while ($tags->next_tag()) {
@@ -102,6 +110,6 @@ function article_preview_ajax(): void {
     }
     wp_send_json_success([
         'title' => $title, 'html' => $tags->get_updated_html(), 'image' => $image,
-        'caption' => $featured ? $featured_caption : '',
+        'credits' => $credits, 'featuredKey' => $replacement ? 'replacement' : $doc['featured'],
     ]);
 }

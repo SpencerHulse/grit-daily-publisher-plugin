@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.46
+
+- Edit featured and embedded image captions below each image in preview and retain imported credit links.
+
 ## 0.8.45
 
 - Import image credit lines as captions and preserve links in uploaded image captions.

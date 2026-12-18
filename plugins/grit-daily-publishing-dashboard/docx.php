@@ -286,6 +286,44 @@ function read_stored_docx(array $source) {
     return $doc;
 }
 
+function edited_caption_html(array $asset, string $caption): string {
+    if (empty($asset['caption_html']) || $caption === '') {
+        return esc_html($caption);
+    }
+    if ($caption === ($asset['caption'] ?? '')) {
+        return $asset['caption_html'];
+    }
+    $links = new \WP_HTML_Tag_Processor($asset['caption_html']);
+    $credits = [];
+    preg_match_all('~<a\b[^>]*>(.*?)</a>~is', $asset['caption_html'], $matches);
+    foreach ($matches[1] as $label) {
+        if (!$links->next_tag('A')) {
+            break;
+        }
+        $url = esc_url((string) $links->get_attribute('href'), ['https', 'http', 'mailto', 'tel']);
+        $label = trim(html_entity_decode(wp_strip_all_tags($label), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if ($url && $label !== '') {
+            $credits[] = [$label, $url];
+        }
+    }
+    $html = '';
+    $remaining = $caption;
+    foreach ($credits as [$label, $url]) {
+        $position = strpos($remaining, $label);
+        if ($position === false) {
+            // A renamed credit still points to the original source.
+            if (count($credits) === 1) {
+                return '<a href="' . $url . '">' . esc_html($caption) . '</a>';
+            }
+            $html .= '<a href="' . $url . '">' . esc_html($label) . '</a> ';
+            continue;
+        }
+        $html .= esc_html(substr($remaining, 0, $position)) . '<a href="' . $url . '">' . esc_html($label) . '</a>';
+        $remaining = substr($remaining, $position + strlen($label));
+    }
+    return $html . esc_html($remaining);
+}
+
 function document_media_for_delivery(int $record, string $content, bool $has_replacement, string $title = '', string $caption = '', array $captions = []) {
     $source = get_post_meta($record, '_grit_source', true);
     $doc = read_stored_docx($source['document'] ?? []);
@@ -315,7 +353,9 @@ function document_media_for_delivery(int $record, string $content, bool $has_rep
         }
         if (isset($captions[$key])) {
             $asset['caption'] = $captions[$key];
-            unset($asset['caption_html']);
+            if (!empty($asset['caption_html'])) {
+                $asset['caption_html'] = edited_caption_html($doc['assets'][$key], $captions[$key]);
+            }
         } elseif ($caption !== '' && empty($asset['caption'])) {
             $asset['caption'] = $caption;
         }

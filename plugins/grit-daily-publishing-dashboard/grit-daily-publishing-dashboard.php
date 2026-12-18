@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.45
+ * Version: 0.8.46
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -60,7 +60,7 @@ add_action('admin_menu', static function () {
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.45', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.24', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.46', true);
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.43', true);
             }
         }
@@ -563,8 +563,9 @@ function submit(): void {
         finish('paste', 'Add an embedded document image or upload a featured image before submitting.');
     }
     $caption = sanitize_text_field(input('image_caption'));
-    if ($asset && $caption !== '') {
-        $asset['caption'] = $caption;
+    $replacement_caption = sanitize_text_field(input('replacement_caption')) ?: $caption;
+    if ($asset && $replacement_caption !== '') {
+        $asset['caption'] = $replacement_caption;
     }
 
     $jobs = [];
@@ -593,6 +594,7 @@ function submit(): void {
         }
         if ($image_count) {
             $job['document_media'] = true;
+            $job['image_captions'] = batch_image_captions(wp_unslash($_POST['image_captions'] ?? []));
             $job['image_title'] = $title;
         }
         if ($caption !== '' && ($image_count || $refs)) {
