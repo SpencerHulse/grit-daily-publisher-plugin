@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.51
+
+- Search accounts across all roles in Authors → Edit profile. Limit updates to bio and headshot, keeping account credentials and publishing choices unchanged. Update both plugins.
+
 ## 0.8.50
 
 - Keep destination checkboxes aligned when outlet names wrap.

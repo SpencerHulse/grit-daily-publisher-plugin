@@ -12,7 +12,7 @@ function authors_screen(): void {
     $url = admin_url('admin.php?page=' . PAGE . '&tab=authors');
     echo '<section class="grit-panel ' . ($edit ? 'grit-author-editor' : 'grit-author-form') . '">';
     echo '<nav class="grit-author-modes" aria-label="Author tools">';
-    foreach (['Create author' => $url, 'Edit author' => $url . '&mode=edit'] as $label => $href) {
+    foreach (['Create author' => $url, 'Edit profile' => $url . '&mode=edit'] as $label => $href) {
         printf('<a href="%s"%s>%s</a>', esc_url($href), $edit === ($href !== $url) ? ' aria-current="page"' : '', esc_html($label));
     }
     echo '</nav>';
@@ -81,21 +81,24 @@ function create_destination_author_ajax(): void {
 }
 
 function destination_author_payload(bool $editing = false) {
-    $name = sanitize_text_field(input('name'));
-    $email = trim(input('email'));
-    $login = sanitize_user(input('login'), true);
-    if ($name === '' || !is_email($email) || (!$editing && !validate_username($login))) {
-        return new \WP_Error('grit_author_invalid', $editing ? 'Enter a display name and valid email address.' : 'Enter a display name, valid username, and email address.');
+    if ($editing) {
+        if (!is_string($_POST['bio'] ?? null)) {
+            return new \WP_Error('grit_missing_bio', 'The bio field is missing. Please reload the profile.');
+        }
+        $payload = ['bio' => input('bio')];
+    } else {
+        $name = sanitize_text_field(input('name'));
+        $email = trim(input('email'));
+        $login = sanitize_user(input('login'), true);
+        if ($name === '' || !is_email($email) || !validate_username($login)) {
+            return new \WP_Error('grit_author_invalid', 'Enter a display name, valid username, and email address.');
+        }
+        $payload = ['name' => $name, 'email' => $email, 'login' => $login, 'bio' => sanitize_textarea_field(input('bio'))];
     }
     $file = batch_upload('headshot', 0, 5 * MB_IN_BYTES);
     $image = is_wp_error($file) ? $file : image_asset($file);
     if (is_wp_error($image)) {
         return $image;
-    }
-    $payload = ['name' => $name, 'email' => $email, 'login' => $login, 'bio' => sanitize_textarea_field(input('bio'))];
-    if ($editing) {
-        unset($payload['login']);
-        $payload['bio'] = wp_kses_post(input('bio'));
     }
     if ($image) {
         $payload['headshot'] = $image;
@@ -107,11 +110,14 @@ function save_destination_author(array $site, array $payload, int $target = 0) {
     $result = request($site, $target ? 'authors/' . $target : 'authors/create', $payload, timeout: 60);
     if (is_wp_error($result)) {
         return $result->get_error_code() === 'rest_no_route' ?
-            new \WP_Error('rest_no_route', $target ? 'Update the Connector to 0.8.50 or later to edit authors.' : 'Update the destination Connector to 0.8.24 or later to create authors.') : $result;
+            new \WP_Error('rest_no_route', $target ? 'Update the Connector to 0.8.51 or later to edit authors.' : 'Update the destination Connector to 0.8.24 or later to create authors.') : $result;
     }
     $id = absint($result['id'] ?? 0);
     if ($target && $id !== $target) {
         return new \WP_Error('grit_author_unconfirmed', 'The destination did not confirm the author update.');
+    }
+    if ($target) {
+        return sprintf('Profile updated on %s (#%d).', $site['label'], $id);
     }
     if (!$id) {
         return new \WP_Error('grit_author_unconfirmed', 'The destination did not confirm author creation. Check its Users page.');
@@ -121,7 +127,7 @@ function save_destination_author(array $site, array $payload, int $target = 0) {
     $choices = saved_choices();
     $choices[$group]['library']['authors'][$id] = sanitize_text_field($result['name'] ?? $payload['name']);
     update_option('grit_destination_choices', $choices, false);
-    return sprintf($target ? '%s updated (author #%d).' : '%s created (author #%d).', $payload['name'], $id);
+    return sprintf('%s created (author #%d).', $payload['name'], $id);
 }
 
 function author_editor(array $outlets, string $url): void {
@@ -136,8 +142,8 @@ function author_editor(array $outlets, string $url): void {
         printf('<option value="%s"%s>%s</option>', esc_attr($key), selected($group, $key, false), esc_html($site['label']));
     }
     echo '</select></label>';
-    printf('<label>Name or username<input type="search" name="term" value="%s" placeholder="All authors"></label>', esc_attr($term));
-    echo '<button class="button button-primary">Find authors</button></form>';
+    printf('<label>Name or username<input type="search" name="term" value="%s" placeholder="All accounts"></label>', esc_attr($term));
+    echo '<button class="button button-primary">Find accounts</button></form>';
     if (!isset($outlets[$group])) {
         return;
     }
@@ -147,13 +153,17 @@ function author_editor(array $outlets, string $url): void {
         : request($site, 'authors/directory', null, ['term' => rawurlencode($term), 'pg' => $page]);
     if (is_wp_error($result)) {
         echo '<p role="alert">' . esc_html($result->get_error_code() === 'rest_no_route'
-            ? 'Update this outlet’s Connector to 0.8.50 or later in Settings to edit authors.' : $result->get_error_message()) . '</p>';
+            ? 'Update this outlet’s Connector to 0.8.51 or later in Settings to edit authors.' : $result->get_error_message()) . '</p>';
+        return;
+    }
+    if (empty($result['profile_edit'])) {
+        echo '<p role="alert">Update this outlet’s Connector to 0.8.51 or later in Settings to edit profiles.</p>';
         return;
     }
     echo '<h2>' . esc_html($site['label']) . '</h2>';
     if (!$id) {
         if (empty($result['items'])) {
-            echo '<p>No matching accounts with the Author role.</p>';
+            echo '<p>No matching accounts.</p>';
         }
         foreach ($result['items'] as $item) {
             printf('<a class="grit-author-row" href="%s"><strong>%s</strong> @%s <span>Edit →</span></a>',
@@ -170,12 +180,11 @@ function author_editor(array $outlets, string $url): void {
         echo '<p>Could not verify this author.</p>';
         return;
     }
-    printf('<p><a href="%s">← Authors</a> · @%s</p>', esc_url($url), esc_html($result['login']));
+    printf('<p><a href="%s">← Accounts</a> · @%s</p>', esc_url($url), esc_html($result['login']));
     form('grit_update_author');
     printf('<input type="hidden" name="outlet" value="%s"><input type="hidden" name="profile" value="%d">', esc_attr($group), $id);
     wp_nonce_field("profile-$group-$id", 'profile_nonce', false);
-    field('Display name', 'name', 'text', true, $result['name']);
-    field('Email', 'email', 'email', true, $result['email']);
+    echo '<h3>' . esc_html($result['name']) . '</h3>';
     printf('<p class="grit-field"><label><span>Bio</span><textarea name="bio" rows="6">%s</textarea></label></p>', esc_textarea($result['bio']));
     if (!empty($result['headshot'])) {
         printf('<img width="72" alt="Current headshot" src="%s">', esc_url($result['headshot']));

@@ -131,7 +131,7 @@ function author_directory(\WP_REST_Request $request): array {
     $term = str_replace('*', '', sanitize_text_field($request->get_param('term') ?? ''));
     $page = max(1, (int) $request->get_param('pg'));
     $args = [
-        'role' => 'author', 'number' => 20, 'paged' => $page,
+        'number' => 20, 'paged' => $page,
         'orderby' => ['display_name' => 'ASC', 'ID' => 'ASC'],
     ];
     if ($term !== '') {
@@ -145,52 +145,45 @@ function author_directory(\WP_REST_Request $request): array {
             $items[] = ['id' => $user->ID, 'name' => $user->display_name, 'login' => $user->user_login];
         }
     }
-    return ['items' => $items, 'more' => $page * 20 < $query->get_total()];
+    return ['profile_edit' => true, 'items' => $items, 'more' => $page * 20 < $query->get_total()];
 }
 
 function editable_author($user): bool {
-    return $user && array_values($user->roles) === ['author'] && current_user_can('edit_user', $user->ID)
-        && !user_can($user, 'manage_options') && !user_can($user, 'edit_users');
+    return $user && current_user_can('edit_user', $user->ID)
+        && (!is_multisite() || is_user_member_of_blog($user->ID));
 }
 
 function author_profile(\WP_REST_Request $request) {
     $id = (int) $request->get_url_params()['id'];
     $user = get_userdata($id);
     if (!editable_author($user)) {
-        return delivery_error('grit_author_permission', 'Select an editable Author account.', 403);
+        return delivery_error('grit_author_permission', 'Select an editable account.', 403);
     }
     if ($request->get_method() !== 'POST') {
         return ['id' => $id, 'name' => $user->display_name, 'login' => $user->user_login,
-            'email' => $user->user_email, 'bio' => $user->description,
+            'profile_edit' => true, 'bio' => $user->description,
             'headshot' => wp_get_attachment_image_url((int) get_user_meta($id, '_grit_author_headshot', true), 'thumbnail')];
     }
     $data = $request->get_json_params();
-    $name = sanitize_text_field($data['name'] ?? '');
-    $email = $data['email'] ?? '';
-    if ($name === '' || !is_string($email) || !is_email($email) || !is_string($data['bio'] ?? null)) {
-        return delivery_error('grit_author_invalid', 'Enter a display name and valid email address.', 400);
+    if (!is_array($data) || array_diff(array_keys($data), ['bio', 'headshot']) || !is_string($data['bio'] ?? null)) {
+        return delivery_error('grit_profile_invalid', 'Only the bio and headshot can be edited. Update the Dashboard to 0.8.51 or later.', 400);
     }
-    $owner = email_exists($email);
-    if ($owner && $owner !== $id) {
-        return delivery_error('grit_author_exists', 'That email belongs to another account.', 409);
-    }
-    $attachment = isset($data['headshot']) ? create_author_headshot($data['headshot'], $name) : 0;
+    $attachment = isset($data['headshot']) ? create_author_headshot($data['headshot'], $user->display_name) : 0;
     if (is_wp_error($attachment)) {
         return $attachment;
     }
-    $updates = ['ID' => $id, 'display_name' => wp_slash($name), 'user_email' => $email];
     if ($data['bio'] !== $user->description) {
-        $updates['description'] = wp_slash(wp_kses_post($data['bio']));
-    }
-    $result = wp_update_user($updates);
-    if (is_wp_error($result)) {
-        if ($attachment) {
-            wp_delete_attachment($attachment, true);
+        $bio = wp_kses_post($data['bio']);
+        if ($bio !== $user->description && !update_user_meta($id, 'description', wp_slash($bio))) {
+            if ($attachment) {
+                wp_delete_attachment($attachment, true);
+            }
+            return delivery_error('grit_profile_save', 'The bio could not be saved.', 500);
         }
-        return $result;
     }
-    if ($attachment) {
-        update_user_meta($id, '_grit_author_headshot', $attachment);
+    if ($attachment && !update_user_meta($id, '_grit_author_headshot', $attachment)) {
+        wp_delete_attachment($attachment, true);
+        return delivery_error('grit_profile_photo', 'Check the bio. The headshot could not be saved.', 500);
     }
-    return ['id' => $id, 'name' => get_userdata($id)->display_name];
+    return ['id' => $id, 'name' => $user->display_name];
 }
