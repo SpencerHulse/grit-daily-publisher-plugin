@@ -34,16 +34,42 @@
             picker.click();
         });
 
-        picker.addEventListener('change', () => {
-            const file = picker.files[0];
+        picker.addEventListener('change', async () => {
+            let file = picker.files[0];
             picker.value = '';
             if (!file) return;
-            if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type) || file.size > imageLimit || !file.size) {
-                status.textContent = 'Choose a JPEG, PNG, GIF, or WebP image up to 5 MB.';
+            if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024 || !file.size) {
+                status.textContent = 'Choose a JPEG, PNG, GIF, or WebP image up to 20 MB.';
                 return;
             }
             if (!window.crypto?.randomUUID || !window.crypto?.subtle) {
                 status.textContent = 'Open the dashboard over HTTPS to insert local images.';
+                return;
+            }
+            button.disabled = true;
+            let bitmap;
+            try {
+                bitmap = await createImageBitmap(file);
+                const scale = 1500 / Math.max(bitmap.width, bitmap.height);
+                if (scale < 1) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+                    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+                    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                    const blob = await new Promise(resolve => canvas.toBlob(resolve, file.type, 0.9));
+                    if (!blob) throw new Error();
+                    const name = blob.type === file.type ? file.name : file.name + '.png';
+                    file = new File([blob], name, {type: blob.type});
+                }
+            } catch {
+                status.textContent = 'Could not resize this image. Try a different file.';
+                return;
+            } finally {
+                bitmap?.close();
+                button.disabled = false;
+            }
+            if (file.size > imageLimit) {
+                status.textContent = 'This image still exceeds 5 MB after resizing.';
                 return;
             }
             const id = crypto.randomUUID();

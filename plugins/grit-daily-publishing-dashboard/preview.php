@@ -51,7 +51,7 @@ function article_preview_ajax(): void {
         }
         $body = clean_batch_document_markup($body);
     } else {
-        $file = batch_upload('preview_document', 0, BATCH_DOCUMENT_LIMIT);
+        $file = batch_upload('preview_document', 0, SOURCE_DOCUMENT_LIMIT);
         if (is_wp_error($file)) {
             wp_send_json_error($file->get_error_message(), 400);
         }
@@ -76,7 +76,7 @@ function article_preview_ajax(): void {
         wp_send_json_error($doc->get_error_message(), 400);
     }
 
-    $upload = batch_upload('preview_image', 0, 5 * MB_IN_BYTES);
+    $upload = batch_upload('preview_image', 0, SOURCE_IMAGE_LIMIT);
     $replacement = is_wp_error($upload) ? $upload : image_asset($upload);
     if (is_wp_error($replacement)) {
         wp_send_json_error($replacement->get_error_message(), 400);

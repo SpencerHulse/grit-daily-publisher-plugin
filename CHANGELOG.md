@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.49
+
+- Resize article images before applying delivery limits. Accept source documents up to 40 MB and source images up to 20 MB, subject to hosting limits.
+
 ## 0.8.48
 
 - Resize new article images proportionally to a maximum of 1,500 pixels on the longest side at the destination.

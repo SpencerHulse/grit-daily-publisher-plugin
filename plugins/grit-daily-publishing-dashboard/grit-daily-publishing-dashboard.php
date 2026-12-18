@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.48
+ * Version: 0.8.49
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -35,7 +35,7 @@ add_action('admin_menu', static function () {
         }
         if ($hook === $screen) {
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
-                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.8.47', true);
+                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.8.49', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-destinations', plugins_url('destinations.js', __FILE__), [], '0.8.28', true);
@@ -115,6 +115,7 @@ require __DIR__ . '/destination-lookups.php';
 require __DIR__ . '/authors.php';
 require __DIR__ . '/connector-settings.php';
 require __DIR__ . '/publications.php';
+require __DIR__ . '/image-resize.php';
 require __DIR__ . '/docx.php';
 require __DIR__ . '/docx-structure.php';
 require __DIR__ . '/document-title.php';
@@ -368,7 +369,7 @@ function submission_screen(): void {
     wp_editor('', 'grit_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
     echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). The first line becomes the title when the document supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
-    echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · Up to 5 MB</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div>';
+    echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · 20 MB before resizing · 5 MB afterward</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div>';
     field('Default image caption (optional)', 'image_caption');
     echo '<p class="description">Example: Courtesy of Amber Goetz.</p><button type="button" class="button" data-grit-preview>Preview article</button></section>';
     echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';
@@ -420,7 +421,11 @@ function image_asset(?array $image) {
         if (!in_array($format['type'], $mimes, true) || wp_get_image_mime($image['path']) !== $format['type']) {
             return new \WP_Error('grit_image', 'Use a valid JPEG, PNG, GIF, or WebP image.');
         }
-        $asset = ['name' => $format['proper_filename'] ?: $image['name'], 'mime' => $format['type'], 'bytes' => base64_encode($image['bytes'])];
+        $bytes = prepare_article_image($image['bytes'], $format['type']);
+        if (is_wp_error($bytes)) {
+            return $bytes;
+        }
+        $asset = ['name' => $format['proper_filename'] ?: $image['name'], 'mime' => $format['type'], 'bytes' => base64_encode($bytes)];
     }
     return $asset;
 }
@@ -526,7 +531,7 @@ function submit(): void {
     if (strlen($raw) > MB_IN_BYTES) {
         finish('paste', 'Keep the article body under 1 MB.');
     }
-    $document = uploaded('document', BATCH_DOCUMENT_LIMIT);
+    $document = uploaded('document', SOURCE_DOCUMENT_LIMIT);
     $source = $raw;
     $document_title = '';
     $image_count = 0;
@@ -554,7 +559,7 @@ function submit(): void {
     if (trim(wp_strip_all_tags($content)) === '') {
         finish('paste', 'Enter an article body or upload a text document.');
     }
-    $asset = image_asset(uploaded('image', 5 * MB_IN_BYTES));
+    $asset = image_asset(uploaded('image', SOURCE_IMAGE_LIMIT));
     if (is_wp_error($asset)) {
         finish('paste', $asset->get_error_message());
     }
@@ -615,7 +620,7 @@ function submit(): void {
         finish('paste', 'The submission could not be saved.');
     }
     $source = ['paste' => base64_encode($raw), 'document' => $document ? [
-        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count, 'docx_layout' => 4, 'docx_captions' => true,
+        'name' => $document['name'], 'bytes' => base64_encode($document['bytes']), 'images' => $image_count, 'docx_layout' => 5, 'docx_captions' => true,
     ] : null];
     if (!add_post_meta($record, '_grit_source', $source, true) ||
         ($asset && !add_post_meta($record, '_grit_image', $asset, true)) ||

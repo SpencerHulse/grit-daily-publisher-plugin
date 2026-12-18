@@ -351,7 +351,7 @@ function store_revision(int $record, string $destination, string $version, bool 
         if (input('confirm') !== '1' || !$title || ($replace_body && (strlen($content) > MB_IN_BYTES || trim(wp_strip_all_tags($content)) === ''))) {
             return new \WP_Error('grit_revision', 'Review the current post and supply a title and an article body under 1 MB.');
         }
-        $asset = image_asset(uploaded('image', 5 * MB_IN_BYTES));
+        $asset = image_asset(uploaded('image', SOURCE_IMAGE_LIMIT));
         if (is_wp_error($asset)) {
             return new \WP_Error('grit_revision', $asset->get_error_message());
         }

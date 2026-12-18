@@ -4,7 +4,6 @@ namespace GritDailyDashboard;
 defined('ABSPATH') || exit;
 
 const BATCH_LIMIT = 10;
-const BATCH_DOCUMENT_LIMIT = 15 * MB_IN_BYTES;
 const BATCH_BODY_LIMIT = 256 * 1024;
 
 add_action('admin_post_grit_import_batch', __NAMESPACE__ . '\import_batch');
@@ -102,7 +101,7 @@ function save_batch_document(array $file, string $google_id = '', bool $caption_
     try {
         $source = [
             'name' => $file['name'], 'bytes' => base64_encode($file['bytes']), 'images' => $document['images'], 'image_labels' => $document['image_labels'],
-            'docx_layout' => 4, 'docx_captions' => true, 'caption_next_line' => $caption_next_line,
+            'docx_layout' => 5, 'docx_captions' => true, 'caption_next_line' => $caption_next_line,
         ];
         $meta = [];
         if ($google_id !== '') {
@@ -141,7 +140,7 @@ function import_batch(): void {
     $imported = 0;
     $errors = [];
     foreach (array_keys($names) as $index) {
-        $file = batch_upload('documents', (int) $index, BATCH_DOCUMENT_LIMIT);
+        $file = batch_upload('documents', (int) $index, SOURCE_DOCUMENT_LIMIT);
         $record = is_array($file) ? save_batch_document($file, caption_next_line: input('caption_next_line') === '1') : $file;
         if (!is_int($record)) {
             $errors[] = sanitize_file_name($names[$index]) . ': ' .
@@ -206,7 +205,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
     if (!$jobs) {
         return new \WP_Error('grit_batch', 'Choose at least one connected destination.');
     }
-    $image = batch_upload('images', $id, 5 * MB_IN_BYTES);
+    $image = batch_upload('images', $id, SOURCE_IMAGE_LIMIT);
     $asset = is_wp_error($image) ? $image : image_asset($image);
     if (is_wp_error($asset)) {
         return $asset;
@@ -358,7 +357,7 @@ function batch_screen(): void {
     if (count($drafts) < BATCH_LIMIT) {
         form('grit_import_batch');
         echo '<p class="grit-field"><label><span>Word or text documents</span><input type="file" name="documents[]" accept=".docx,.txt" multiple required></label></p>';
-        echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 15 MB with up to 25 embedded images (5 MB each), subject to your WordPress upload limit.</p>';
+        echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 40 MB with up to 25 embedded images (20 MB each before resizing, 5 MB each and 15 MB combined after resizing), subject to your WordPress upload limit.</p>';
         caption_next_line_field();
         submit_button('Import for review');
         echo '</form>';
@@ -450,7 +449,7 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     if (!empty($source['images'])) {
         echo '<p class="description">The first embedded image will be featured unless you choose a replacement. The remaining document images appear at their markers in the article body.</p>';
     }
-    echo '<p class="description">Featured images can be up to 5 MB. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
+    echo '<p class="description">Featured images can be up to 20 MB before resizing and 5 MB afterward. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
     printf('<details class="grit-destination-options"><summary>Review article body</summary><p class="grit-field"><label><span>Article body (HTML)</span><textarea rows="8" name="%s[body]">%s</textarea></label></p></details>',
         esc_attr($prefix), esc_textarea(clean_batch_document_markup($saved['body'] ?? $record->post_content)));
     printf('<button type="button" class="button" data-grit-preview="%d">Preview article</button> ', $id);

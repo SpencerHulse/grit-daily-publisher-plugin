@@ -72,7 +72,7 @@ function resend_failed_delivery(): void {
         }
 
         if (!empty($_FILES['image']['name'])) {
-            $asset = image_asset(uploaded('image', 5 * MB_IN_BYTES));
+            $asset = image_asset(uploaded('image', SOURCE_IMAGE_LIMIT));
             if (!$asset || is_wp_error($asset)) {
                 $message = is_wp_error($asset) ? $asset->get_error_message() : 'Choose an image under 5 MB.';
                 return;

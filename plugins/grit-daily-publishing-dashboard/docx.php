@@ -49,7 +49,7 @@ function docx_relationships(\ZipArchive $zip): array {
     return [$paths, $links];
 }
 
-function read_docx(string $path, bool $legacy_order = false, bool $capture_captions = false, bool $legacy_inline_captions = false, int $caption_mode = 1) {
+function read_docx(string $path, bool $legacy_order = false, bool $capture_captions = false, bool $legacy_inline_captions = false, int $caption_mode = 1, bool $resize_images = true) {
     if (!class_exists('ZipArchive') || !class_exists('DOMDocument')) {
         return new \WP_Error('grit_docx', 'DOCX import requires PHP ZIP and DOM.');
     }
@@ -62,7 +62,7 @@ function read_docx(string $path, bool $legacy_order = false, bool $capture_capti
         if (!$xml) {
             return new \WP_Error('grit_docx', 'The Word document has unreadable or oversized content.');
         }
-        return docx_article($zip, $xml, $legacy_order, $capture_captions, $legacy_inline_captions, $caption_mode);
+        return docx_article($zip, $xml, $legacy_order, $capture_captions, $legacy_inline_captions, $caption_mode, $resize_images);
     } finally {
         $zip->close();
     }
@@ -86,7 +86,7 @@ function docx_is_visible(\DOMNode $node, \DOMNode $scope, \DOMXPath $xpath): boo
     return true;
 }
 
-function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, bool $capture_captions, bool $legacy_inline_captions, int $caption_mode = 1) {
+function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, bool $capture_captions, bool $legacy_inline_captions, int $caption_mode = 1, bool $resize_images = true) {
     $xpath = new \DOMXPath($doc);
     $strict = $doc->documentElement?->namespaceURI === 'http://purl.oclc.org/ooxml/wordprocessingml/main';
     $namespaces = [
@@ -163,12 +163,19 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
                         return new \WP_Error('grit_docx_image', 'An embedded Word image could not be found.');
                     }
                     if (!isset($keys[$path])) {
-                        $bytes = docx_part($zip, $path, min(5 * MB_IN_BYTES, BATCH_DOCUMENT_LIMIT - $total));
+                        $bytes = docx_part($zip, $path, SOURCE_IMAGE_LIMIT);
                         $type = $bytes ? (@getimagesizefromstring($bytes)['mime'] ?? '') : '';
                         if (count($assets) >= 25 || !in_array($type, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
-                            return new \WP_Error('grit_docx_image', 'Use up to 25 embedded JPEG, PNG, GIF, or WebP images up to 5 MB each and 15 MB combined.');
+                            return new \WP_Error('grit_docx_image', 'Use up to 25 embedded JPEG, PNG, GIF, or WebP images up to 20 MB each before resizing.');
+                        }
+                        $bytes = $resize_images ? prepare_article_image($bytes, $type) : $bytes;
+                        if (is_wp_error($bytes)) {
+                            return $bytes;
                         }
                         $total += strlen($bytes);
+                        if ($total > OUTPUT_IMAGES_LIMIT) {
+                            return new \WP_Error('grit_docx_image', 'Embedded images still exceed 15 MB combined after resizing.');
+                        }
                         $key = 'doc-' . (count($assets) + 1);
                         $keys[$path] = $key;
                         $assets[$key] = [
@@ -279,7 +286,8 @@ function read_stored_docx(array $source) {
     try {
         $doc = file_put_contents($temporary, $bytes) === strlen($bytes) ?
             read_docx($temporary, empty($source['docx_layout']), !empty($source['docx_captions']), (int) ($source['docx_layout'] ?? 0) < 3,
-                (int) ($source['docx_layout'] ?? 0) >= 4 ? (!empty($source['caption_next_line']) ? 2 : 1) : 0) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
+                (int) ($source['docx_layout'] ?? 0) >= 4 ? (!empty($source['caption_next_line']) ? 2 : 1) : 0,
+                (int) ($source['docx_layout'] ?? 0) >= 5) : new \WP_Error('grit_docx_image', 'Could not read the original Word document.');
     } finally {
         unlink($temporary);
     }
