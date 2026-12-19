@@ -416,6 +416,7 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     field('SEO meta description', $prefix . '[meta]', value: $saved['meta'] ?? '');
     field('Tags, separated by commas', $prefix . '[tags]', value: $saved['tags'] ?? '');
     printf('<p class="grit-field"><label><span>%s</span><input type="file" name="images[%d]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p></div>', empty($source['images']) ? 'Featured image (required)' : 'Replacement featured image', $id);
+    featured_preview(record: empty($source['images']) ? 0 : $id);
     echo '<p class="description">The article’s SEO description and tags apply to every selected outlet unless you enter an override.</p>';
     field('Default image caption (optional)', $prefix . '[image_caption]', value: sanitize_text_field($saved['image_caption'] ?? ''));
     echo '<p class="description">The default is used when an image has no individual or imported caption.</p>';

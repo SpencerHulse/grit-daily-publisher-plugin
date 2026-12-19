@@ -1158,3 +1158,27 @@
     font: 14px/1.6 monospace;
     padding: 14px;
 }
+
+.grit-dashboard .grit-featured-preview {
+    margin: 12px 0 18px;
+    border: 1px solid var(--grit-rule);
+    border-radius: var(--grit-radius);
+    overflow: hidden;
+    background: var(--grit-paper);
+}
+.grit-dashboard .grit-featured-preview img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    max-height: 320px;
+    margin: 0 auto;
+}
+.grit-dashboard .grit-featured-preview figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    padding: 10px 14px;
+    background: var(--grit-surface);
+    color: var(--grit-muted);
+    overflow-wrap: anywhere;
+}

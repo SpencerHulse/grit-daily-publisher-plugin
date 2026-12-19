@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.55
+
+- Preview the featured image and its dimensions in imported articles, pasted submissions, remote edits and failed deliveries. Selecting a replacement updates the preview immediately.
+
 ## 0.8.54
 
 - Restore full-width search results below Post author in submissions and edits.

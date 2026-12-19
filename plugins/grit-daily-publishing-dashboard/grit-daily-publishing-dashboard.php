@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.54
+ * Version: 0.8.55
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,9 +31,12 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.54');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.55');
         }
         if ($hook === $screen) {
+            if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste', 'edit'], true)) {
+                wp_enqueue_script('grit-featured-preview', plugins_url('featured-preview.js', __FILE__), [], '0.8.55', true);
+            }
             if (in_array($_GET['tab'] ?? 'submit', ['paste', 'edit'], true)) {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', __FILE__), [], '0.8.49', true);
             }
@@ -371,6 +374,7 @@ function submission_screen(): void {
     echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
     echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). The first line becomes the title when the document supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
     echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · 20 MB before resizing · 5 MB afterward</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div>';
+    featured_preview();
     field('Default image caption (optional)', 'image_caption');
     echo '<p class="description">Example: Courtesy of Amber Goetz.</p><button type="button" class="button" data-grit-preview>Preview article</button></section>';
     echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';

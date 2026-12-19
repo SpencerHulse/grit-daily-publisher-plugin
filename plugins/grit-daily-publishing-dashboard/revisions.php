@@ -250,6 +250,7 @@ function revision_screen(): void {
         article_search_controls('indexing', 'canonical_url', $remote);
     }
     echo '<p class="grit-field"><label><span>Replacement featured image</span><input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
+    featured_preview(destination: $destination, media: absint($remote['featured_media'] ?? 0));
     if (!empty($remote['supports_status_edits'])) {
         revision_status_fields(true);
     } else {

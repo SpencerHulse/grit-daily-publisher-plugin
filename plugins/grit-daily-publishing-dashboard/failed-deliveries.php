@@ -34,6 +34,12 @@ function failed_delivery_editor(int $record, string $destination, array $job): v
     echo '</select></label></p>';
     field('Scheduled date and time (UTC)', 'date', 'datetime-local', false, substr($post['date_gmt'] ?? '', 0, 16));
     echo '<p class="grit-field"><label><span>Replacement featured image</span><input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
+    $asset = $job['replacement_image'] ?? get_post_meta($record, '_grit_image', true);
+    if (!$asset && !empty($job['document_media'])) {
+        $doc = read_stored_docx(get_post_meta($record, '_grit_source', true)['document'] ?? []);
+        $asset = is_wp_error($doc) ? $doc : ($doc['assets'][$doc['featured']] ?? []);
+    }
+    featured_preview(saved: is_wp_error($asset) ? 'error' : preview_image_url($asset ?: []));
     submit_button('Save and resend');
     echo '</form>';
 }

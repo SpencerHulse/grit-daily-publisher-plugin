@@ -82,6 +82,9 @@ function article_preview_ajax(): void {
         wp_send_json_error($replacement->get_error_message(), 400);
     }
     $featured = $replacement ?: ($doc['assets'][$doc['featured']] ?? []);
+    if (input('featured_only') === '1') {
+        wp_send_json_success(['image' => preview_image_url($featured)]);
+    }
     $captions = batch_image_captions(wp_unslash($_POST['image_captions'] ?? []));
     $featured_caption = $replacement ? sanitize_text_field(input('replacement_caption')) : ($captions[$doc['featured']] ?? '');
     $featured_caption = $featured_caption ?: ($featured['caption'] ?? $caption);
@@ -113,3 +116,29 @@ function article_preview_ajax(): void {
         'credits' => $credits, 'featuredKey' => $replacement ? 'replacement' : $doc['featured'],
     ]);
 }
+
+function featured_preview(int $record = 0, string $destination = '', int $media = 0, string $saved = ''): void {
+    $nonce = $media ? "grit_featured_media_$destination:$media" : 'grit_article_preview';
+    printf('<figure class="grit-featured-preview" data-record="%d" data-destination="%s" data-media="%d" data-saved="%s" data-nonce="%s">
+        <figcaption><strong>Featured image</strong><span role="status"></span></figcaption></figure>',
+        $record, esc_attr($destination), $media, esc_attr($saved), esc_attr(wp_create_nonce($nonce)));
+}
+
+add_action('wp_ajax_grit_featured_media', static function () {
+    $destination = sanitize_key(input('destination'));
+    $media = absint(input('media'));
+    check_ajax_referer("grit_featured_media_$destination:$media", 'nonce');
+    if (!current_user_can(CAPABILITY)) {
+        wp_send_json_error('Administrator access required.', 403);
+    }
+    $site = sites()[$destination] ?? null;
+    if (!$site || !$media) {
+        wp_send_json_error('Destination unavailable.', 404);
+    }
+    $result = request($site, 'media/' . $media, query: ['_fields' => 'source_url'], namespace: 'wp/v2', timeout: 12);
+    $url = is_wp_error($result) ? '' : esc_url_raw($result['source_url'] ?? '', ['https']);
+    if (!$url || wp_parse_url($url, PHP_URL_SCHEME) !== 'https') {
+        wp_send_json_error('Preview unavailable.', 404);
+    }
+    wp_send_json_success(['image' => $url]);
+});
