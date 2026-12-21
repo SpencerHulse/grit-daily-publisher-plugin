@@ -1276,3 +1276,18 @@
 .grit-picks { max-height: 200px; overflow: auto; background: white; border: 1px solid #cad6ef; border-radius: 8px; }
 .grit-picks > div { padding: 9px; cursor: pointer; }
 .grit-picks > div:hover, .grit-picks [aria-selected] { background: #e7efff; color: #183cd7; }
+
+.grit-fix-dialog [data-fix-progress] { color: var(--grit-accent); line-height: 32px; }
+.grit-fix-dialog [data-fix-error] { padding: 12px; background: #fff1e8; color: #852d0c; }
+.grit-fix-dialog .grit-guide-actions {
+    position: sticky;
+    bottom: -20px;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px 0;
+    margin-bottom: 0;
+    border-top: 1px solid #cad6ef;
+    background: white;
+}

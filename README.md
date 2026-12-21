@@ -115,6 +115,8 @@ After stopping or closing the page, reload Campaigns, use **Resume waiting** for
 
 ### Working through a campaign
 
+Choose **Resolve issues** to open the first editable problem. **Save and next** validates your changes and opens the next unresolved row. **Skip for now** leaves the current row unchanged. At the end of the pass, choose **Review skipped rows** to revisit them. Close at any time and reopen Resolve issues to continue with outstanding rows. Saving does not publish or download documents. Google Docs permissions and images are checked on import. Submitted deliveries keep their separate recovery controls.
+
 Use **Edit row** before sending to choose a date and set authors and categories separately for each outlet. Saving rechecks the row without publishing. For a document already in review, the changes apply to the saved draft. Reload any open review page before submitting. Once submitted, use the controls for the affected delivery.
 
 **Reload campaign** reads the saved queue. **Refresh outlet statuses** checks current WordPress post statuses, including scheduled posts. **Only rows with issues** includes failed deliveries. **Retry failed deliveries** processes eligible failures one at a time and skips confirmed successes and uncertain writes. Use Edit delivery to investigate or correct a failed submission. A post returned as a draft can be published directly. For an import error, correct the row or document permissions and select it again.

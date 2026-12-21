@@ -160,18 +160,26 @@ function campaign_change(array $row, array $accounts, array $picks, array $sites
     return $row;
 }
 
-add_action('admin_post_grit_campaign_save', static function () {
+add_action('admin_post_grit_campaign_save', __NAMESPACE__ . '\save_campaign_row');
+add_action('wp_ajax_grit_campaign_save', __NAMESPACE__ . '\save_campaign_row');
+
+function save_campaign_row(): void {
     authorize('grit_campaign_save');
+    $guided = wp_doing_ajax();
+    $reject = static function (string $message, int $fix = 0) use ($guided) {
+        if ($guided) wp_send_json_error($message);
+        finish($fix ? 'campaigns&fix=' . $fix : 'campaigns', $message);
+    };
     $user = get_current_user_id();
     $sheet = get_user_meta($user, '_grit_sheet', true);
     $number = absint(input('row'));
     $row = $sheet['rows'][$number] ?? null;
-    if (!$row || input('sheet') !== $sheet['id']) finish('campaigns', 'The campaign changed.');
+    if (!$row || input('sheet') !== $sheet['id']) $reject('The campaign changed.');
     check_admin_referer('campaign_row_' . $sheet['id'] . '_' . $number . '_' . sheet_signature($row), 'row_token');
     $known = sheet_known_documents();
     $record = campaign_record($row, $known);
     if ($record && ($record->post_status !== 'draft' || (int) $record->post_author !== $user)) {
-        finish('campaigns', 'Already submitted. Check the delivery status.');
+        $reject('Already submitted. Check the delivery status.');
     }
     $updated = $sheet;
     $sites = sites();
@@ -195,15 +203,16 @@ add_action('admin_post_grit_campaign_save', static function () {
                 }
             }
         }
+        if ($guided && empty($_POST['outlets'])) throw new \InvalidArgumentException('Choose at least one outlet before continuing.');
         $row = campaign_change($row, (array) wp_unslash($_POST['outlets'] ?? []), (array) wp_unslash($_POST['pick'] ?? []), $sites, $choices);
     } catch (\InvalidArgumentException $e) {
-        finish('campaigns&fix=' . $number, $e->getMessage());
+        $reject($e->getMessage(), $number);
     }
     unset($row['blocked'], $row['cell_errors'], $row['import_error']);
     $updated['rows'][$number] = $row;
     $updated['rows'] = validate_campaign_rows($updated['rows']);
     if ($sheet !== $updated && !update_user_meta($user, '_grit_sheet', wp_slash($updated), $sheet)) {
-        finish('campaigns', 'The campaign changed. Reload before editing.');
+        $reject('The campaign changed. Reload before editing.');
     }
     if ($record && get_post_status($record->ID) === 'draft') {
         $fields = sheet_mapping($row, $sites, $choices);
@@ -212,8 +221,17 @@ add_action('admin_post_grit_campaign_save', static function () {
         update_post_meta($record->ID, '_grit_batch_review', wp_slash($saved));
         update_post_meta($record->ID, '_grit_sheet_defaults', $fields['sheet_timing']);
     }
+    if ($guided) {
+        // Correcting one duplicate URL can also unblock a different row.
+        $changed = $updated;
+        foreach ($updated['rows'] as $index => $value) {
+            if ($index !== $number && $value === $sheet['rows'][$index]) unset($changed['rows'][$index]);
+        }
+        [$html] = campaign_table_rows($changed, $sites, $choices, $known, campaign_deliveries($changed, $known));
+        wp_send_json_success(['rows' => $html]);
+    }
     finish('campaigns#campaign-row-' . $number, "Row $number saved. Nothing was sent.");
-});
+}
 
 // Loading WordPress post meta for hundreds of records would also load all original DOCX files.
 function campaign_deliveries(array $sheet, array $known): array {

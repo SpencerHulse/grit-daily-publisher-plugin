@@ -366,6 +366,68 @@ function campaign_guide(array $sites): void {
     echo '</dl></dialog>';
 }
 
+function campaign_table_rows(array $sheet, array $sites, array $choices, array $known, array $deliveries): array {
+    $counts = ['ready' => 0, 'review' => 0, 'blocked' => 0, 'existing' => 0, 'failed' => 0, 'live' => 0];
+    $blank = 0;
+    $table = '';
+    foreach ($sheet['rows'] as $number => $row) {
+        $author = $row['Author'] ?? '';
+        $date = $row['Publication Date'];
+        $title = esc_html($row['Title'] ?: 'Google Doc');
+        $box = '—';
+        $fields = [];
+        $record = campaign_record($row, $known);
+        $actions = '';
+        if (!$record || ($record->post_status === 'draft' && (int) $record->post_author === get_current_user_id())) {
+            $actions = sprintf('<a class="button button-small" data-fix aria-haspopup="dialog" href="%s">Edit row</a>', esc_url(campaign_url($number)));
+        }
+        if (isset($row['blocked'])) {
+            $kind = 'blocked';
+            $notice = $row['blocked'];
+        } else {
+            $fields = sheet_mapping($row, $sites, $choices, $sheet['checks'] ?? []);
+            $state = $record->post_status ?? '';
+            $kind = $state ? 'existing' : ($fields['sheet_warnings'] ? 'review' : 'ready');
+            if (!$state && $date === '') ++$blank;
+            $timing = $fields['sheet_timing']['status'];
+            $date = $timing === 'publish' ? 'Publish now' : ($timing === 'future' ? 'Schedule' : 'Backdate') . ' · ' . $date . ' 08:00';
+            $notice = $state ? ($state === 'draft' ? 'Already in review' : 'Already submitted') : ($fields['sheet_warnings'] ?: 'Ready to import');
+            $title = sprintf('<a target="_blank" rel="noopener noreferrer" href="%s">%s</a>', esc_url($row['Draft']), $title);
+            $box = sprintf('<input type="checkbox" aria-label="Select row %d" value="%d" data-blank="%d" data-signature="%s" data-ready="%d"%s>',
+                $number, $number, !$state && $row['Publication Date'] === '', esc_attr(sheet_signature($fields)), $kind === 'ready', disabled((bool) $state, true, false));
+        }
+        if (!empty($deliveries[$record->ID ?? 0])) {
+            $items = $deliveries[$record->ID];
+            $notice = '';
+            $actions = '';
+            $kind = 'live';
+            foreach ($items as $account => $result) {
+                $actions .= campaign_result_html($record->ID, $account, $result);
+                if ($result['issue']) $kind = 'failed';
+                elseif (!$result['link'] && $kind !== 'failed') $kind = 'existing';
+            }
+            $title = esc_html(reset($items)['title'] ?: $row['Title']);
+        } elseif ($record && $record->post_status === 'draft' && (!empty($row['import_error']) || !empty($fields['sheet_warnings']))) {
+            $kind = 'review';
+            $notice = $row['import_error'] ?? $fields['sheet_warnings'];
+        } elseif (!$record && !empty($row['import_error'])) {
+            $kind = 'failed';
+            $notice = $row['import_error'] . ' · Select to retry import.';
+        }
+        if (in_array($kind, ['blocked', 'review', 'failed'], true) && str_contains($actions, 'data-fix')) {
+            $actions = str_replace('>Edit row<', '>Resolve<', $actions);
+            $notice = sprintf('<button type="button" class="button-link grit-fix-message" data-fix aria-haspopup="dialog">%s</button>', esc_html($notice));
+        } else {
+            $notice = esc_html($notice);
+        }
+        ++$counts[$kind];
+        $table .= sprintf('<tr id="campaign-row-%d" data-row="%d" data-kind="%s"><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td data-result>%s %s</td></tr>',
+            $number, $number, $kind, $box, $number, $title, esc_html($row['Outlet'] ?: 'None'), esc_html($author ?: 'Connected account'),
+            esc_html($date), esc_html($row['Category'] ?: 'None'), $notice, $actions);
+    }
+    return [$table, $counts, $blank];
+}
+
 function campaign_screen(): void {
     $sites = sites();
     $choices = saved_choices();
@@ -400,76 +462,19 @@ function campaign_screen(): void {
         printf('<section class="grit-panel" data-check-names="%s" data-sheet="%s" data-nonce="%s"><p role="status">Checking authors and categories…</p><ul></ul></section>',
             esc_attr(wp_json_encode(array_keys($sheet['checks']))), esc_attr($sheet['id']), esc_attr(wp_create_nonce('grit_sheet_row')));
     }
-    echo '<dialog class="grit-fix-dialog" aria-label="Resolve campaign row"><button type="button" class="button" data-close-fix>Close</button><div data-fix-body></div></dialog>';
+    echo '<dialog class="grit-fix-dialog" aria-label="Resolve campaign row"><button type="button" class="button" data-close-fix>Close</button><strong data-fix-progress role="status"></strong><p data-fix-error role="alert" hidden></p><div data-fix-body></div></dialog>';
     $known = sheet_known_documents();
     $deliveries = campaign_deliveries($sheet, $known);
     $slots = BATCH_LIMIT - count(batch_drafts());
     printf('<section class="grit-panel" data-grit-sheet="%s" data-nonce="%s" data-slots="%d"><h2>%s · %d articles</h2>',
         esc_attr($sheet['id']), esc_attr(wp_create_nonce('grit_sheet_row')), $slots, esc_html($sheet['name']), count($sheet['rows']));
-    $counts = ['ready' => 0, 'review' => 0, 'blocked' => 0, 'existing' => 0, 'failed' => 0, 'live' => 0];
-    $blank = 0;
-    $table = '';
-    foreach ($sheet['rows'] as $number => $row) {
-        $author = $row['Author'] ?? '';
-        $date = $row['Publication Date'];
-        $title = esc_html($row['Title'] ?: 'Google Doc');
-        $box = '—';
-        $fields = [];
-        $record = campaign_record($row, $known);
-        $actions = '';
-        if (!$record || ($record->post_status === 'draft' && (int) $record->post_author === get_current_user_id())) {
-            $actions = sprintf('<a class="button button-small" data-fix aria-haspopup="dialog" href="%s">Edit row</a>', esc_url(campaign_url($number)));
-        }
-        if (isset($row['blocked'])) {
-            $kind = 'blocked';
-            $notice = $row['blocked'];
-        } else {
-            $fields = sheet_mapping($row, $sites, $choices, $sheet['checks'] ?? []);
-            $state = $record->post_status ?? '';
-            $kind = $state ? 'existing' : ($fields['sheet_warnings'] ? 'review' : 'ready');
-            if (!$state && $date === '') ++$blank;
-            $timing = $fields['sheet_timing']['status'];
-            $date = $timing === 'publish' ? 'Publish now' : ($timing === 'future' ? 'Schedule' : 'Backdate') . ' · ' . $date . ' 08:00';
-            $notice = $state ? ($state === 'draft' ? 'Already in review' : 'Already submitted') : ($fields['sheet_warnings'] ?: 'Ready to import');
-            $title = sprintf('<a target="_blank" rel="noopener noreferrer" href="%s">%s</a>', esc_url($row['Draft']), $title);
-            $box = sprintf('<input type="checkbox" aria-label="Select row %d" value="%d" data-signature="%s" data-ready="%d"%s>',
-                $number, $number, esc_attr(sheet_signature($fields)), $kind === 'ready', disabled((bool) $state, true, false));
-        }
-        if (!empty($deliveries[$record->ID ?? 0])) {
-            $items = $deliveries[$record->ID];
-            $notice = '';
-            $actions = '';
-            $kind = 'live';
-            foreach ($items as $account => $result) {
-                $actions .= campaign_result_html($record->ID, $account, $result);
-                if ($result['issue']) $kind = 'failed';
-                elseif (!$result['link'] && $kind !== 'failed') $kind = 'existing';
-            }
-            $title = esc_html(reset($items)['title'] ?: $row['Title']);
-        } elseif ($record && $record->post_status === 'draft' && (!empty($row['import_error']) || !empty($fields['sheet_warnings']))) {
-            $kind = 'review';
-            $notice = $row['import_error'] ?? $fields['sheet_warnings'];
-        } elseif (!$record && !empty($row['import_error'])) {
-            $kind = 'failed';
-            $notice = $row['import_error'] . ' · Select to retry import.';
-        }
-        if (in_array($kind, ['blocked', 'review', 'failed'], true) && str_contains($actions, 'data-fix')) {
-            $actions = str_replace('>Edit row<', '>Resolve<', $actions);
-            $notice = sprintf('<button type="button" class="button-link grit-fix-message" data-fix aria-haspopup="dialog">%s</button>', esc_html($notice));
-        } else {
-            $notice = esc_html($notice);
-        }
-        ++$counts[$kind];
-        $table .= sprintf('<tr id="campaign-row-%d" data-row="%d" data-kind="%s"><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td data-result>%s %s</td></tr>',
-            $number, $number, $kind, $box, $number, $title, esc_html($row['Outlet'] ?: 'None'), esc_html($author ?: 'Connected account'),
-            esc_html($date), esc_html($row['Category'] ?: 'None'), $notice, $actions);
-    }
+    [$table, $counts, $blank] = campaign_table_rows($sheet, $sites, $choices, $known, $deliveries);
     echo '<div class="grit-sheet-summary">';
     foreach (['ready' => 'Ready to import', 'review' => 'Needs review', 'blocked' => 'Blocked', 'existing' => 'In progress / imported', 'failed' => 'Needs attention', 'live' => 'Live on all outlets'] as $key => $label) {
         printf('<div><strong data-total="%s">%d</strong>%s</div>', $key, $counts[$key], $label);
     }
     echo '</div>';
-    printf('<p><strong><span data-problems>%d</span> rows with issues</strong> · %d blank dates will publish immediately if queued. Checks use saved outlet data. Google Docs access and images are checked during import.</p>', $counts['review'] + $counts['blocked'] + $counts['failed'], $blank);
+    printf('<p><strong><span data-problems>%d</span> rows with issues</strong> · <span data-blank-count>%d</span> blank dates will publish immediately if queued. Checks use saved outlet data. Google Docs access and images are checked during import.</p>', $counts['review'] + $counts['blocked'] + $counts['failed'], $blank);
     if (!empty($sheet['ignored'])) {
         echo '<p><strong>Ignored columns</strong> · ' . esc_html(implode(', ', $sheet['ignored'])) . '</p>';
     }
@@ -478,7 +483,8 @@ function campaign_screen(): void {
     echo '<div class="grit-sheet-actions">';
     form('grit_campaign_csv');
     printf('<input type="hidden" name="sheet" value="%s"><button class="button">Download results CSV</button></form>', esc_attr($sheet['id']));
-    echo '<button class="button" data-reload>Reload campaign</button>
+    echo '<button type="button" class="button button-primary" data-guide-fixes hidden>Resolve issues</button>
+        <button class="button" data-reload>Reload campaign</button>
         <button class="button" data-run="refresh">Refresh outlet statuses</button>
         <button class="button" data-run="release">Resume waiting</button>
         <button class="button" data-run="retry">Retry failed deliveries</button></div>';

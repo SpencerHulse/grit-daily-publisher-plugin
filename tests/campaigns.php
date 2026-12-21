@@ -68,6 +68,12 @@ try {
     $fields = sheet_mapping($edited, $sites, $choices);
     $check($fields['destinations'][$a]['author'] === '8' && $fields['destinations'][$a]['categories'] === ['17']
         && !isset($fields['destinations'][$b]['author']), 'Row overrides must stay on their own outlet');
+    $missing = $edited;
+    $missing['Outlet'] = '';
+    [$html, $counts] = campaign_table_rows(['rows' => [2 => $missing, 3 => $edited]], $sites, $choices, [], []);
+    $check($counts['ready'] === 1 && $counts['review'] === 1 && substr_count($html, '>Resolve<') === 1,
+        'Guided corrections must distinguish ready and editable rows');
+    $check(str_contains($html, 'data-signature="' . sheet_signature($fields) . '"'), 'Stale submission signature after correction');
     $job = ['state' => 'Delivered', 'remote_status' => 'publish', 'link' => 'https://example.test/live/', 'post' => ['title' => '=Test']];
     $live = campaign_result($job);
     $job['remote_status'] = 'future';

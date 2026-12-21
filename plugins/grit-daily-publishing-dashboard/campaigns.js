@@ -41,7 +41,7 @@
         }
     }
     const all = panel.querySelector('[data-all]');
-    const boxes = [...panel.querySelectorAll('tbody input')];
+    let boxes = [...panel.querySelectorAll('tbody input')];
     const review = panel.querySelector('[data-review]');
     const queue = panel.querySelector('[data-queue]');
     const stop = panel.querySelector('[data-stop]');
@@ -71,7 +71,7 @@
     // Keep the issues-only workflow on the next unresolved row after a save.
     const filterKey = 'grit-issues-' + panel.dataset.gritSheet;
     document.querySelector('.grit-fix-dialog')?.addEventListener('submit', () => {
-        if (issues.checked) {
+        if (issues.checked && !panel.hasAttribute('data-guiding')) {
             try { sessionStorage.setItem(filterKey, '1'); } catch { /* Storage is optional. */ }
         }
     });
@@ -102,7 +102,15 @@
         }
         panel.querySelector('[data-problems]').textContent = panel.querySelectorAll('tr:is([data-kind=failed],[data-kind=blocked],[data-kind=review])').length;
         issues.dispatchEvent(new Event('change'));
+        panel.dispatchEvent(new Event('grit:recount'));
     }
+    panel.addEventListener('grit:rows-updated', () => {
+        boxes = [...panel.querySelectorAll('tbody input')];
+        panel.querySelector('[data-blank-count]').textContent = boxes.filter(box => !box.disabled && box.dataset.blank === '1').length;
+        if (!panel.querySelector('tr:is([data-kind=failed],[data-kind=blocked],[data-kind=review])')) issues.checked = false;
+        recount();
+        update();
+    });
     const decision = panel.querySelector('[data-decision]');
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     async function decide(message, retryLabel = 'Retry') {

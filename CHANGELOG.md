@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.61
+
+- Work through editable campaign issues in one dialog with Save and next, Skip for now, and a final pass through skipped rows.
+- Update affected rows and counts without reloading the spreadsheet or submitting articles.
+
 ## 0.8.60
 
 - Release campaign deliveries one outlet at a time with confirmation, one safe automatic retry and a pause for unresolved problems.

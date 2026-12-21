@@ -106,21 +106,74 @@
     const dialog = document.querySelector('.grit-fix-dialog');
     if (!panel || !dialog) return;
     const body = dialog.querySelector('[data-fix-body]');
-    dialog.querySelector('[data-close-fix]').onclick = () => dialog.close();
+    const close = dialog.querySelector('[data-close-fix]');
+    const guide = panel.querySelector('[data-guide-fixes]');
+    const progress = dialog.querySelector('[data-fix-progress]');
+    const error = dialog.querySelector('[data-fix-error]');
+    const skipped = new Set();
     let pending;
-    dialog.onclose = () => { pending?.abort(); body.replaceChildren(); };
-    panel.addEventListener('click', async e => {
+    let saving = false;
+
+    function problems() {
+        return [...panel.querySelectorAll('tr:is([data-kind=review],[data-kind=blocked],[data-kind=failed])')]
+            .filter(row => row.querySelector('[data-fix]'));
+    }
+    function countIssues() {
+        const count = problems().length;
+        guide.hidden = !count;
+        guide.textContent = 'Resolve issues (' + count + ')';
+    }
+    panel.addEventListener('grit:recount', countIssues);
+    countIssues();
+    close.onclick = () => dialog.close();
+    dialog.oncancel = e => { if (saving) e.preventDefault(); };
+    dialog.onclose = () => {
+        pending?.abort();
+        body.replaceChildren();
+        progress.textContent = '';
+        panel.removeAttribute('data-guiding');
+    };
+    function advance() {
+        const rows = problems();
+        const next = rows.find(row => !skipped.has(row.dataset.row));
+        progress.textContent = rows.length + ' editable ' + (rows.length === 1 ? 'issue' : 'issues') + ' remaining';
+        if (next) return openRow(next.dataset.row, true);
+        const remaining = Number(panel.querySelector('[data-problems]').textContent);
+        progress.textContent = 'Review complete';
+        body.textContent = remaining ? 'Some rows still need attention. Check the campaign table for details.' :
+            'All spreadsheet checks passed. Nothing was submitted.';
+        if (rows.length) {
+            const again = document.createElement('button');
+            again.className = 'button button-primary';
+            again.textContent = 'Review skipped rows (' + rows.length + ')';
+            again.onclick = start;
+            body.append(document.createElement('p'), again);
+        }
+        dialog.scrollTop = 0;
+        close.focus();
+    }
+    function start() {
+        skipped.clear();
+        panel.setAttribute('data-guiding', '');
+        advance();
+    }
+    guide.onclick = start;
+    panel.addEventListener('click', e => {
         const link = e.target.closest('[data-fix]');
         if (!link || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
-        if (panel.querySelector('[data-issues]').disabled) return;
+        if (!panel.querySelector('[data-issues]').disabled) openRow(link.closest('tr').dataset.row, false);
+    });
+    async function openRow(number, guided) {
+        error.hidden = true;
         body.textContent = 'Loading row…';
-        dialog.showModal();
+        if (!dialog.open) dialog.showModal();
+        dialog.scrollTop = 0;
         pending = new AbortController();
         try {
             const response = await fetch(window.ajaxurl, {method: 'POST', signal: pending.signal,
                 body: new URLSearchParams({action: 'grit_campaign_editor', nonce: panel.dataset.nonce,
-                    sheet: panel.dataset.gritSheet, row: link.closest('tr').dataset.row})});
+                    sheet: panel.dataset.gritSheet, row: number})});
             const result = await response.json();
             if (!result.success) {
                 body.textContent = result.data || 'Reload the campaign and try again.';
@@ -128,8 +181,55 @@
             }
             body.innerHTML = result.data;
             enhance(body);
-        } catch (error) {
-            if (error.name !== 'AbortError') body.textContent = 'Unable to load the editor. Reload and try again.';
+            const form = body.querySelector('form');
+            if (!guided || !form) return;
+            const save = form.querySelector('[type=submit]');
+            save.value = 'Save and next →';
+            const skip = document.createElement('button');
+            skip.type = 'button';
+            skip.className = 'button';
+            skip.textContent = 'Skip for now';
+            skip.onclick = () => {
+                skipped.add(number);
+                error.hidden = true;
+                advance();
+            };
+            save.parentElement.classList.add('grit-guide-actions');
+            save.after(skip);
+            form.onsubmit = async event => {
+                event.preventDefault();
+                if (saving) return;
+                const data = new FormData(form);
+                saving = close.disabled = true;
+                form.inert = true;
+                save.value = 'Saving…';
+                error.hidden = true;
+                try {
+                    const response = await fetch(window.ajaxurl, {method: 'POST', body: data});
+                    const result = await response.json();
+                    if (!result.success) throw new Error(result.data || 'Reload the campaign to verify this row.');
+                    const updated = document.createElement('tbody');
+                    updated.innerHTML = result.data.rows;
+                    for (const row of [...updated.rows]) {
+                        const old = panel.querySelector('#' + row.id);
+                        const box = row.querySelector('input:enabled');
+                        if (box && old.querySelector('input:checked')) box.checked = true;
+                        old.replaceWith(row);
+                    }
+                    panel.dispatchEvent(new Event('grit:rows-updated'));
+                    advance();
+                } catch (reason) {
+                    error.textContent = reason.message || 'Unable to confirm the save. Reload the campaign.';
+                    error.hidden = false;
+                    dialog.scrollTop = 0;
+                } finally {
+                    saving = close.disabled = false;
+                    form.inert = false;
+                    save.value = 'Save and next →';
+                }
+            };
+        } catch (reason) {
+            if (reason.name !== 'AbortError') body.textContent = 'Unable to load the editor. Reload and try again.';
         }
-    });
+    }
 })();
