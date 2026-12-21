@@ -244,15 +244,21 @@ function sheet_mapping(array $row, array $sites, array $choices, array $checks =
             $fields['destinations'][$group] = $options;
             continue;
         }
-        $author = ($row['Author'] ?? '') !== '' && isset($checks[$group])
+        $replacement = $row['replacements'][$account] ?? [];
+        if ($replacement) {
+            $override = campaign_override($replacement, $saved);
+            if (isset($override['warning'])) $warnings[] = $label . ' · ' . $override['warning'];
+            else $options += $override;
+        }
+        $author = isset($replacement['author']) ? [] : (($row['Author'] ?? '') !== '' && isset($checks[$group])
             ? ['warning' => 'Author lookup pending for ' . $row['Author']]
-            : sheet_author($row['Author'] ?? '', $saved);
+            : sheet_author($row['Author'] ?? '', $saved));
         if (isset($author['warning'])) {
             $warnings[] = $label . ' · ' . $author['warning'];
         } else {
             $options += $author;
         }
-        if ($category !== '') {
+        if ($category !== '' && !isset($replacement['category'])) {
             $categories = $saved['library']['categories'] ?? [];
             foreach ($saved['categories'] ?? [] as $name) {
                 if (!in_array($name, $categories, true)) $categories['name:' . $name] = $name;
@@ -370,8 +376,23 @@ function campaign_table_rows(array $sheet, array $sites, array $choices, array $
     $counts = ['ready' => 0, 'review' => 0, 'blocked' => 0, 'existing' => 0, 'failed' => 0, 'live' => 0];
     $blank = 0;
     $table = '';
+    $accounts = [];
+    foreach ($sites as $id => $site) $accounts[$site['label']] = $id;
     foreach ($sheet['rows'] as $number => $row) {
         $author = $row['Author'] ?? '';
+        $category = $row['Category'];
+        if (!empty($row['replacements'])) {
+            $byline = $terms = [];
+            foreach (array_unique(array_map('trim', explode(',', $row['Outlet']))) as $label) {
+                $account = $accounts[$label] ?? null;
+                $pick = $row['replacements'][$account] ?? [];
+                [$names, $categories] = $pick ? campaign_choices($choices[site_group($sites[$account]['url'])] ?? [], false) : [[], []];
+                $byline[] = $names[$pick['author'] ?? ''] ?? $author;
+                $terms[] = $categories[$pick['category'] ?? ''] ?? $category;
+            }
+            $author = implode(' / ', array_unique($byline));
+            $category = implode(' / ', array_unique($terms));
+        }
         $date = $row['Publication Date'];
         $title = esc_html($row['Title'] ?: 'Google Doc');
         $box = '—';
@@ -423,7 +444,7 @@ function campaign_table_rows(array $sheet, array $sites, array $choices, array $
         ++$counts[$kind];
         $table .= sprintf('<tr id="campaign-row-%d" data-row="%d" data-kind="%s"><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td data-result>%s %s</td></tr>',
             $number, $number, $kind, $box, $number, $title, esc_html($row['Outlet'] ?: 'None'), esc_html($author ?: 'Connected account'),
-            esc_html($date), esc_html($row['Category'] ?: 'None'), $notice, $actions);
+            esc_html($date), esc_html($category ?: 'None'), $notice, $actions);
     }
     return [$table, $counts, $blank];
 }

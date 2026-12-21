@@ -18,6 +18,13 @@
         select.hidden = true;
         select.after(input);
         select.closest('label').after(list);
+        const replacement = select.closest('.grit-field').querySelector('.grit-replace');
+        function resetReplacement(option) {
+            if (!replacement) return;
+            replacement.hidden = !option?.value;
+            replacement.querySelector('input').checked = false;
+            replacement.querySelector('strong').textContent = option?.text || '';
+        }
         let index;
         function close() {
             list.hidden = true;
@@ -25,6 +32,7 @@
             input.removeAttribute('aria-activedescendant');
         }
         function choose(option) {
+            resetReplacement(option);
             select.value = option.value;
             input.value = option.text;
             input.setCustomValidity('');
@@ -59,6 +67,7 @@
         input.onclick = () => { if (list.hidden) { input.select(); show(''); } };
         input.onblur = close;
         input.oninput = () => {
+            resetReplacement();
             input.setCustomValidity('Select a result or choose the default.');
             show(input.value.trim().toLowerCase());
         };
@@ -93,6 +102,7 @@
             function sync() {
                 if (box.checked) outlet.querySelectorAll('select:not([hidden])').forEach(searchable);
                 outlet.querySelectorAll('select, input[type=search]').forEach(el => el.disabled = !box.checked);
+                if (!box.checked) outlet.querySelectorAll('.grit-replace input').forEach(el => el.checked = false);
                 outlet.hidden = !box.checked && !box.parentElement.textContent.toLowerCase().includes(filter.value.trim().toLowerCase());
             }
             box.onchange = sync;

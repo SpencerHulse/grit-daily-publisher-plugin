@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.62
+
+- Apply one category or author correction to repeated mismatches on the same campaign account. Preview the affected count and recheck the matching rows on save.
+- Preserve other outlets, manual choices and imported articles. Guided review skips rows resolved by the correction.
+
 ## 0.8.61
 
 - Work through editable campaign issues in one dialog with Save and next, Skip for now, and a final pass through skipped rows.

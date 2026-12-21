@@ -1291,3 +1291,13 @@
     border-top: 1px solid #cad6ef;
     background: white;
 }
+
+.grit-dashboard .grit-field .grit-replace:not([hidden]) {
+    display: block;
+    margin-top: 8px;
+    padding: 10px;
+    background: #eef3ff;
+    border-radius: 8px;
+    font-weight: 400;
+    line-height: 1.55;
+}

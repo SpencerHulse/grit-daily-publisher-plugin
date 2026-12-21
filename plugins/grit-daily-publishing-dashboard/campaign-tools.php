@@ -16,20 +16,22 @@ function campaign_text_columns(): array {
     return ['headline' => 'Title', 'slug' => 'Slug', 'meta' => 'Meta Description', 'tags' => 'Tags', 'credit' => 'Photo Credit'];
 }
 
-function campaign_choices(array $saved): array {
+function campaign_choices(array $saved, bool $sort = true): array {
     $authors = ($saved['library']['authors'] ?? []) + ($saved['authors'] ?? []);
     $categories = $saved['library']['categories'] ?? [];
     foreach ($saved['categories'] ?? [] as $name) {
         if (!in_array($name, $categories, true)) $categories['name:' . $name] = $name;
     }
-    asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
-    asort($categories, SORT_NATURAL | SORT_FLAG_CASE);
+    if ($sort) {
+        asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
+        asort($categories, SORT_NATURAL | SORT_FLAG_CASE);
+    }
     return [$authors, $categories];
 }
 
 // A manual choice is scoped to an account. Never reuse another outlet's numeric IDs.
 function campaign_override(array $pick, array $saved): array {
-    [$authors, $categories] = campaign_choices($saved);
+    [$authors, $categories] = campaign_choices($saved, false);
     $author = $pick['author'] ?? '';
     $category = $pick['category'] ?? '';
     if (($author !== '' && (!is_string($author) || !isset($authors[$author]) || (int) $author < 1)) ||
@@ -55,6 +57,52 @@ add_action('wp_ajax_grit_campaign_editor', static function () {
     wp_send_json_success(ob_get_clean());
 });
 
+// Only propagate an unresolved spreadsheet value to the same publishing account.
+// Recompute the match set on save so a stale editor cannot include unseen rows.
+function campaign_matches(array $sheet, int $number, string $account, string $key, array $sites, array $choices, array $known): array {
+    if (!isset($sites[$account]) || !in_array($key, ['category', 'author'], true)) return [];
+    $column = ucfirst($key);
+    $source = $sheet['rows'][$number][$column] ?? '';
+    $label = $sites[$account]['label'];
+    if ($source === '' || count(array_keys(array_column($sites, 'label'), $label, true)) !== 1) return [];
+    $saved = $choices[site_group($sites[$account]['url'])] ?? [];
+    if ($key === 'category') {
+        [, $terms] = campaign_choices($saved, false);
+        if (count(array_keys($terms, $source, true)) === 1) return [];
+    } elseif (!isset(sheet_author($source, $saved)['warning'])) {
+        return [];
+    }
+    $matches = [];
+    foreach ($sheet['rows'] as $index => $candidate) {
+        if (($candidate[$column] ?? '') !== $source || isset($candidate['manual']) ||
+            isset($candidate['replacements'][$account][$key]) ||
+            !in_array($label, array_map('trim', explode(',', $candidate['Outlet'])), true) ||
+            campaign_record($candidate, $known)) continue;
+        $matches[] = $index;
+    }
+    return in_array($number, $matches, true) && count($matches) > 1 ? $matches : [];
+}
+
+function campaign_match_token(array $sheet, int $number, string $account, string $key, array $matches): string {
+    return 'campaign_replace_' . sheet_signature([$sheet['id'], $number, $account, $key, $matches]);
+}
+
+function campaign_apply_replacements(array &$sheet, int $number, array $manual, array $requests, array $sites, array $choices, array $known): void {
+    foreach ($requests as $account => $fields) {
+        foreach ((array) $fields as $key => $token) {
+            $value = $manual[$account][$key] ?? '';
+            $matches = campaign_matches($sheet, $number, $account, $key, $sites, $choices, $known);
+            if (!$matches || !is_string($token) || !wp_verify_nonce($token, campaign_match_token($sheet, $number, $account, $key, $matches))) {
+                throw new \InvalidArgumentException('Matching rows changed. Reopen this row to review the new count.');
+            }
+            if ($value === '') throw new \InvalidArgumentException('Select a replacement before applying it to other rows.');
+            foreach ($matches as $index) {
+                if ($index !== $number) $sheet['rows'][$index]['replacements'][$account][$key] = $value;
+            }
+        }
+    }
+}
+
 function campaign_editor(array $sheet, int $number, array $sites, array $choices): void {
     $row = $sheet['rows'][$number] ?? null;
     echo '<section class="grit-panel" data-campaign-editor><a href="' . esc_url(campaign_url()) . '">← Campaign</a>';
@@ -62,7 +110,8 @@ function campaign_editor(array $sheet, int $number, array $sites, array $choices
         echo '<p>Row unavailable.</p></section>';
         return;
     }
-    $record = campaign_record($row, sheet_known_documents());
+    $known = sheet_known_documents();
+    $record = campaign_record($row, $known);
     if ($record && ($record->post_status !== 'draft' || (int) $record->post_author !== get_current_user_id())) {
         echo '<p>This document has already been imported. Use the delivery controls on the campaign.</p></section>';
         return;
@@ -103,7 +152,7 @@ function campaign_editor(array $sheet, int $number, array $sites, array $choices
         $checked = ($options['account'] ?? '') === (string) $id;
         if (!$checked) {
             $options = isset($row['manual']) ? [] : sheet_author($row['Author'] ?? '', $saved);
-            [, $categories] = campaign_choices($saved);
+            [, $categories] = campaign_choices($saved, false);
             $matches = array_keys($categories, $row['Category'], true);
             if (!isset($row['manual']) && count($matches) === 1) $options['categories'] = [(string) $matches[0]];
         }
@@ -124,7 +173,16 @@ function campaign_editor(array $sheet, int $number, array $sites, array $choices
                 printf('<option data-aliases="%s" value="%s"%s>%s</option>', esc_attr(implode(' ', $aliases)), esc_attr($value), selected($current, $value, false),
                     esc_html($label . (is_numeric($value) ? ' (#' . $value . ')' : '')));
             }
-            echo '</select></label></p>';
+            echo '</select></label>';
+            if ($checked && $current === '' && $original !== '') {
+                $matches = campaign_matches($sheet, $number, $id, $key, $sites, $choices, $known);
+                if ($matches) {
+                    $token = wp_create_nonce(campaign_match_token($sheet, $number, $id, $key, $matches));
+                    printf('<label class="grit-replace" hidden><input type="checkbox" name="replace[%s][%s]" value="%s"> Replace “%s” with <strong></strong> on all %d matching rows for %s (including this row)</label>',
+                        esc_attr($id), $key, esc_attr($token), esc_html($original), count($matches), esc_html($site['label']));
+                }
+            }
+            echo '</p>';
         }
         echo '</div></div>';
     }
@@ -147,7 +205,7 @@ function campaign_change(array $row, array $accounts, array $picks, array $sites
         $saved = $choices[$group] ?? [];
         $options = campaign_override($picks[$id], $saved);
         if (isset($options['warning'])) throw new \InvalidArgumentException($options['warning']);
-        [, $terms] = campaign_choices($saved);
+        [, $terms] = campaign_choices($saved, false);
         $labels[] = $site['label'];
         $authors[] = $options['author_label'] ?? 'Connected account';
         $categories[] = $terms[$picks[$id]['category']] ?? 'None';
@@ -156,6 +214,7 @@ function campaign_change(array $row, array $accounts, array $picks, array $sites
     $row['Outlet'] = implode(', ', $labels);
     $row['Author'] = implode(' / ', array_unique($authors));
     $row['Category'] = implode(' / ', array_unique($categories));
+    unset($row['replacements']);
     $row['manual'] = $manual;
     return $row;
 }
@@ -205,6 +264,7 @@ function save_campaign_row(): void {
         }
         if ($guided && empty($_POST['outlets'])) throw new \InvalidArgumentException('Choose at least one outlet before continuing.');
         $row = campaign_change($row, (array) wp_unslash($_POST['outlets'] ?? []), (array) wp_unslash($_POST['pick'] ?? []), $sites, $choices);
+        campaign_apply_replacements($updated, $number, $row['manual'], (array) wp_unslash($_POST['replace'] ?? []), $sites, $choices, $known);
     } catch (\InvalidArgumentException $e) {
         $reject($e->getMessage(), $number);
     }

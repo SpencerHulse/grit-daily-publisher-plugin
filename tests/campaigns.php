@@ -74,6 +74,30 @@ try {
     $check($counts['ready'] === 1 && $counts['review'] === 1 && substr_count($html, '>Resolve<') === 1,
         'Guided corrections must distinguish ready and editable rows');
     $check(str_contains($html, 'data-signature="' . sheet_signature($fields) . '"'), 'Stale submission signature after correction');
+    $choices[$a]['library']['categories'][45] = 'Tech';
+    $choices[$b]['library']['categories'][97] = 'Technology';
+    $source = array_replace($row, ['Outlet' => 'A', 'Category' => 'Technology', 'Author' => '']);
+    $multi = array_replace($source, ['Outlet' => 'A,B', 'Author' => 'Alex Jones']);
+    $imported = array_replace($source, ['Draft' => 'https://docs.google.com/document/d/importedABC123/edit']);
+    $known = [hash('sha256', google_doc_share($imported['Draft'])['id']) => (object) ['ID' => 99]];
+    $sheet = ['id' => 'bulk', 'rows' => [2 => $source, 3 => $multi, 4 => $imported, 5 => $edited,
+        6 => array_replace($source, ['Outlet' => 'B']), 7 => array_replace($source, ['Category' => 'Technology News'])]];
+    $matches = campaign_matches($sheet, 2, 'one', 'category', $sites, $choices, $known);
+    $check($matches === [2, 3], 'Only exact, unimported matches on this account');
+    $token = wp_create_nonce(campaign_match_token($sheet, 2, 'one', 'category', $matches));
+    $apply = static function (&$sheet) use ($token, $sites, $choices, $known) {
+        campaign_apply_replacements($sheet, 2, ['one' => ['category' => '45']], ['one' => ['category' => $token]], $sites, $choices, $known);
+    };
+    $stale = $sheet;
+    $stale['rows'][8] = $source;
+    try {
+        $apply($stale);
+        throw new \RuntimeException('Stale replacement count accepted');
+    } catch (\InvalidArgumentException $expected) {}
+    $apply($sheet);
+    $changed = sheet_mapping($sheet['rows'][3], $sites, $choices);
+    $check($changed['destinations'][$a]['categories'] === ['45'] && $changed['destinations'][$b]['categories'] === ['97']
+        && $changed['destinations'][$b]['author'] === '37', 'Replacement leaked to another outlet or field');
     $job = ['state' => 'Delivered', 'remote_status' => 'publish', 'link' => 'https://example.test/live/', 'post' => ['title' => '=Test']];
     $live = campaign_result($job);
     $job['remote_status'] = 'future';
