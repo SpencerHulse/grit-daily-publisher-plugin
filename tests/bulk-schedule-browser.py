@@ -25,7 +25,7 @@ with sync_playwright() as p:
         page.evaluate("""()=>{
         const dir=document.querySelector('[data-grit-pending-outlets]');
         dir.dataset.url='/ajax';
-        window.ajaxurl='/ajax';window.calls=[];
+        window.ajaxurl='/ajax';window.calls=[];window.firstDraft=false;
         window.fetch=async(url,{body})=>{
     if(body.get('action')==='grit_pending_outlet'){
       const a=body.get('account');
@@ -66,17 +66,16 @@ with sync_playwright() as p:
             page.add_script_tag(path=assets / script)
         boxes=page.locator('[data-edit-post]')
         assert boxes.count()==19
-        if tab=='drafts':
-            search=page.locator('[data-draft-filter] input')
-            boxes.nth(1).check()
-            search.fill('zoe')
-            assert page.locator('[data-edit-post]:visible').count()==1
-            assert page.locator('[data-edit-post]:checked').count()==0
-            page.locator('[data-all]').check()
-            assert page.locator('[data-edit-post]:checked').count()==1
-            search.fill('no matches here')
-            assert page.locator('[data-publish]').is_disabled()
-            search.fill('')
+        search=page.locator('[data-draft-filter] input')
+        boxes.nth(1).check()
+        search.fill('zoe')
+        assert page.locator('[data-edit-post]:visible').count()==1
+        assert page.locator('[data-edit-post]:checked').count()==0
+        page.locator('[data-all]').check()
+        assert page.locator('[data-edit-post]:checked').count()==1
+        search.fill('no matches here')
+        assert page.locator('[data-publish]').is_disabled()
+        search.fill('')
         page.locator('[data-all]').check()
         assert page.locator('[data-edit-post]:checked').count()==19
         page.locator('[data-all]').uncheck()

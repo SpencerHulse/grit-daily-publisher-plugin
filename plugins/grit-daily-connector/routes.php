@@ -3,11 +3,13 @@ namespace GritDailyConnector;
 
 defined('ABSPATH') || exit;
 
-connector_route('/drafts', [
-    'methods' => 'GET',
-    'permission_callback' => __NAMESPACE__ . '\require_admin',
-    'callback' => __NAMESPACE__ . '\draft_list',
-]);
+foreach (['drafts'=>'draft', 'pending'=>'pending'] as $path=>$status) {
+    connector_route('/' . $path, [
+        'methods' => 'GET',
+        'permission_callback' => __NAMESPACE__ . '\require_admin',
+        'callback' => static fn($request) => editorial_list($request, $status),
+    ]);
+}
 connector_route('/authors/directory', [
     'methods' => 'GET',
     'permission_callback' => __NAMESPACE__ . '\can_manage_authors',

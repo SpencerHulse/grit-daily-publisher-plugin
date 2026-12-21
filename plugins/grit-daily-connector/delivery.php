@@ -66,36 +66,36 @@ function delivery_snapshot(int $id): array {
     return $snapshot;
 }
 
-function draft_modified_gmt(\WP_Post $post): string {
+function editorial_modified_gmt(\WP_Post $post): string {
     // WordPress can leave GMT unset on a draft's first save.
     if ($post->post_modified_gmt && $post->post_modified_gmt !== '0000-00-00 00:00:00') return $post->post_modified_gmt;
     return get_gmt_from_date($post->post_modified);
 }
 
 // One bounded page plus a lookahead row. Skip totals, rendered content and post meta.
-function draft_list(\WP_REST_Request $request) {
+function editorial_list(\WP_REST_Request $request, string $status) {
     $query = new \WP_Query([
-        'post_type'=>'post', 'post_status'=>'draft', 'posts_per_page'=>21,
+        'post_type'=>'post', 'post_status'=>$status, 'posts_per_page'=>21,
         'offset'=>min(200000, absint($request['offset'] ?? 0)),
         'orderby'=>['modified'=>'DESC', 'ID'=>'DESC'], 'ignore_sticky_posts'=>true,
         'no_found_rows'=>true, 'update_post_meta_cache'=>false, 'update_post_term_cache'=>false,
     ]);
     $posts = array_filter($query->posts, static fn($post) =>
-        $post->post_type === 'post' && $post->post_status === 'draft' && current_user_can('edit_post', $post->ID));
+        $post->post_type === 'post' && $post->post_status === $status && current_user_can('edit_post', $post->ID));
     if (!$posts) return [];
     update_post_author_caches($posts);
-    $names = draft_term_names(wp_list_pluck($posts, 'ID'));
+    $names = editorial_term_names(wp_list_pluck($posts, 'ID'));
     if (is_wp_error($names)) return $names;
     $rows = [];
     foreach ($posts as $post) {
         $rows[] = ['id'=>$post->ID, 'title'=>['raw'=>$post->post_title],
-            'modified_gmt'=>draft_modified_gmt($post), 'author_name'=>get_the_author_meta('display_name', $post->post_author),
+            'modified_gmt'=>editorial_modified_gmt($post), 'author_name'=>get_the_author_meta('display_name', $post->post_author),
         ] + $names[$post->ID];
     }
     return $rows;
 }
 
-function draft_term_names(array $ids) {
+function editorial_term_names(array $ids) {
     $terms = wp_get_object_terms($ids, ['category','post_tag'],
         ['fields'=>'all_with_object_id', 'update_term_meta_cache'=>false]);
     if (is_wp_error($terms)) return $terms;
@@ -110,9 +110,9 @@ function draft_term_names(array $ids) {
 function delivery_result(int $id): array {
     $result = array_intersect_key(delivery_snapshot($id), array_flip(['id', 'link', 'slug', 'status', 'date_gmt', 'featured_media', 'version', 'title', 'author_name'])) +
         apple_news_publication($id);
-    if ($result['status'] === 'draft') {
-        $result['modified_gmt'] = draft_modified_gmt(get_post($id));
-        $names = draft_term_names([$id]);
+    if (in_array($result['status'], ['draft','pending'], true)) {
+        $result['modified_gmt'] = editorial_modified_gmt(get_post($id));
+        $names = editorial_term_names([$id]);
         if (!is_wp_error($names)) $result += $names[$id];
     }
     return $result;

@@ -74,7 +74,7 @@
     const filter = panel.querySelector('[data-draft-filter] input');
     const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
     const boxes = () => [...panel.querySelectorAll('[data-edit-post]')].filter(box => !box.closest('li').hidden);
-    function filterDrafts() {
+    function filterArticles() {
         if (!filter) return;
         const term = normalize(filter.value.trim());
         const rows = panel.querySelectorAll('.grit-draft-list .grit-result-row');
@@ -90,12 +90,13 @@
         for (const list of panel.querySelectorAll('[data-account] .grit-draft-list')) {
             list.closest('section').hidden = !list.querySelector('li:not([hidden])');
         }
-        panel.querySelector('[data-filter-count]').textContent = matches + (matches === 1 ? ' draft' : ' drafts') + (term ? ' matched' : ' loaded');
+        const noun = bar.dataset.listStatus === 'draft' ? 'draft' : 'pending article';
+        panel.querySelector('[data-filter-count]').textContent = matches + ' ' + noun + (matches === 1 ? '' : 's') + (term ? ' matched' : ' loaded');
     }
     if (filter) {
         filter.closest('label').hidden = false;
-        filter.addEventListener('input', () => { filterDrafts(); update(); });
-        filterDrafts();
+        filter.addEventListener('input', () => { filterArticles(); update(); });
+        filterArticles();
     }
     const selected = () => boxes().filter(box => box.checked);
     let busy = false;
@@ -119,7 +120,7 @@
         get('next').disabled = busy || index < 0 || index === drafts.size - 1;
         save.textContent = 'Apply changes (' + drafts.size + ')';
     }
-    panel.addEventListener('grit:posts', () => { filterDrafts(); update(); });
+    panel.addEventListener('grit:posts', () => { filterArticles(); update(); });
     panel.addEventListener('change', e => {
         if (e.target === all) for (const box of boxes()) box.checked = all.checked;
         if (e.target === all || e.target.matches('[data-edit-post]')) update();
@@ -340,7 +341,7 @@
                     drafts.delete(box);
                     if (data.status === bar.dataset.listStatus) {
                         box.parentElement.lastChild.textContent = ' ' + draft.title.value;
-                        if (data.status === 'draft' && data.draft_details) row.querySelector('.grit-result-main small').textContent = data.draft_details;
+                        if (data.editorial_details) row.querySelector('.grit-result-main small').textContent = data.editorial_details;
                     }
                 }
                 note.textContent = data.message + (timed(status) ? ' · ' + date.replace('T',' ') + ' ET' : '');
@@ -370,7 +371,7 @@
         review.hidden = !drafts.size;
         progress.dataset.state = errors ? 'attention' : 'current';
         progress.textContent = (done-errors) + (operation === 'load' ? ' loaded' : ' confirmed') + (errors ? ' · ' + errors + ' need review' : '');
-        filterDrafts();
+        filterArticles();
         if (review.hidden) close();
         else show(drafts.values().next().value);
     }

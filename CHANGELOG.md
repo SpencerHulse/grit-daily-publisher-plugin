@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.15
+
+- Pending now shares the compact Drafts layout and search. Connector 0.8.79 supplies author, last edit date, categories and tags for pending posts. Bulk selection applies only to visible matches.
+
 ## 1.0.14
 
 - Draft rows and local search include category names. Connector 0.8.78 retrieves categories and tags together and returns both after edits.

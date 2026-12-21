@@ -41,33 +41,35 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         if (!defined('WPSEO_VERSION')) define('WPSEO_VERSION', 'fixture');
         $category = wp_insert_term(uniqid('Review'), 'category')['term_id'];
         $tag = uniqid('ReviewTag');
-        $listIds = [];
-        for ($n=0; $n<21; $n++) {
-            $ids[] = $listIds[] = wp_insert_post(['post_title'=>'Draft row '.$n,'post_status'=>'draft',
-                'post_author'=>$author,'post_content'=>'Private body']);
+        foreach (['drafts'=>'draft','pending'=>'pending'] as $route=>$status) {
+            $listIds = [];
+            for ($n=0; $n<21; $n++) {
+                $ids[] = $listIds[] = wp_insert_post(['post_title'=>$status.' row '.$n,'post_status'=>$status,
+                    'post_author'=>$author,'post_content'=>'Private body']);
+            }
+            wp_set_post_categories($listIds[20], [$category, (int) get_option('default_category')]);
+            wp_set_post_tags($listIds[20],[$tag]);
+            $requests = 0;
+            $counter = static function ($value) use (&$requests) { $requests++; return $value; };
+            add_filter('pre_http_request',$counter,9);
+            ob_start();
+            $count = pending_outlet_posts('fixture',$site,1,true,$status);
+            $list = ob_get_clean();
+            remove_filter('pre_http_request',$counter,9);
+            $check($requests===1 && $count===20 && str_contains($list,'More from this outlet'), 'Draft page request or pagination');
+            $firstRow = explode('</li>', $list)[0];
+            $check(str_contains($firstRow,'Categories: ') && str_contains($firstRow,get_cat_name($category)) &&
+                str_contains($firstRow,get_cat_name(get_option('default_category'))) && str_contains($firstRow,'Tags: '.$tag), 'Draft taxonomy names');
+            $check(str_contains($list,$status.' row 20') && str_contains($list,get_userdata($author)->display_name) &&
+                str_contains($list,' ET') && str_contains($list,'Tags: '.$tag) && str_contains($list,'No tags') &&
+                !str_contains($list,'Private body'), 'Draft details');
+            $check(str_contains(editorial_details(['modified_gmt'=>'2026-07-01T01:00:00']), 'Jun 30, 2026 · 9:00 pm ET'),'Draft Eastern date');
+            $viewer=get_current_user_id();
+            wp_set_current_user($author);
+            $check(is_wp_error(request($site,$route)), 'Non-admin draft listing');
+            wp_set_current_user($viewer);
+            echo "PASS 20 $status rows with author, categories, tags and Eastern dates in one outlet request, pagination and role check\n";
         }
-        wp_set_post_categories($listIds[20], [$category, (int) get_option('default_category')]);
-        wp_set_post_tags($listIds[20],[$tag]);
-        $requests = 0;
-        $counter = static function ($value) use (&$requests) { $requests++; return $value; };
-        add_filter('pre_http_request',$counter,9);
-        ob_start();
-        $count = pending_outlet_posts('fixture',$site,1,true,'draft');
-        $list = ob_get_clean();
-        remove_filter('pre_http_request',$counter,9);
-        $check($requests===1 && $count===20 && str_contains($list,'More from this outlet'), 'Draft page request or pagination');
-        $firstRow = explode('</li>', $list)[0];
-        $check(str_contains($firstRow,'Categories: ') && str_contains($firstRow,get_cat_name($category)) &&
-            str_contains($firstRow,get_cat_name(get_option('default_category'))) && str_contains($firstRow,'Tags: '.$tag), 'Draft taxonomy names');
-        $check(str_contains($list,'Draft row 20') && str_contains($list,get_userdata($author)->display_name) &&
-            str_contains($list,' ET') && str_contains($list,'Tags: '.$tag) && str_contains($list,'No tags') &&
-            !str_contains($list,'Private body'), 'Draft details');
-        $check(str_contains(draft_details(['modified_gmt'=>'2026-07-01T01:00:00']), 'Jun 30, 2026 · 9:00 pm ET'),'Draft Eastern date');
-        $viewer=get_current_user_id();
-        wp_set_current_user($author);
-        $check(is_wp_error(request($site,'drafts')), 'Non-admin draft listing');
-        wp_set_current_user($viewer);
-        echo "PASS 20 drafts with author, categories, tags and Eastern dates in one outlet request, pagination and role check\n";
         if (!class_exists('Apple_News', false)) class_alias(\WP_Post::class, 'Apple_News');
         $media = wp_insert_attachment(['post_title'=>'Credit test','post_mime_type'=>'image/jpeg','post_excerpt'=>'Old credit']);
         update_post_meta($media, '_wp_attached_file','fixture-'.wp_generate_uuid4().'.jpg');
