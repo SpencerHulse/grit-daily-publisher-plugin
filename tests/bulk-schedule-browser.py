@@ -33,6 +33,8 @@ with sync_playwright() as p:
     }
     if(body.get('action')==='grit_featured_media')return {json:async()=>({success:true,data:{image:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}})};
     const controls=`<figure class="grit-featured-preview" data-media="5"><span role="status"></span></figure>
+      <input type="file" name="images[0]" data-limit="2048">
+      <div hidden data-replacement><input data-caption><button data-undo-image>Undo replacement</button></div>
       <div data-grit-revision-author><input hidden data-grit-publishing-account>
       <div data-grit-author-search hidden><input type="search" data-grit-author-query><input hidden data-grit-author-label>
       <div data-grit-author-results hidden><small data-grit-author-status></small><div data-grit-author-options></div></div></div>
@@ -72,6 +74,15 @@ with sync_playwright() as p:
         card.locator('[data-when] input').fill('2099-07-01T18:00')
         card.locator('[data-copy]').click()
         page.locator('[data-next]').click()
+        import base64
+        image={'name':'new.gif','mimeType':'image/gif','buffer':base64.b64decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==')}
+        upload=card.locator('[type=file]')
+        upload.set_input_files(image)
+        card.locator('img[src^="blob:"]').wait_for()
+        card.locator('[data-undo-image]').click()
+        card.locator('img[src^="data:"]').wait_for()
+        upload.set_input_files(image)
+        card.locator('[data-caption]').fill('Credit')
         assert card.locator('[data-when] input').input_value()=='2099-07-01T18:00'
         card.locator('[data-when] input').fill('2030-03-10T02:30')
         page.locator('[data-save]').click()
@@ -86,7 +97,7 @@ with sync_playwright() as p:
         assert page.evaluate("calls[0].content.includes('New copy') && calls[0].author==='9' && !calls[1].author && !calls[1].content && calls[0].account!==calls[1].account && calls[0].date==='2099-07-01T18:00' && calls[1].date==='2099-12-02T09:15'")
         assert card.locator('[data-when] input').input_value()=='2099-12-02T09:15'
         page.locator('[data-save]').click()
-        assert page.evaluate("calls.length===3 && calls[2].account===calls[1].account && calls[2].date===calls[1].date")
+        assert page.evaluate("calls.length===3 && !calls[0].replace_image && calls[1]['images[0]'].name==='new.gif' && calls[2].replacement_caption==='Credit' && calls[2]['images[0]'].name==='new.gif' && calls[2].account===calls[1].account && calls[2].date===calls[1].date")
         assert page.evaluate('!window.tinymce || !tinymce.editors.length')
         assert not errors,errors
         print('PASS',tab,w)

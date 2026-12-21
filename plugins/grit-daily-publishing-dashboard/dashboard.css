@@ -1486,4 +1486,6 @@
     margin:12px 0;
 }
 .grit-bulk [data-bulk-controls] > * {min-width:0;margin:0;}
+.grit-bulk .grit-bulk-image input {box-sizing:border-box;max-width:100%;}
+.grit-bulk .grit-bulk-image [data-undo-image] {margin-top:8px;}
 .grit-bulk [data-bulk-card] .grit-body-editor {min-width:0;}

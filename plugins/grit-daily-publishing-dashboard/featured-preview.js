@@ -65,6 +65,10 @@ function mount(root) {
             }
         }
 
+        scope.addEventListener('grit:dispose', () => {
+            request?.abort();
+            if (localUrl) URL.revokeObjectURL(localUrl);
+        });
         upload?.addEventListener('change', refresh);
         doc?.addEventListener('change', () => {
             saved = '';

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8
+
+- Replace featured images in Pending and Drafts bulk review, with a local preview, optional caption and undo before saving.
+
 ## 1.0.7
 
 - Review Pending and Drafts with the submission visual editor, HTML switch, featured image preview and searchable author selection per outlet. Load previews and editors as articles open.

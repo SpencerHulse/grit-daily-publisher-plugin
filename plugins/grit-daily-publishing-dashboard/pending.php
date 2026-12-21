@@ -195,7 +195,13 @@ function editorial_item(string $account, int $id, string $expected, string $oper
     }
     if ($operation === 'load') {
         ob_start();
+        echo '<div class="grit-bulk-image">';
         featured_preview(0, $account, absint($remote['featured_media'] ?? 0));
+        printf('<label>Replace featured image<input type="file" name="images[0]" accept="image/jpeg,image/png,image/gif,image/webp" data-limit="%d"></label>
+            <div data-replacement hidden>
+                <label>New image caption (optional)<input type="text" data-caption></label>
+                <button type="button" class="button-link" data-undo-image>Undo replacement</button>
+            </div></div>', min(SOURCE_IMAGE_LIMIT, wp_max_upload_size()));
         revision_author_picker($account, $site, $remote);
         return ['controls' => ob_get_clean()] + array_intersect_key($remote, array_flip(['title','content','version']));
     }
@@ -205,7 +211,17 @@ function editorial_item(string $account, int $id, string $expected, string $oper
     }
     $post = $status ? status_fields($status, input('date')) : [];
     if (is_wp_error($post)) return $post;
+    $asset = null;
     if ($operation === 'save') {
+        if (input('replace_image') === '1') {
+            $image = batch_upload('images', 0, SOURCE_IMAGE_LIMIT);
+            if (is_wp_error($image)) return $image;
+            if (!$image) return new \WP_Error('grit_image', 'Choose the replacement image again.');
+            $asset = image_asset($image);
+            if (is_wp_error($asset)) return $asset;
+            $caption = sanitize_text_field(input('replacement_caption'));
+            if ($caption !== '') $asset['caption'] = $caption;
+        }
         $author = input('author');
         if ($author !== '') {
             if (empty($remote['supports_author_edits']) ||
@@ -225,7 +241,7 @@ function editorial_item(string $account, int $id, string $expected, string $oper
             }
         }
     }
-    if (!$post) return ['message'=>'No changes', 'status'=>$expected];
+    if (!$post && !$asset) return ['message'=>'No changes', 'status'=>$expected];
     $record = track_article_for_edit($account, $site, $remote);
     if (is_wp_error($record)) return $record;
     $job = delivery_job_for($record, $account);
@@ -234,7 +250,7 @@ function editorial_item(string $account, int $id, string $expected, string $oper
         (is_array($previous) && ($previous['state'] ?? '') !== 'Delivered')) {
         return new \WP_Error('grit_busy', 'Check the previous delivery in Recent Publications before editing.');
     }
-    $queued = persist_revision($record, $account, $job, $version, $previous, $post);
+    $queued = persist_revision($record, $account, $job, $version, $previous, $post, $asset);
     if (is_wp_error($queued)) return $queued;
     $result = send_queued_delivery($record, $account);
     $updated = delivery_job_for($record, $account);

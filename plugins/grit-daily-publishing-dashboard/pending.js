@@ -103,6 +103,7 @@
         active?.card.querySelector('.grit-body-editor').dispatchEvent(new Event('grit:sync'));
     }
     function dispose(draft) {
+        draft.card.dispatchEvent(new Event('grit:dispose'));
         window.tinymce?.get(draft.card.querySelector('[data-mirror]').id)?.remove();
     }
     function show(draft) {
@@ -116,6 +117,18 @@
         if (draft.controls !== null) {
             draft.card.querySelector('[data-bulk-controls]').innerHTML = draft.controls;
             draft.controls = null;
+            const image = draft.image = draft.card.querySelector('input[type=file]');
+            const extra = draft.card.querySelector('[data-replacement]');
+            draft.caption = draft.card.querySelector('[data-caption]');
+            image.onchange = () => {
+                extra.hidden = !image.files.length;
+                draft.caption.value = '';
+            };
+            draft.card.querySelector('[data-undo-image]').onclick = () => {
+                image.value = '';
+                image.dispatchEvent(new Event('change'));
+                image.focus();
+            };
             draft.author = draft.card.querySelector('[data-grit-author-select]');
             for (const type of ['grit:outlets-loaded', 'grit:bulk-open']) {
                 draft.card.dispatchEvent(new Event(type, {bubbles:true}));
@@ -140,7 +153,7 @@
     }
     get('close').onclick = () => {
         syncActive();
-        if (![...drafts.values()].some(d => d.author?.value || d.title.value !== d.originalTitle || d.body.value !== d.originalBody || d.action.value || d.date.value)
+        if (![...drafts.values()].some(d => d.image?.files.length || d.author?.value || d.title.value !== d.originalTitle || d.body.value !== d.originalBody || d.action.value || d.date.value)
             || confirm('Discard remaining edits?')) close();
     };
     function editor(box, data) {
@@ -201,6 +214,14 @@
         syncActive();
         const rows = operation === 'save' ? [...drafts.keys()] : selected();
         if (!rows.length) return;
+        const oversized = [...drafts.values()].find(d => d.image?.files[0]?.size > Number(d.image?.dataset.limit));
+        if (oversized) {
+            show(oversized);
+            oversized.card.querySelector('[data-item-error]').textContent =
+                'Choose an image under ' + Math.ceil(oversized.image.dataset.limit / 1048576) + ' MB.';
+            oversized.image.focus();
+            return;
+        }
         const scheduled = [...drafts.values()].filter(d => d.action.value === 'future');
         const publishCount = operation === 'publish' ? rows.length : [...drafts.values()].filter(d => d.action.value === 'publish').length;
         if (scheduled.length) {
@@ -264,7 +285,16 @@
                 if (draft.body.value !== draft.originalBody) body.set('content',draft.body.value);
             }
             try {
-                const response = await fetch(window.ajaxurl,{method:'POST',body});
+                const file = draft?.image?.files[0];
+                const payload = file ? new FormData() : body;
+                if (file) {
+                    body.forEach((value, key) => payload.set(key, value));
+                    payload.set('replace_image','1');
+                    payload.set('images[0]',file);
+                    payload.set('replacement_caption',draft.caption.value);
+                }
+                const response = await fetch(window.ajaxurl,{method:'POST',body:payload});
+                if (response.status === 413) throw new Error('Upload too large for the server. Choose a smaller image.');
                 const {success,data} = await response.json();
                 if (!success) throw new Error(data);
                 note.textContent = '';
