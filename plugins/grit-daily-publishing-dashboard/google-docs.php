@@ -110,19 +110,24 @@ function import_google_doc_ajax(): void {
     if (is_wp_error($bytes)) {
         wp_send_json_error($bytes->get_error_message(), 400);
     }
-    $path = tempnam(get_temp_dir(), 'grit-google-');
-    if (!$path) {
-        wp_send_json_error('WordPress could not open a temporary file for the import.', 500);
-    }
-    try {
-        $record = file_put_contents($path, $bytes) === strlen($bytes) ?
-            save_batch_document(['name' => 'google-doc.docx', 'path' => $path, 'bytes' => $bytes], $share['id'], input('caption_next_line') === '1') :
-            new \WP_Error('grit_google_file', 'WordPress could not save the temporary export.');
-    } finally {
-        unlink($path);
-    }
+    $record = store_google_document($share, $bytes, input('caption_next_line') === '1');
     if (is_wp_error($record) || !$record) {
         wp_send_json_error(is_wp_error($record) ? $record->get_error_message() : 'WordPress could not save this draft.', 400);
     }
     wp_send_json_success(['title' => get_the_title($record)]);
+}
+
+function store_google_document(array $share, string $bytes, bool $captions, array $fields = [], bool $queue = false) {
+    $path = tempnam(get_temp_dir(), 'grit-google-');
+    if (!$path) {
+        return new \WP_Error('grit_temp', 'Could not open an import file.');
+    }
+    try {
+        $record = file_put_contents($path, $bytes) === strlen($bytes) ?
+            save_batch_document(['name' => 'google-doc.docx', 'path' => $path, 'bytes' => $bytes], $share['id'], $captions, $fields, $queue) :
+            new \WP_Error('grit_google_file', 'WordPress could not save the temporary export.');
+    } finally {
+        unlink($path);
+    }
+    return $record;
 }

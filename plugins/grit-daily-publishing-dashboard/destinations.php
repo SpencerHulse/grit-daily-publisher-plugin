@@ -227,7 +227,7 @@ function outlet_author_picker(string $group, array $saved, string $prefix, array
     echo '</select></label></p>';
 }
 
-function destination_picker(array $sites, string $field_root = 'destination', array $values = [], bool $seo = false): void {
+function destination_picker(array $sites, string $field_root = 'destination', array $values = [], bool $seo = false, array $defaults = []): void {
     $all = saved_choices();
     $groups = destination_groups($sites);
     $scope = str_replace(['[', ']'], ['-', ''], $field_root);
@@ -241,7 +241,7 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
     foreach ($groups as $group => $accounts) {
         $site = reset($accounts);
         $prefix = $field_root . '[' . $group . ']';
-        $value = is_array($values[$group] ?? null) ? $values[$group] : [];
+        $value = is_array($values[$group] ?? null) ? $values[$group] : $defaults;
         $current = static fn(string $key, string $default = ''): string =>
             is_string($value[$key] ?? null) ? $value[$key] : $default;
         $saved = $all[$group] ?? [];
@@ -266,6 +266,10 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
                 $categories['name:' . $name] = $name;
             }
         }
+        if (!empty($value['category'])) {
+            $matches = array_keys($categories, $value['category'], true);
+            if (count($matches) === 1) $value['categories'] = [(string) $matches[0]];
+        }
         asort($categories, SORT_NATURAL | SORT_FLAG_CASE);
         if ($categories) {
             echo '<details class="grit-categories"><summary>Choose categories</summary>
@@ -280,11 +284,11 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
         }
         field('Tags override, separated by commas', $prefix . '[tags]', value: $current('tags'));
         printf('<p class="grit-field"><label><span>Status</span><select name="%s">', esc_attr($prefix . '[status]'));
-        foreach (['publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled'] as $status => $label) {
+        foreach (['publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'backdate' => 'Backdated'] as $status => $label) {
             printf('<option value="%s"%s>%s</option>', esc_attr($status), selected($current('status', 'publish'), $status, false), esc_html($label));
         }
         echo '</select></label></p>';
-        field('Scheduled date and time (UTC)', $prefix . '[date]', 'datetime-local', value: $current('date'));
+        field('Scheduled or backdated time (UTC)', $prefix . '[date]', 'datetime-local', value: $current('date'));
         echo '</details></fieldset>';
     }
     echo '</div>';

@@ -247,6 +247,12 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
             if (!$time || $time->format('Y-m-d\TH:i:s') !== $date || $time->getTimestamp() < time() + MINUTE_IN_SECONDS) {
                 return delivery_error('grit_invalid_date', 'The scheduled UTC time must still be at least one minute in the future.', 400);
             }
+        } elseif (!$remote_id && $fields['status'] === 'publish' && isset($fields['date_gmt'])) {
+            $date = $fields['date_gmt'];
+            $time = is_string($date) ? \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s', $date, new \DateTimeZone('UTC')) : false;
+            if (!$time || $time->format('Y-m-d\TH:i:s') !== $date || $time->getTimestamp() >= time()) {
+                return delivery_error('grit_invalid_date', 'Backdating requires a valid past UTC time.', 400);
+            }
         } else {
             unset($fields['date_gmt']);
             if ($remote_id && $fields['status'] === 'publish' && strtotime(get_post_field('post_date_gmt', $remote_id) . ' UTC') > time()) {
@@ -353,6 +359,9 @@ function retry_initial_draft_status(int $id, array $fields, string $operation): 
             $status['date_gmt'] = $fields['date_gmt'];
         }
 
+        if ($status['status'] === 'publish' && isset($fields['date_gmt'])) {
+            $status['date_gmt'] = $fields['date_gmt'];
+        }
         // Some sites save new REST posts as drafts. Use the normal REST update path
         // once so WordPress still enforces permissions and editorial workflow rules.
         $update = new \WP_REST_Request('POST', '/wp/v2/posts/' . $id);

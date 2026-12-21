@@ -1182,3 +1182,20 @@
     color: var(--grit-muted);
     overflow-wrap: anywhere;
 }
+
+.grit-dashboard .grit-sheet-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin: 18px 0;
+}
+.grit-dashboard [data-grit-sheet] thead th {
+    position: sticky;
+    top: 0;
+    background: var(--grit-tint);
+    z-index: 1;
+}
+.grit-dashboard [data-grit-sheet] tr:has(input:checked) td { background: #eef2ff; }
+.grit-dashboard [data-grit-sheet] td { vertical-align: middle; }
+.grit-dashboard [data-grit-sheet] [data-result] { min-width: 130px; }

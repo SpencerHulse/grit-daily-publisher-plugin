@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.56
+
+- Add Campaigns for XLSX and CSV imports of up to 500 Google Docs with outlet, category, metadata and publication date mapping. Review small groups or explicitly queue selected matches.
+- Support backdated publication through Connector 0.8.56, including the automatic retry when WordPress saves an initial draft. No schema migration is required.
+
 ## 0.8.55
 
 - Preview the featured image and its dimensions in imported articles, pasted submissions, remote edits and failed deliveries. Selecting a replacement updates the preview immediately.

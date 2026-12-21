@@ -28,11 +28,12 @@ function failed_delivery_editor(int $record, string $destination, array $job): v
         implode(', ', array_merge($post['categories'] ?? [], $post['category_names'] ?? [])));
     field('Tags, separated by commas', 'tags', 'text', false, implode(', ', $post['tag_names'] ?? []));
     echo '<p class="grit-field"><label><span>Post status</span><select name="status">';
-    foreach (['draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'publish' => 'Published'] as $value => $label) {
-        printf('<option value="%s"%s>%s</option>', esc_attr($value), selected($post['status'] ?? 'draft', $value, false), esc_html($label));
+    $status = ($post['status'] ?? '') === 'publish' && !empty($post['date_gmt']) ? 'backdate' : ($post['status'] ?? 'draft');
+    foreach (['backdate' => 'Backdated', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'publish' => 'Published'] as $value => $label) {
+        printf('<option value="%s"%s>%s</option>', esc_attr($value), selected($status, $value, false), esc_html($label));
     }
     echo '</select></label></p>';
-    field('Scheduled date and time (UTC)', 'date', 'datetime-local', false, substr($post['date_gmt'] ?? '', 0, 16));
+    field('Scheduled or backdated time (UTC)', 'date', 'datetime-local', false, substr($post['date_gmt'] ?? '', 0, 16));
     echo '<p class="grit-field"><label><span>Replacement featured image</span><input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
     $asset = $job['replacement_image'] ?? get_post_meta($record, '_grit_image', true);
     if (!$asset && !empty($job['document_media'])) {

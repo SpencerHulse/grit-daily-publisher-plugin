@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.55
+ * Version: 0.8.56
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,9 +31,12 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.55');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.56');
         }
         if ($hook === $screen) {
+            if (($_GET['tab'] ?? '') === 'campaigns') {
+                wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', __FILE__), [], '0.8.56', true);
+            }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste', 'edit'], true)) {
                 wp_enqueue_script('grit-featured-preview', plugins_url('featured-preview.js', __FILE__), [], '0.8.55', true);
             }
@@ -126,6 +129,7 @@ require __DIR__ . '/document-title.php';
 require __DIR__ . '/docx-links.php';
 require __DIR__ . '/batch.php';
 require __DIR__ . '/preview.php';
+require __DIR__ . '/spreadsheet.php';
 require __DIR__ . '/google-docs.php';
 require __DIR__ . '/revisions.php';
 require __DIR__ . '/failed-deliveries.php';
@@ -250,7 +254,7 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article(s)', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
+    $tabs = ['submit' => 'Submit Article(s)', 'campaigns' => 'Campaigns', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
     $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste', 'manage-post'], true)) ? $requested_tab : 'submit';
@@ -269,6 +273,8 @@ function screen(): void {
     }
     if ($tab === 'settings') {
         settings_screen();
+    } elseif ($tab === 'campaigns') {
+        campaign_screen();
     } elseif ($tab === 'authors') {
         authors_screen();
     } elseif ($tab === 'pending') {
@@ -479,7 +485,16 @@ function status_fields(string $status, $date) {
 
 function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '') {
     $status = is_string($fields['status'] ?? null) ? $fields['status'] : '';
-    $timing = status_fields($status, $fields['date'] ?? '');
+    if ($status === 'backdate') {
+        $date = is_string($fields['date'] ?? null) ? $fields['date'] : '';
+        $time = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $date, new \DateTimeZone('UTC'));
+        if (!$time || $time->format('Y-m-d\TH:i') !== $date || $time->getTimestamp() >= time()) {
+            return new \WP_Error('grit_date', 'Choose a valid past time for backdating.');
+        }
+        $timing = ['status' => 'publish', 'date_gmt' => $date . ':00'];
+    } else {
+        $timing = status_fields($status, $fields['date'] ?? '');
+    }
     if (is_wp_error($timing)) {
         return $timing;
     }
@@ -679,7 +694,8 @@ function dispatch_queued_post(int $record, string $id): void {
     $needs_caption_support = !empty($job['image_caption']) || !empty($image['caption']);
     $needs_search = isset($job['post']['indexing']) || isset($job['post']['canonical_url']);
     $checking = hrtime(true);
-    $capabilities = $site && ($needs_search || !empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media']) || $needs_caption_support) ?
+    $backdate = ($job['post']['status'] ?? '') === 'publish' && !empty($job['post']['date_gmt']);
+    $capabilities = $site && ($backdate || $needs_search || !empty($job['post']['tag_names']) || !empty($job['post']['category_names']) || !empty($job['post']['seo_description']) || !empty($job['document_media']) || $needs_caption_support) ?
         destination_capabilities($site) : null;
     if ($capabilities !== null) {
         $timings['connection'] = delivery_elapsed_ms($checking);
@@ -689,6 +705,13 @@ function dispatch_queued_post(int $record, string $id): void {
         $job['state'] = 'Needs review';
         $job['failure_step'] = 'connection';
         $job['detail'] = is_wp_error($capabilities) ? $capabilities->get_error_message() : 'Update the destination connector to use named categories or tags.';
+        save_delivery_attempt($record, $meta, $job, $timings, $started);
+        return;
+    }
+    if ($backdate && empty($capabilities['backdate'])) {
+        $job['state'] = 'Needs review';
+        $job['failure_step'] = 'connection';
+        $job['detail'] = 'Update the Connector to 0.8.56 or later to preserve the backdate.';
         save_delivery_attempt($record, $meta, $job, $timings, $started);
         return;
     }

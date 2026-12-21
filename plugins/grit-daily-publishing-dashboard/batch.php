@@ -88,13 +88,13 @@ function batch_image_captions($input): array {
     return $captions;
 }
 
-function save_batch_document(array $file, string $google_id = '', bool $caption_next_line = false) {
+function save_batch_document(array $file, string $google_id = '', bool $caption_next_line = false, array $fields = [], bool $queue = false) {
     $document = batch_document($file, $caption_next_line);
     if (is_wp_error($document)) {
         return $document;
     }
     $user = get_current_user_id();
-    $lock = 'grit_batch_import_' . $user;
+    $lock = $fields ? 'grit_sheet_doc_' . hash('sha256', $google_id) : 'grit_batch_import_' . $user;
     if (!add_option($lock, '1', '', false)) {
         return new \WP_Error('grit_import_busy', 'Another import is saving. Try again shortly.');
     }
@@ -104,8 +104,20 @@ function save_batch_document(array $file, string $google_id = '', bool $caption_
             'docx_layout' => 5, 'docx_captions' => true, 'caption_next_line' => $caption_next_line,
         ];
         $meta = [];
+        if ($fields) {
+            if ($queue && !$document['images']) {
+                return new \WP_Error('grit_image', 'No embedded image. Import for review to add one.');
+            }
+            $fields['title'] = $fields['title'] ?: $document['title'];
+            $fields['slug'] = $fields['slug'] ?: sanitize_title($fields['title']);
+            $meta['_grit_batch_review'] = wp_slash($fields);
+            $meta['_grit_sheet_defaults'] = wp_slash($fields['sheet_timing'] + ['category' => $fields['sheet_category']]);
+        }
         if ($google_id !== '') {
             $hash = hash('sha256', $google_id);
+            if ($fields && isset(sheet_known_documents()[$hash])) {
+                return new \WP_Error('grit_google_duplicate', 'Google Doc already imported or submitted.');
+            }
             $existing = get_posts([
                 'post_type' => 'grit_submission', 'post_status' => 'draft', 'author' => $user,
                 'meta_key' => '_grit_google_document', 'meta_value' => $hash,
@@ -117,15 +129,21 @@ function save_batch_document(array $file, string $google_id = '', bool $caption_
             $source['name'] = (sanitize_title($document['title']) ?: 'google-doc') . '.docx';
             $meta['_grit_google_document'] = $hash;
         }
-        if (count(batch_drafts()) >= BATCH_LIMIT) {
+        if (!$queue && count(batch_drafts()) >= BATCH_LIMIT) {
             return new \WP_Error('grit_import_limit', 'There are already 10 articles awaiting review.');
         }
         $meta['_grit_batch_source'] = $source;
-        return wp_insert_post([
+        $record = wp_insert_post([
             'post_type' => 'grit_submission', 'post_status' => 'draft', 'post_author' => $user,
             'post_title' => wp_slash($document['title']), 'post_content' => wp_slash($document['body']),
             'meta_input' => $meta,
         ], true);
+        if ($fields && is_int($record) && $record && (get_post_meta($record, '_grit_batch_review', true) !== $fields ||
+            get_post_meta($record, '_grit_google_document', true) !== $hash || !get_post_meta($record, '_grit_batch_source', true))) {
+            wp_delete_post($record, true);
+            return new \WP_Error('grit_sheet_storage', 'Could not verify the saved spreadsheet draft.');
+        }
+        return $record;
     } finally {
         delete_option($lock);
     }
@@ -352,6 +370,7 @@ function batch_screen(): void {
     $drafts = batch_drafts();
     $sites = sites();
     auto_send_panel();
+    echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=campaigns')) . '">Import a spreadsheet</a></p>';
     echo '<section class="grit-panel grit-batch"><h2>Upload articles</h2>';
     echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=paste')) . '">Paste an article instead</a></p>';
     if (count($drafts) < BATCH_LIMIT) {
@@ -398,6 +417,7 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     $source = get_post_meta($id, '_grit_batch_source', true);
     $saved = (array) get_post_meta($id, '_grit_batch_review', true);
     $title = $saved['title'] ?? $record->post_title;
+    $defaults = (array) get_post_meta($id, '_grit_sheet_defaults', true);
     $saved_outlets = 0;
     $selection = batch_destination_values($saved, $sites);
     foreach (destination_groups($sites) as $group => $accounts) {
@@ -410,6 +430,9 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
         $id, (int) !empty($source['images']), $saved_outlets, $open ? ' open' : '', esc_html($record->post_title), esc_html($source['name'] ?? ''));
     printf('<label class="grit-check"><input type="checkbox" name="%s[selected]" value="1" %s> Include in this submission</label>',
         esc_attr($prefix), checked(($saved['selected'] ?? '1') === '1', true, false));
+    if (!empty($saved['sheet_warnings'])) {
+        echo '<p role="status">' . esc_html($saved['sheet_warnings']) . ' · Review settings and check Include in this submission.</p>';
+    }
     echo '<div class="grit-batch-fields">';
     field('Title', $prefix . '[title]', value: $title);
     field('Slug', $prefix . '[slug]', value: $saved['slug'] ?? sanitize_title($title));
@@ -442,7 +465,7 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
         printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json>', esc_attr($prefix));
         if ($open) {
             printf('<input type="hidden" name="%s[outlets_loaded]" value="1">', esc_attr($prefix));
-            destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true);
+            destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true, $defaults);
         } else {
             printf('<div data-grit-load-outlets="%d"><button type="button" class="button">Load outlet settings</button><p role="status"></p></div>', $id);
         }
@@ -480,6 +503,6 @@ function batch_outlets_ajax(): void {
     $sites = sites();
     $saved = (array) get_post_meta($id, '_grit_batch_review', true);
     ob_start();
-    destination_picker($sites, 'articles[' . $id . '][destinations]', batch_destination_values($saved, $sites), true);
+    destination_picker($sites, 'articles[' . $id . '][destinations]', batch_destination_values($saved, $sites), true, (array) get_post_meta($id, '_grit_sheet_defaults', true));
     wp_send_json_success(['html' => ob_get_clean()]);
 }
