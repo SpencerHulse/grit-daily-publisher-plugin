@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.71
+ * Version: 1.0.0
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,12 +31,23 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.66');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '1.0.0');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', __FILE__), [], '0.8.64', true);
         }
         if ($hook === $screen) {
+            $tab = $_GET['tab'] ?? 'submit';
+            if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
+                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', __FILE__), [], '1.0.0', true);
+                $sent = isset($_GET['send_submission']) && is_string($_GET['send_submission']) ? submission_items($_GET['send_submission']) : [];
+                $config = [
+                    'nonce'=>wp_create_nonce('grit_ops'), 'scope'=>get_current_blog_id() . '-' . get_current_user_id(),
+                    'presets'=>saved_presets(), 'sent'=>array_column((array) $sent, 'record'),
+                    'copy'=>$tab === 'paste' && isset($_GET['copy']) ? copy_routing(absint($_GET['copy'])) : null,
+                ];
+                wp_add_inline_script('grit-workspace', 'window.gritWorkspace = ' . wp_json_encode($config, JSON_HEX_TAG) . ';', 'before');
+            }
             if (($_GET['tab'] ?? '') === 'campaigns') {
                 wp_enqueue_script('grit-campaign-editor', plugins_url('campaign-editor.js', __FILE__), [], '0.8.62', true);
                 wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', __FILE__), [], '0.8.69', true);
@@ -127,6 +138,9 @@ require __DIR__ . '/destination-lookups.php';
 require __DIR__ . '/authors.php';
 require __DIR__ . '/connector-settings.php';
 require __DIR__ . '/publications.php';
+require __DIR__ . '/operations.php';
+require __DIR__ . '/workspace.php';
+require __DIR__ . '/settings-backup.php';
 require __DIR__ . '/publication-log.php';
 require __DIR__ . '/publication-email.php';
 require __DIR__ . '/image-resize.php';
@@ -261,7 +275,7 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['submit' => 'Submit Article(s)', 'campaigns' => 'Campaigns', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
+    $tabs = ['overview' => 'Overview', 'submit' => 'Submit Article(s)', 'campaigns' => 'Campaigns', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
     $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste', 'manage-post'], true)) ? $requested_tab : 'submit';
@@ -278,7 +292,9 @@ function screen(): void {
     if ($notice) {
         echo '<div class="notice notice-info"><p>' . esc_html($notice) . '</p></div>';
     }
-    if ($tab === 'settings') {
+    if ($tab === 'overview') {
+        overview_screen();
+    } elseif ($tab === 'settings') {
         settings_screen();
     } elseif ($tab === 'campaigns') {
         campaign_screen();
@@ -335,18 +351,22 @@ function settings_screen(): void {
     echo '<button type="submit" class="button" name="save_updates" value="1">Save update preference</button></div></form></section>';
     publication_log_settings();
     add_in_settings();
+    backup_panel();
     echo '<div class="grit-layout grit-settings-layout"><section class="grit-panel"><h2>WordPress destinations</h2>';
     if (sites()) {
         destination_settings();
     } else {
         echo '<p>No destinations connected yet.</p>';
     }
-    echo '</section><div class="grit-stack"><section class="grit-panel"><h2>Connect a site</h2>';
+    echo '</section><div class="grit-stack"><section class="grit-panel"><h2 id="grit-connect">Connect a site</h2>';
     echo '<p>Activate Grit Daily Connector on the destination, then create an Application Password for its publishing account.</p>';
     form('grit_settings');
-    field('Site label', 'label', 'text', true);
-    field('WordPress HTTPS URL', 'url', 'url', true);
-    field('WordPress username', 'user', 'text', true);
+    $reconnect = sanitize_key($_GET['reconnect'] ?? '');
+    $saved = get_user_meta(get_current_user_id(), '_grit_reconnect', true)[$reconnect] ?? [];
+    if ($saved) echo '<p><strong>Check this imported URL carefully before entering a new password.</strong></p>';
+    field('Site label', 'label', 'text', true, $saved['label'] ?? '');
+    field('WordPress HTTPS URL', 'url', 'url', true, $saved['url'] ?? '');
+    field('WordPress username', 'user', 'text', true, $saved['user'] ?? '');
     field('Application Password', 'password', 'password', true);
     submit_button('Connect site');
     echo '</form></section></div></div>';
@@ -356,6 +376,7 @@ function submission_screen(): void {
     $sites = sites();
     auto_send_panel();
     form('grit_submit');
+    workspace_bar();
     echo '<div class="grit-layout"><section class="grit-panel grit-article"><h2>Article</h2>';
     field('Title (optional with a source document)', 'title');
     field('Slug', 'slug');
@@ -617,6 +638,7 @@ function submit(): void {
             $job['image_caption'] = $caption;
         }
         $job['publication_log'] = log_submissions() && input('publication_log') === '1';
+        if ($document) $job['origin'] = hash('sha256', $document['bytes']);
         $jobs[$id] = $job;
     }
     if (!$jobs) {
@@ -678,7 +700,9 @@ function dispatch_queued_post(int $record, string $id, bool $controlled = false)
         $waiting = !empty($job['progress_token']) && $job['state'] === 'Waiting' && empty($job['remote_id']) && !empty($job['key']);
         if (!$waiting && !$state['release'] && !$state['retry']) return;
         unset($job['error'], $job['failure_step'], $job['timing_ms']);
-        $job['campaign'] = true;
+        // Paced submissions share the connector recovery protocol, not campaign membership.
+        if (empty($job['progress_token'])) $job['campaign'] = true;
+        else unset($job['campaign']);
     } elseif ($job['state'] !== 'Queued') {
         return;
     }
@@ -780,3 +804,8 @@ function dispatch_queued_post(int $record, string $id, bool $controlled = false)
     $timings['confirm'] = delivery_elapsed_ms($confirming);
     save_delivery_attempt($record, $meta, $job, $timings, $started);
 }
+
+register_deactivation_hook(__FILE__, static function () {
+    wp_clear_scheduled_hook('grit_housekeeping');
+    wp_clear_scheduled_hook('grit_backfill');
+});

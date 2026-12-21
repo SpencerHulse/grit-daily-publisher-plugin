@@ -279,7 +279,7 @@ function docx_image_filename(string $path, string $mime): string {
 function read_stored_docx(array $source) {
     $encoded = $source['bytes'] ?? '';
     $bytes = is_string($encoded) ? base64_decode($encoded, true) : false;
-    $temporary = $bytes ? tempnam(get_temp_dir(), 'grit-docx-') : false;
+    $temporary = $bytes ? tempnam(get_temp_dir(), temp_prefix('docx')) : false;
     if (!$temporary) {
         return new \WP_Error('grit_docx_image', 'Could not reopen the original Word document.');
     }

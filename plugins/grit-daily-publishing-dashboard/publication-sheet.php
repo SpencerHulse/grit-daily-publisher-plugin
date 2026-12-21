@@ -12,6 +12,12 @@ function publication_log_settings(): void {
     echo '<button class="button">Save preference</button></form>';
     form('grit_log_csv');
     echo '<p><button class="button">Download publication CSV</button></p></form>';
+    if (log_submissions()) {
+        form('grit_recover_rows');
+        echo '<details><summary>Missing regular submissions from 0.8.70 or 0.8.71?</summary>
+            <p>After Overview finishes indexing, restore missing opted-in rows in groups of 25. This can release waiting email notifications after the next sync. Review pending emails first.</p>
+            <button class="button">Recover missing spreadsheet rows</button></details></form>';
+    }
     if ($sheet) {
         $last = (int) get_option('grit_log_last_read');
         printf('<p><a href="https://docs.google.com/spreadsheets/d/%s/edit" target="_blank" rel="noopener">Open Google Sheet ↗</a> · %s</p>',
@@ -36,6 +42,7 @@ add_action('admin_post_grit_log_settings', static function () {
     if (input('disconnect') === '1') {
         delete_option('grit_log_sheet');
         delete_option('grit_log_confirmed');
+        delete_option('grit_log_ack_at');
         delete_option('grit_log_last_read');
         finish('settings', 'Access revoked. Remove the trigger in Apps Script. Existing spreadsheet rows were left in place.');
     }
@@ -59,6 +66,7 @@ add_action('admin_post_grit_log_connect', static function () {
     }
     delete_option('grit_log_last_read');
     delete_option('grit_log_confirmed');
+    delete_option('grit_log_ack_at');
     nocache_headers();
     header('Content-Type: text/plain; charset=UTF-8');
     header('Content-Disposition: attachment; filename="grit-private-setup.txt"');
@@ -82,6 +90,7 @@ add_action('rest_api_init', static function () {
                 if ($ack !== null) {
                     if (!hash_equals($receipt, $ack)) return new \WP_Error('grit_changed', 'Rows changed. Sync again.', ['status' => 409]);
                     update_option('grit_log_confirmed', $receipt, false);
+                    update_option('grit_log_ack_at', time(), false);
                     schedule_sheet_emails();
                 } else {
                     $data['rows'] = $rows;

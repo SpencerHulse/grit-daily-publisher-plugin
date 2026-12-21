@@ -115,3 +115,29 @@ add_action('admin_post_grit_log_csv', static function () {
 });
 
 require __DIR__ . '/publication-sheet.php';
+
+add_action('admin_post_grit_recover_rows', static function () {
+    authorize('grit_recover_rows');
+    if (!log_submissions()) finish('settings','Publication logging is paused.');
+    $count = recover_log_rows(delivery_cards());
+    finish('settings', sprintf('%d missing placements processed. Older connectors may need a background byline check.', $count));
+});
+
+function recover_log_rows(iterable $cards): int {
+    $count = 0;
+    foreach ($cards as [$record,$account,$job]) {
+        if (empty($job['progress_token']) || empty($job['campaign']) || empty($job['publication_log']) ||
+            !empty($job['publication_error']) || single_value($record, '_grit_log_row_' . $account) ||
+            single_value($record, '_grit_sheet_defaults') !== null) continue;
+        $key = '_grit_job_' . $account;
+        $stored = single_value($record, $key);
+        if (empty($stored['campaign']) || empty($stored['progress_token']) || empty($stored['publication_log'])) continue;
+        $corrected = $stored;
+        unset($corrected['campaign']);
+        if (!tracked_submission($record, $corrected)) continue;
+        if (update_post_meta($record, $key, wp_slash($corrected), $stored)) $count++;
+        wp_cache_delete($record,'post_meta');
+        if ($count === 25) break;
+    }
+    return $count;
+}

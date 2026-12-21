@@ -14,7 +14,7 @@ function prepare_article_image(string $bytes, string $mime) {
         return new \WP_Error('grit_image', 'Use a valid image up to 50 megapixels.');
     }
     if (max($size[0], $size[1]) > 1500) {
-        $path = tempnam(get_temp_dir(), 'grit-article-image');
+        $path = tempnam(get_temp_dir(), temp_prefix('image'));
         $output = '';
         try {
             if (!$path || file_put_contents($path, $bytes) !== strlen($bytes)) {

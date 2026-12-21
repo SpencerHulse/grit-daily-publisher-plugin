@@ -118,7 +118,7 @@ function import_google_doc_ajax(): void {
 }
 
 function store_google_document(array $share, string $bytes, bool $captions, array $fields = [], bool $queue = false) {
-    $path = tempnam(get_temp_dir(), 'grit-google-');
+    $path = tempnam(get_temp_dir(), temp_prefix('google'));
     if (!$path) {
         return new \WP_Error('grit_temp', 'Could not open an import file.');
     }

@@ -105,11 +105,11 @@ function revision_url(int $record, string $destination): string {
     ], admin_url('admin.php'));
 }
 
-function delivery_actions(int $record, string $destination, array $job, string $return_to = 'submit', array $filters = []): void {
+function delivery_actions(int $record, string $destination, array $job, string $return_to = 'submit', array $filters = [], $revision = null): void {
     if (!isset(sites()[$destination])) {
         return;
     }
-    $revision = get_post_meta($record, '_grit_revision_' . $destination, true);
+    $revision ??= get_post_meta($record, '_grit_revision_' . $destination, true);
     if (is_array($revision)) {
         printf('<small>Edit: %s</small>', esc_html($revision['detail'] ?: $revision['state']));
     }
@@ -382,7 +382,7 @@ function store_revision(int $record, string $destination, string $version, bool 
             return new \WP_Error('grit_revision', $refs->get_error_message());
         }
     }
-    $stored = ['key' => wp_generate_uuid4(), 'version' => $version, 'remote_id' => $job['remote_id'],
+    $stored = ['actor' => get_current_user_id(), 'key' => wp_generate_uuid4(), 'version' => $version, 'remote_id' => $job['remote_id'],
         'state' => 'Queued', 'detail' => '', 'post' => $post, 'image' => $asset];
     if ($refs) {
         $stored['inline_refs'] = $refs;

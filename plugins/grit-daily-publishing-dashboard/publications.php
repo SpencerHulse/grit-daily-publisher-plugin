@@ -10,6 +10,8 @@ add_action(PUBLICATION_CHECK, __NAMESPACE__ . '\refresh_publication', 10, 2);
 
 function record_remote_post(array $job, array $site, array $post): array {
     $job['remote_id'] = absint($post['id']);
+    if (!empty($post['slug'])) $job['remote_slug'] = sanitize_title($post['slug']);
+    if (!empty($post['title'])) $job['remote_title'] = sanitize_text_field($post['title']);
     if (!empty($job['publication_log'])) {
         $job['log_author'] = sanitize_text_field($post['author_name'] ?? '');
         $job['log_title'] = sanitize_text_field($post['title'] ?? $job['post']['title']);
@@ -138,6 +140,7 @@ function apple_news_link(array $job): void {
 }
 
 function needs_publication_check(array $job): bool {
+    if (($job['remote_status'] ?? '') === 'future' && ($job['scheduled_at'] ?? 0) > time()) return false;
     return !is_live_publication($job) || (!empty($job['apple_news_enabled']) && empty($job['apple_news_url']));
 }
 
@@ -216,7 +219,7 @@ add_action('updated_post_meta', static function ($meta_id, $record, $key, $value
 }, 10, 4);
 
 function campaign_problem(array $job): bool {
-    return !empty($job['campaign']) && (failed_delivery($job) ||
+    return (!empty($job['campaign']) || !empty($job['progress_token'])) && (failed_delivery($job) ||
         ($job['state'] === 'Delivered' && !empty($job['status_error'])));
 }
 
@@ -251,14 +254,16 @@ function publications_screen(): void {
     $checks = 0;
     $filters = publication_filters();
     $sites = sites();
-    $records = get_posts(['post_type' => 'grit_submission', 'post_status' => 'private', 'numberposts' => 50, 'orderby' => ['date' => 'DESC', 'ID' => 'DESC']]);
+    $records = get_posts(['post_type' => 'grit_submission', 'post_status' => 'private', 'numberposts' => 50, 'update_post_meta_cache' => false, 'update_post_term_cache' => false, 'orderby' => ['date' => 'DESC', 'ID' => 'DESC']]);
+    $fields = recent_delivery_fields($records);
     foreach ($records as $record) {
-        foreach ((array) get_post_meta($record->ID, '_grit_deliveries', true) as $id) {
-            $stored = get_post_meta($record->ID, '_grit_job_' . $id, true);
+        $data = $fields[$record->ID] ?? [];
+        foreach ($data['_grit_deliveries'] ?? [] as $id) {
+            $stored = $data['_grit_card_' . $id] ?? single_value($record->ID, '_grit_job_' . $id);
             if (!is_array($stored)) {
                 continue;
             }
-            $hidden = get_post_meta($record->ID, '_grit_publication_hidden_' . $id, true) === '1';
+            $hidden = ($data['_grit_publication_hidden_' . $id] ?? '') === '1';
             if ($hidden && $filters['show_hidden'] !== '1') {
                 continue;
             }
@@ -365,7 +370,7 @@ function publications_screen(): void {
 }
 
 function can_change_publication_status(array $entry, $revision = null): bool {
-    $revision ??= get_post_meta($entry['record'], '_grit_revision_' . $entry['destination'], true);
+    $revision ??= single_value($entry['record'], '_grit_revision_' . $entry['destination']) ?? false;
     return $entry['can_check'] && in_array($entry['job']['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true) &&
         (!is_array($revision) || $revision['state'] === 'Delivered' || ($revision['error'] ?? '') === 'grit_remote_changed');
 }
@@ -380,7 +385,7 @@ function publication_row(array $entry, bool $live, array $filters): void {
             'unavailable' => 'Post unavailable',
         ][$job['remote_status'] ?? ''] ?? 'Delivered';
     }
-    $revision = get_post_meta($entry['record'], '_grit_revision_' . $entry['destination'], true);
+    $revision = single_value($entry['record'], '_grit_revision_' . $entry['destination']) ?? false;
     $can_change = can_change_publication_status($entry, $revision);
     echo '<li class="grit-result-row"';
     if ($entry['can_check']) {
@@ -421,6 +426,7 @@ function publication_row(array $entry, bool $live, array $filters): void {
     printf('<span class="grit-status" data-state="%s">%s</span>', esc_attr(sanitize_title($status)), esc_html($status));
     echo '<div class="grit-result-actions grit-publication-actions">';
     if ($live) {
+        printf('<button type="button" class="button" data-verify="%d" data-account="%s">Verify live page</button><small role="status"></small>', $entry['record'], esc_attr($entry['destination']));
         $link = esc_url($job['link'], ['http', 'https']);
         printf('<a class="button" target="_blank" rel="noopener noreferrer" href="%s">Open post</a>
             <button type="button" class="button" data-grit-copy-link="%s" hidden>Copy link</button>', $link, $link);
@@ -432,17 +438,18 @@ function publication_row(array $entry, bool $live, array $filters): void {
         publication_status_form($entry, $filters);
         echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
     }
+    printf('<a class="button" href="%s">Copy submission settings</a>', esc_url(add_query_arg('copy',$entry['record'],ops_url('paste'))));
     $token = $job['progress_token'] ?? '';
     if ($token && ($run = paced_run($token)) && $run['owner'] === get_current_user_id()) {
         printf('<a class="button" href="%s">Submission progress</a>', esc_url(add_query_arg([
             'page' => PAGE, 'tab' => 'submit', 'send_submission' => $token,
         ], admin_url('admin.php'))));
     }
-    delivery_actions($entry['record'], $entry['destination'], $job, 'publications', $filters);
+    delivery_actions($entry['record'], $entry['destination'], $job, 'publications', $filters, $revision);
     if ($entry['can_check'] && in_array($job['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true)) {
         post_actions_link($entry['destination'], (int) $job['remote_id']);
     }
-    if ($entry['hidden'] || !queued_delivery_type($entry['record'], $entry['destination'])) {
+    if ($entry['hidden'] || ($job['state'] !== 'Queued' && ($revision['state'] ?? '') !== 'Queued')) {
         $task = $entry['hidden'] ? 'restore' : 'hide';
         $label = $entry['hidden'] ? 'Restore to recent' :
             ((failed_delivery($job) || (is_array($revision) && failed_delivery($revision))) ? 'Remove from recent' : 'Hide from recent');

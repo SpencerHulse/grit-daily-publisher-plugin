@@ -47,9 +47,9 @@ function queue_sheet_email(array $email, string $token, array $items): string {
     foreach ($items as $item) {
         $id = $item['record'];
         $account = $item['destination'];
-        $job = delivery_job_for($id, $account);
+        $job = single_value($id, '_grit_card_' . $account) ?? single_value($id, '_grit_job_' . $account);
         if (!empty($job['publication_log']) && empty($job['campaign']) && ($job['progress_token'] ?? '') === $token &&
-            !metadata_exists('post', $id, '_grit_sheet_defaults')) {
+            single_value($id, '_grit_sheet_defaults') === null) {
             $first = $first ?: get_the_title($id);
             $keys[] = $id . ':' . $account;
         }
