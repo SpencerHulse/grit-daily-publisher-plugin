@@ -99,6 +99,17 @@
         if (e.target === all || e.target.matches('[data-edit-post]')) update();
     });
     let sequence = 0;
+    function metadataChanges(draft) {
+        const changes = {};
+        for (const field of draft.card.querySelectorAll('[data-meta]')) {
+            if (field.value !== field.defaultValue) changes[field.dataset.meta] = field.value;
+        }
+        const categories = [...draft.card.querySelectorAll('.grit-category-grid input')];
+        if (categories.some(box => box.checked !== box.defaultChecked)) {
+            changes.categories = JSON.stringify(categories.filter(box => box.checked).map(box => Number(box.value)));
+        }
+        return changes;
+    }
     function syncActive() {
         active?.card.querySelector('.grit-body-editor').dispatchEvent(new Event('grit:sync'));
     }
@@ -153,7 +164,7 @@
     }
     get('close').onclick = () => {
         syncActive();
-        if (![...drafts.values()].some(d => d.image?.files.length || d.author?.value || d.title.value !== d.originalTitle || d.body.value !== d.originalBody || d.action.value || d.date.value)
+        if (![...drafts.values()].some(d => Object.keys(metadataChanges(d)).length || d.image?.files.length || d.author?.value || d.title.value !== d.originalTitle || d.body.value !== d.originalBody || d.action.value || d.date.value)
             || confirm('Discard remaining edits?')) close();
     };
     function editor(box, data) {
@@ -280,6 +291,7 @@
                 expected:bar.dataset.listStatus,account:box.dataset.destination,id:box.dataset.editPost,status,date});
             if (draft) {
                 body.set('version',draft.version);
+                for (const [key,value] of Object.entries(metadataChanges(draft))) body.set(key,value);
                 if (draft.author?.value) body.set('author',draft.author.value);
                 if (draft.title.value !== draft.originalTitle) body.set('title',draft.title.value);
                 if (draft.body.value !== draft.originalBody) body.set('content',draft.body.value);

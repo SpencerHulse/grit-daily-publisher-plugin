@@ -33,6 +33,11 @@ with sync_playwright() as p:
     }
     if(body.get('action')==='grit_featured_media')return {json:async()=>({success:true,data:{image:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}})};
     const controls=`<figure class="grit-featured-preview" data-media="5"><span role="status"></span></figure>
+      <div class="grit-bulk-metadata" data-grit-revision-author>
+      <input data-meta="slug" value="previous"><input data-meta="tags" value="Old">
+      <textarea data-meta="seo">Original</textarea>
+      <details><summary>Choose categories</summary><p data-grit-category-search hidden><input type="search"></p>
+      <div class="grit-category-grid"><label><input type="checkbox" value="2" checked>News</label><label><input type="checkbox" value="7">Technology</label></div></details></div>
       <input type="file" name="images[0]" data-limit="2048">
       <div hidden data-replacement><input data-caption><button data-undo-image>Undo replacement</button></div>
       <div data-grit-revision-author><input hidden data-grit-publishing-account>
@@ -59,6 +64,13 @@ with sync_playwright() as p:
         boxes.nth(1).check()
         page.locator('[data-edit]').click()
         card=page.locator('[data-items] section:visible')
+        card.locator('[data-meta=slug]').fill('updated')
+        card.locator('[data-meta=tags]').fill('')
+        card.locator('[data-meta=seo]').fill('Description')
+        card.locator('summary').click()
+        card.locator('[data-grit-category-search] input').fill('tech')
+        assert not card.get_by_text('News',exact=True).is_visible()
+        card.locator('[value="7"]').check()
         card.locator('[type=text]').fill('A new title')
         card.locator('.grit-featured-preview img').wait_for()
         card.locator('[data-grit-author-query]').click()
@@ -66,10 +78,10 @@ with sync_playwright() as p:
         if len(sys.argv)>2:
             card.frame_locator('iframe').locator('body').fill('New copy')
             card.get_by_role('button',name='HTML').click()
-            assert 'New copy' in card.locator('textarea:visible').input_value()
+            assert 'New copy' in card.locator('.grit-body-editor textarea:visible').input_value()
             card.get_by_role('button',name='Visual').click()
         else:
-            card.locator('textarea:visible').fill('New copy')
+            card.locator('.grit-body-editor textarea:visible').fill('New copy')
         card.locator('[data-action]').select_option('future')
         card.locator('[data-when] input').fill('2099-07-01T18:00')
         card.locator('[data-copy]').click()
@@ -94,6 +106,7 @@ with sync_playwright() as p:
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.locator('[data-save]').click()
         assert page.locator('[data-items] section').count()==1
+        assert page.evaluate("calls[0].slug==='updated' && calls[0].tags==='' && calls[0].seo==='Description' && calls[0].categories==='[2,7]' && !('categories' in calls[1]) && !('slug' in calls[1]) && !('seo' in calls[1]) && !('tags' in calls[1])")
         assert page.evaluate("calls[0].content.includes('New copy') && calls[0].author==='9' && !calls[1].author && !calls[1].content && calls[0].account!==calls[1].account && calls[0].date==='2099-07-01T18:00' && calls[1].date==='2099-12-02T09:15'")
         assert card.locator('[data-when] input').input_value()=='2099-12-02T09:15'
         page.locator('[data-save]').click()

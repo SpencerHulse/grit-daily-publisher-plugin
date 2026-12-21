@@ -185,7 +185,7 @@ function editorial_item(string $account, int $id, string $expected, string $oper
         !in_array($operation, ['load','publish','save'], true)) {
         return new \WP_Error('grit_selection', 'Invalid article selection.');
     }
-    $remote = request($site, 'post/' . $id);
+    $remote = request($site, 'post/' . $id, null, $operation === 'load' ? ['editor_choices'=>1] : []);
     if (is_wp_error($remote)) return $remote;
     $version = $remote['version'] ?? '';
     if ((int) ($remote['id'] ?? 0) !== $id || ($remote['status'] ?? '') !== $expected ||
@@ -203,6 +203,22 @@ function editorial_item(string $account, int $id, string $expected, string $oper
                 <button type="button" class="button-link" data-undo-image>Undo replacement</button>
             </div></div>', min(SOURCE_IMAGE_LIMIT, wp_max_upload_size()));
         revision_author_picker($account, $site, $remote);
+        echo '<div class="grit-bulk-metadata" data-grit-revision-author>';
+        if (!empty($remote['supports_metadata_edits'])) {
+            printf('<label>Slug<input data-meta="slug" value="%s" placeholder="Generate from title"></label>', esc_attr($remote['slug']));
+            printf('<label>Tags, separated by commas<input data-meta="tags" value="%s"></label>',
+                esc_attr(implode(', ', $remote['tag_names'])));
+            category_checklist($remote['category_choices'], 'bulk', array_map('strval', $remote['categories']));
+        } else {
+            echo '<p>Update this outlet’s connector to 0.8.73 or later to edit the slug, categories and tags.</p>';
+        }
+        if (!empty($remote['supports_seo'])) {
+            printf('<label>Meta description<textarea rows="3" data-meta="seo">%s</textarea></label>',
+                esc_textarea($remote['seo_description']));
+        } else {
+            echo '<p class="description">Meta descriptions require Yoast SEO or Rank Math on this outlet.</p>';
+        }
+        echo '</div>';
         return ['controls' => ob_get_clean()] + array_intersect_key($remote, array_flip(['title','content','version']));
     }
     $status = $operation === 'publish' ? 'publish' : input('status');
@@ -213,6 +229,26 @@ function editorial_item(string $account, int $id, string $expected, string $oper
     if (is_wp_error($post)) return $post;
     $asset = null;
     if ($operation === 'save') {
+        if (empty($remote['supports_metadata_edits']) && array_intersect(['slug','tags','categories'], array_keys($_POST))) {
+            return new \WP_Error('grit_metadata', 'Update the outlet connector and reload the article.');
+        }
+        if (isset($_POST['slug'])) $post['slug'] = sanitize_title(input('slug'));
+        if (isset($_POST['seo'])) {
+            if (empty($remote['supports_seo'])) return new \WP_Error('grit_seo', 'This outlet needs Yoast SEO or Rank Math.');
+            $post['seo_description'] = sanitize_text_field(input('seo'));
+        }
+        if (isset($_POST['tags'])) {
+            $post['tag_names'] = comma_names(input('tags'));
+            if (count($post['tag_names']) > 100) return new \WP_Error('grit_tags', 'Choose up to 100 tags.');
+        }
+        if (isset($_POST['categories'])) {
+            $ids = json_decode(input('categories'));
+            if (!is_array($ids)) return new \WP_Error('grit_categories', 'Check the selected categories.');
+            foreach ($ids as $category) {
+                if (!is_int($category) || $category < 1) return new \WP_Error('grit_categories', 'Choose valid categories.');
+            }
+            $post['categories'] = array_values(array_unique($ids));
+        }
         if (input('replace_image') === '1') {
             $image = batch_upload('images', 0, SOURCE_IMAGE_LIMIT);
             if (is_wp_error($image)) return $image;

@@ -291,18 +291,7 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
             $matches = array_keys($categories, $value['category'], true);
             if (count($matches) === 1) $value['categories'] = [(string) $matches[0]];
         }
-        asort($categories, SORT_NATURAL | SORT_FLAG_CASE);
-        if ($categories) {
-            echo '<details class="grit-categories"><summary>Choose categories</summary>
-                <p class="grit-field" data-grit-category-search hidden><label><span>Search categories</span><input type="search" placeholder="Filter categories"></label></p>
-                <div class="grit-category-grid">';
-            foreach ($categories as $id => $name) {
-                printf('<label class="grit-check"><input type="checkbox" name="%s" value="%s"%s> %s</label>',
-                    esc_attr($prefix . '[categories][]'), esc_attr($id),
-                    checked(in_array((string) $id, (array) ($value['categories'] ?? []), true), true, false), esc_html($name . (is_int($id) ? ' (#' . $id . ')' : '')));
-            }
-            echo '</div></details>';
-        }
+        category_checklist($categories, $prefix, (array) ($value['categories'] ?? []));
         field('Tags override, separated by commas', $prefix . '[tags]', value: $current('tags'));
         printf('<p class="grit-field"><label><span>Status</span><select name="%s">', esc_attr($prefix . '[status]'));
         foreach (['publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'backdate' => 'Backdated'] as $status => $label) {
@@ -315,4 +304,19 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
         echo '</details></fieldset>';
     }
     echo '</div>';
+}
+
+function category_checklist(array $categories, string $prefix, array $selected): void {
+    asort($categories, SORT_NATURAL | SORT_FLAG_CASE);
+    if ($categories) {
+        echo '<details class="grit-categories"><summary>Choose categories</summary>
+            <p class="grit-field" data-grit-category-search hidden><label><span>Search categories</span><input type="search" placeholder="Filter categories"></label></p>
+            <div class="grit-category-grid">';
+        foreach ($categories as $id => $name) {
+            printf('<label class="grit-check"><input type="checkbox" name="%s" value="%s"%s> %s</label>',
+                esc_attr($prefix . '[categories][]'), esc_attr($id),
+                checked(in_array((string) $id, $selected, true), true, false), esc_html($name . (is_int($id) ? ' (#' . $id . ')' : '')));
+        }
+        echo '</div></details>';
+    }
 }

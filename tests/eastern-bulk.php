@@ -38,6 +38,9 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         $check($job['post']['date_gmt']==='2020-07-01T12:00:00','Campaign shifted');
         $author = wp_insert_user(['user_login'=>uniqid('editorial'), 'user_pass'=>wp_generate_password(), 'role'=>'author']);
         $check(is_int($author), 'Cannot create test author');
+        if (!defined('WPSEO_VERSION')) define('WPSEO_VERSION', 'fixture');
+        $category = wp_insert_term(uniqid('Review'), 'category')['term_id'];
+        $tag = uniqid('ReviewTag');
         foreach (['pending','draft'] as $status) {
             foreach (['publish','future',''] as $target) {
                 $ids[] = $id = wp_insert_post(['post_type'=>'post','post_status'=>$status,'post_title'=>'Original','post_content'=>'Original body']);
@@ -50,6 +53,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
                     $_POST['author'] = '-1';
                     $check(is_wp_error(editorial_item('fixture',$id,$status,'save')), 'Invalid author accepted');
                     $_POST['author'] = (string) $author;
+                    $_POST += ['slug'=>'custom-'.$id, 'tags'=>$tag, 'seo'=>'SEO copy', 'categories'=>json_encode([$category])];
                 }
                 $result = editorial_item('fixture',$id,$status,$target==='publish'?'publish':'save');
                 $check(!is_wp_error($result),is_wp_error($result)?$result->get_error_message():'');
@@ -57,6 +61,23 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
                 $check(get_post($id)->post_title===($target==='publish'?'Original':'Changed'),'Title');
                 $check(get_post($id)->post_content===($target==='publish'?'Original body':'<p>Changed body</p>'),'Body');
                 if ($target!=='publish') $check((int) get_post($id)->post_author===$author,'Incorrect author');
+                if ($target !== 'publish') {
+                    $check(get_post($id)->post_name==='custom-'.$id,'Slug');
+                    $check(wp_get_post_categories($id)===[$category], 'Categories');
+                    $check(wp_get_post_tags($id,['fields'=>'names'])===[$tag], 'Tags');
+                    $check(get_post_meta($id,'_yoast_wpseo_metadesc',true)==='SEO copy','Meta description');
+                }
+                if ($target==='') {
+                    $updated = editorial_item('fixture',$id,$status,'load');
+                    foreach (['custom-'.$id, $tag, 'SEO copy', 'checked=', 'data-grit-category-search'] as $value) {
+                        $check(str_contains($updated['controls'],$value),'Missing saved field '.$value);
+                    }
+                    $_POST=['version'=>$updated['version'],'tags'=>'','seo'=>''];
+                    $clear=editorial_item('fixture',$id,$status,'save');
+                    $check(!is_wp_error($clear) && !wp_get_post_tags($id) &&
+                        get_post_meta($id,'_yoast_wpseo_metadesc',true)==='' &&
+                        wp_get_post_categories($id)===[$category] && get_post($id)->post_name==='custom-'.$id,'Clear tags and description only');
+                }
                 if ($target==='future') $check(get_post($id)->post_date_gmt==='2099-07-13 03:30:00','Schedule');
                 $check(is_wp_error(editorial_item('fixture',$id,$status,'save')), 'Stale item accepted');
             }
@@ -71,6 +92,8 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             }
             wp_delete_post($id,true);
         }
+        if (isset($category)) wp_delete_term($category,'category');
+        if (isset($tag) && ($term=get_term_by('name',$tag,'post_tag'))) wp_delete_term($term->term_id,'post_tag');
         if (is_int($author ?? null)) {
             require_once ABSPATH . 'wp-admin/includes/user.php';
             wp_delete_user($author);

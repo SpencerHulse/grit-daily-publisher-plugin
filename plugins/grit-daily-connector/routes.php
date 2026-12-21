@@ -87,7 +87,20 @@ connector_route('/trash-post/(?P<id>[1-9][0-9]*)', [
 connector_route('/post/(?P<id>[1-9][0-9]*)', [
     'methods' => 'GET',
     'permission_callback' => __NAMESPACE__ . '\can_edit_delivery',
-    'callback' => static fn(\WP_REST_Request $request) => delivery_snapshot((int) $request['id']),
+    'callback' => static function (\WP_REST_Request $request) {
+        $id = (int) $request['id'];
+        $snapshot = delivery_snapshot($id);
+        $snapshot['supports_metadata_edits'] = true;
+        if ($request->get_param('editor_choices')) {
+            $categories = get_terms(['taxonomy'=>'category', 'hide_empty'=>false, 'fields'=>'id=>name']);
+            $tags = wp_get_post_tags($id, ['fields'=>'names']);
+            if (is_wp_error($categories)) return $categories;
+            if (is_wp_error($tags)) return $tags;
+            $snapshot['category_choices'] = $categories;
+            $snapshot['tag_names'] = $tags;
+        }
+        return $snapshot;
+    },
 ]);
 connector_route('/post/(?P<id>[1-9][0-9]*)/(?P<key>[a-f0-9-]{36})', [
     'methods' => 'POST',

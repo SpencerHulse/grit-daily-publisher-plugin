@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.9
+
+- Edit slugs, categories, tags and supported SEO descriptions per article in Pending and Drafts.
+- Connector 0.8.73 supplies live category choices and tag names on request and accepts slug and taxonomy changes on existing posts. Older connectors retain the previous editing tools.
+
 ## 1.0.8
 
 - Replace featured images in Pending and Drafts bulk review, with a local preview, optional caption and undo before saving.

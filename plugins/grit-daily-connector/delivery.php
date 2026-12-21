@@ -228,9 +228,19 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     if (array_key_exists('seo_description', $post) && !$seo_key) {
         return delivery_error('grit_seo', 'Yoast SEO or Rank Math is required for a meta description.', 400);
     }
-    $allowed = $remote_id ? ['title', 'content', 'status', 'date_gmt', 'author'] : ['title', 'content', 'excerpt', 'slug', 'status',
+    $allowed = $remote_id ? ['title', 'content', 'status', 'date_gmt', 'author', 'slug', 'categories', 'tag_names'] : ['title', 'content', 'excerpt', 'slug', 'status',
         'date_gmt', 'categories', 'tags', 'author', 'featured_media', 'category_names', 'tag_names'];
     $fields = array_intersect_key($post, array_flip($allowed));
+    if ($remote_id && isset($fields['categories'])) {
+        if (!is_array($fields['categories']) || !current_user_can(get_taxonomy('category')->cap->assign_terms)) {
+            return delivery_error('grit_assign_terms', 'Cannot assign categories.', 403);
+        }
+        foreach ($fields['categories'] as $category) {
+            if (!is_int($category) || $category < 1 || !term_exists($category, 'category')) {
+                return delivery_error('grit_unknown_category', 'Refresh the article and select an existing category.', 400);
+            }
+        }
+    }
     if ($remote_id && array_key_exists('author', $fields)) {
         $author = $fields['author'];
         if (!is_int($author) || $author < 1 || !get_userdata($author) ||
