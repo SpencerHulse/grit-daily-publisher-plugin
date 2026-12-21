@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.63
+
+- Check Dashboard releases on opening Settings and disable Update dashboard until a newer compatible release is available.
+- Install and verify the Dashboard in place, preserving unsaved Settings fields.
+
 ## 0.8.62
 
 - Apply one category or author correction to repeated mismatches on the same campaign account. Preview the affected count and recheck the matching rows on save.

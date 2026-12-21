@@ -1,3 +1,42 @@
+(() => {
+    const panel = document.querySelector('[data-dashboard-release]');
+    if (!panel) return;
+    const check = panel.querySelector('[data-dashboard-check]');
+    const install = panel.querySelector('[data-dashboard-install]');
+    const status = panel.querySelector('[role=status]');
+    const version = document.querySelector('[data-dashboard-version]');
+    let latest = '';
+    async function run(mode) {
+        if (check.disabled) return;
+        check.disabled = install.disabled = true;
+        status.dataset.state = 'working';
+        status.textContent = mode === 'install' ? 'Updating dashboard…' : 'Checking for updates…';
+        try {
+            const response = await fetch(window.ajaxurl, {method: 'POST', body: new URLSearchParams({
+                action: 'grit_dashboard_release', nonce: panel.dataset.dashboardRelease, mode, version: latest,
+            })});
+            const {success, data} = await response.json();
+            if (!success || !data.installed) {
+                throw new Error(typeof data === 'string' ? data : 'Reload Settings and check again.');
+            }
+            latest = data.latest;
+            version.textContent = data.installed;
+            install.disabled = !data.available;
+            status.dataset.state = data.available ? 'attention' : 'current';
+            status.textContent = data.available ? 'Version ' + latest + ' available' :
+                data.updated ? 'Dashboard updated successfully' : 'Up to date';
+        } catch (error) {
+            status.dataset.state = 'attention';
+            status.textContent = error instanceof SyntaxError ? 'Unable to verify the dashboard version. Check again.' : error.message;
+        } finally {
+            check.disabled = false;
+        }
+    }
+    check.onclick = () => run('check');
+    install.onclick = () => run('install');
+    run('check');
+})();
+
 (async () => {
     const panel = document.querySelector('[data-grit-connector-controls]');
     if (!panel) return;

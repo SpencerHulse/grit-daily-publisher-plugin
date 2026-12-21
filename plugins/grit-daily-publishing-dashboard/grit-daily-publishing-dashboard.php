@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.62
+ * Version: 0.8.63
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,7 +31,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.62');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.63');
         }
         if ($hook === $screen) {
             if (($_GET['tab'] ?? '') === 'campaigns') {
@@ -52,7 +52,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-profile-sync', plugins_url('profile-sync.js', __FILE__), [], '0.8.52', true);
             }
             if (($_GET['tab'] ?? '') === 'settings') {
-                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.41', true);
+                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', __FILE__), [], '0.8.63', true);
             }
             if (($_GET['tab'] ?? '') === 'calendar') {
                 wp_enqueue_script('grit-calendar', plugins_url('calendar.js', __FILE__), [], '0.8.43', true);
@@ -203,9 +203,6 @@ function settings(): void {
         finish('settings', sprintf('%s · Connector %s %s.', $site['label'], $version,
             !empty($result['updated']) ? 'installed' : 'is current'));
     }
-    if (input('update_dashboard')) {
-        update_dashboard_from_settings();
-    }
     if (input('save_updates')) {
         update_option('grit_github_updates', input('github_updates') === '1', false);
         delete_site_transient('update_plugins');
@@ -310,45 +307,22 @@ function form(string $action): void {
     wp_nonce_field($action);
 }
 
-function update_dashboard_from_settings(): void {
-    if (!current_user_can('update_plugins') || !wp_is_file_mod_allowed('plugin_update')) {
-        finish('settings', 'WordPress does not allow this account to update plugins.');
-    }
-    $file = plugin_basename(__FILE__);
-    $installed = get_file_data(__FILE__, ['version' => 'Version', 'uri' => 'Update URI']);
-    $release = \GritDailyReleaseUpdates\release('grit-daily-publishing-dashboard', 'version');
-    if (!$release) {
-        finish('settings', 'The dashboard release could not be checked. Try again shortly.');
-    }
-    if (version_compare($release['version'], $installed['version'], '<=')) {
-        finish('settings', 'The dashboard is already up to date.');
-    }
-    if (!is_php_version_compatible($release['requires_php']) || !is_wp_version_compatible($release['requires'])) {
-        finish('settings', 'Update WordPress or PHP before installing this dashboard release.');
-    }
-    $cache = get_site_transient('update_plugins');
-    $cache = is_object($cache) ? $cache : (object) ['last_checked' => time()];
-    $cache->checked[$file] = $installed['version'];
-    unset($cache->no_update[$file]);
-    $cache->response[$file] = (object) ($release + ['id' => $installed['uri'], 'plugin' => $file]);
-    set_site_transient('update_plugins', $cache);
-    wp_safe_redirect(add_query_arg([
-        'action' => 'upgrade-plugin', 'plugin' => $file, '_wpnonce' => wp_create_nonce('upgrade-plugin_' . $file),
-    ], self_admin_url('update.php')));
-    exit;
-}
+require __DIR__ . '/dashboard-updates.php';
 
 function settings_screen(): void {
     echo '<section class="grit-panel" style="margin-bottom: 16px"><h2>Dashboard updates</h2>';
     $installed = get_file_data(__FILE__, ['version' => 'Version'])['version'];
-    echo '<p>Installed version ' . esc_html($installed) . '</p>';
+    echo '<p>Installed version <strong data-dashboard-version>' . esc_html($installed) . '</strong></p>';
+    if (current_user_can('update_plugins') && wp_is_file_mod_allowed('plugin_update')) {
+        printf('<div class="grit-publication-actions" data-dashboard-release="%s">
+            <button type="button" class="button button-primary" data-dashboard-install disabled>Update dashboard</button>
+            <button type="button" class="button" data-dashboard-check>Check for updates</button>
+            <span class="grit-signal" role="status"></span></div>', esc_attr(wp_create_nonce('grit_dashboard_release')));
+    }
     form('grit_settings');
     echo '<label class="grit-check"><input type="checkbox" name="github_updates" value="1" ' .
         checked((bool) get_option('grit_github_updates'), true, false) . '> Enable automatic dashboard updates</label>';
     echo '<div class="grit-publication-actions">';
-    if (current_user_can('update_plugins')) {
-        echo '<button type="submit" class="button button-primary" name="update_dashboard" value="1">Update dashboard</button>';
-    }
     echo '<button type="submit" class="button" name="save_updates" value="1">Save update preference</button></div></form></section>';
     echo '<div class="grit-layout grit-settings-layout"><section class="grit-panel"><h2>WordPress destinations</h2>';
     if (sites()) {

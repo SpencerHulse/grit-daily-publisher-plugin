@@ -78,7 +78,7 @@ Under an outlet’s **Publishing options**, **Search indexing** defaults to **In
 
 Open **Authors** to create a WordPress Author account on one or more connected destinations. Choose one account per site and review each result on the Authors page. Enter a display name, username, email, and optional bio and headshot. The headshot appears through WordPress avatar support. The destination must run Connector 0.8.24 or later, and the connected account needs permission to create users.
 
-**Settings → Dashboard updates → Update dashboard** checks GitHub and opens WordPress’s installer when there is a newer version.
+**Settings → Dashboard updates** checks GitHub automatically. **Update dashboard** stays disabled until a newer compatible release is available. The update runs in place and verifies the installed version without leaving Settings. Use **Check for updates** to retry a failed check. Hosts that require filesystem credentials can use the WordPress Plugins page.
 
 Submission progress and Recent Publications display the failed delivery step when available. Connector 0.8.28 or later reports whether a destination-side failure occurred during images, categories and tags, or the post write. Retry uses the original delivery ID when available.
 
