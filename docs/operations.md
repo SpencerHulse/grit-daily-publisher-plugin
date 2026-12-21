@@ -22,3 +22,18 @@ The migration uses WordPress metadata and options. No SQL installation step is r
 Recent Publications reads summary fields without priming the full WordPress attachment and document metadata cache. Overview and duplicate checks still scan summaries in chunks, so cost grows with tracked history. Monitor cron lag and page latency as the archive grows.
 
 For disposable local WordPress only, load the packaged plugins and admin includes in CLI as a test administrator. Run tests/stability.php with outbound traffic disabled. For tests/round-trip.php define GRIT_TEST_DOCX as the path to a DOCX containing a title, embedded image and body. The test routes HTTP through local REST, creates and removes temporary records and checks recovery twice. Run node tests/publication-sync.cjs for the simulated Sheets integration. Live SMTP delivery, third-party themes and Google permissions require separate staging checks.
+
+## Public request budget
+
+Dashboard 1.0.1 and Connector 0.8.71 keep editor, campaign, delivery and updater modules out of ordinary public page loads. The dashboard registers its private post type. The connector handles avatar and SEO filters. REST discovery registers routes separately. Permission checks still run before protected work. WordPress admin screens, plugin AJAX actions, cron and WP-CLI can load the full runtime. No new cache, database migration or configuration is needed.
+
+To reproduce the local check, extract both ZIPs together and copy tests/public-load.php alongside the two plugin directories. On disposable WordPress only, run the following with the path to the directory containing wp-load.php.
+
+```sh
+export GRIT_TEST_WP=/path/to/wordpress
+for mode in public widget ajax alternate cron; do
+    php public-load.php "$mode" || exit 1
+done
+```
+
+The script measures the incremental PHP files, memory and SQL queries during plugin inclusion after WordPress bootstrap. It also exercises REST access, AJAX, cron hooks and repeated guest avatar requests. The spreadsheet fixture writes a local read timestamp. Use baseline mode with the old ZIPs for comparison. These measurements exclude theme rendering, page caches and network latency. Memory varies with PHP configuration and OPcache.

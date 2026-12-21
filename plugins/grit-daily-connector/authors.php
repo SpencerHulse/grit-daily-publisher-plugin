@@ -86,42 +86,6 @@ function create_author_headshot($image, string $name) {
     }
 }
 
-add_filter('get_avatar_data', static function (array $args, $identity): array {
-    if (!empty($args['force_default'])) {
-        return $args;
-    }
-    if ($identity instanceof \WP_Comment) {
-        $identity = $identity->user_id ?: $identity->comment_author_email;
-    }
-    $user = match (true) {
-        $identity instanceof \WP_User => $identity,
-        $identity instanceof \WP_Post => get_user_by('id', $identity->post_author),
-        is_numeric($identity) => get_user_by('id', (int) $identity),
-        is_string($identity) && is_email($identity) => get_user_by('email', $identity),
-        default => false,
-    };
-    $attachment = $user ? (int) get_user_meta($user->ID, '_grit_author_headshot', true) : 0;
-    $url = $attachment ? wp_get_attachment_image_url($attachment, [(int) $args['width'], (int) $args['height']]) : false;
-    if ($url) {
-        $args['url'] = $url;
-        $args['found_avatar'] = true;
-    }
-    return $args;
-}, 10, 2);
-
-add_action('rest_api_init', static function () {
-    register_rest_route('grit-daily/v1', '/authors/directory', [
-        'methods' => 'GET',
-        'permission_callback' => __NAMESPACE__ . '\can_manage_authors',
-        'callback' => __NAMESPACE__ . '\author_directory',
-    ]);
-    register_rest_route('grit-daily/v1', '/authors/(?P<id>[1-9][0-9]*)', [
-        'methods' => 'GET,POST',
-        'permission_callback' => __NAMESPACE__ . '\can_manage_authors',
-        'callback' => __NAMESPACE__ . '\author_profile',
-    ]);
-});
-
 function can_manage_authors() {
     return current_user_can('manage_options') && current_user_can('list_users') && current_user_can('edit_users')
         ? true : delivery_error('grit_author_permission', 'Administrator access is required to manage authors.', 403);
@@ -192,16 +156,6 @@ function save_profile_fields(\WP_User $user, array $data) {
     }
     return ['id' => $id, 'name' => $user->display_name];
 }
-
-add_action('rest_api_init', static function () {
-    foreach (['match', 'sync'] as $operation) {
-        register_rest_route('grit-daily/v1', '/authors/' . $operation, [
-            'methods' => 'POST',
-            'permission_callback' => __NAMESPACE__ . '\can_manage_authors',
-            'callback' => static fn($request) => profile_by_email($request, $operation === 'sync'),
-        ]);
-    }
-});
 
 function profile_by_email(\WP_REST_Request $request, bool $save) {
     $data = $request->get_json_params();

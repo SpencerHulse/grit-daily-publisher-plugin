@@ -5,20 +5,6 @@ defined('ABSPATH') || exit;
 
 const INLINE_IMAGE_LIMIT = 5 * MB_IN_BYTES;
 
-add_action('rest_api_init', static function () {
-    register_rest_route('grit-daily/v1', '/inline-ticket', [
-        'methods' => 'POST',
-        'permission_callback' => __NAMESPACE__ . '\require_admin',
-        'callback' => __NAMESPACE__ . '\issue_inline_ticket',
-    ]);
-    register_rest_route('grit-daily/v1', '/inline-upload', [
-        'methods' => 'POST',
-        'permission_callback' => __NAMESPACE__ . '\validate_inline_ticket',
-        'callback' => __NAMESPACE__ . '\receive_inline_image',
-        'show_in_index' => false,
-    ]);
-});
-
 function inline_image_mimes(): array {
     return ['jpg|jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp'];
 }

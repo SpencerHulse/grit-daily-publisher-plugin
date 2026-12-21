@@ -11,19 +11,26 @@ function search_directives(int $id): array {
     if (get_post_meta($id, INDEXING_META, true) === 'noindex') {
         $fields['indexing'] = 'noindex';
     }
-    $url = esc_url_raw((string) get_post_meta($id, CANONICAL_META, true), ['http', 'https']);
-    if ($url !== '') {
+    $url = article_canonical($id);
+    if ($url !== null) {
         $fields['canonical_url'] = $url;
     }
     return $fields;
 }
 
-function queried_article_search(): array {
-    return is_singular('post') ? search_directives(get_queried_object_id()) : [];
+function article_canonical(int $id): ?string {
+    $raw = (string) get_post_meta($id, CANONICAL_META, true);
+    if ($raw === '') return null;
+    $url = esc_url_raw($raw, ['http', 'https']);
+    return $url === '' ? null : $url;
+}
+
+function article_noindex(): bool {
+    return is_singular('post') && get_post_meta(get_queried_object_id(), INDEXING_META, true) === 'noindex';
 }
 
 add_filter('wp_robots', static function (array $robots): array {
-    if (isset(queried_article_search()['indexing'])) {
+    if (article_noindex()) {
         unset($robots['index']);
         $robots['noindex'] = true;
     }
@@ -31,16 +38,16 @@ add_filter('wp_robots', static function (array $robots): array {
 });
 
 add_filter('get_canonical_url', static function ($url, \WP_Post $post) {
-    return $post->post_type === 'post' ? (search_directives($post->ID)['canonical_url'] ?? $url) : $url;
+    return $post->post_type === 'post' ? (article_canonical($post->ID) ?? $url) : $url;
 }, 10, 2);
 
 foreach (['wpseo_canonical', 'rank_math/frontend/canonical'] as $hook) {
-    add_filter($hook, static fn($url) => queried_article_search()['canonical_url'] ?? $url);
+    add_filter($hook, static fn($url) => is_singular('post') ? (article_canonical(get_queried_object_id()) ?? $url) : $url);
 }
 
 foreach (['wpseo_robots_array', 'rank_math/frontend/robots'] as $hook) {
     add_filter($hook, static function (array $robots): array {
-        if (!isset(queried_article_search()['indexing'])) {
+        if (!article_noindex()) {
             return $robots;
         }
         foreach ($robots as $key => $value) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Defer dashboard and connector publishing modules on public pages and unrelated AJAX calls. Keep REST discovery lightweight, with support for standard and alternate WP-Cron.
+- Connector 0.8.71 reads only the requested SEO directive, uses known avatar IDs and avoids repeated missing guest lookups within a request.
+- Add a disposable WordPress performance and integration check in tests/public-load.php.
+
 ## 1.0.0
 
 - Add Overview, publishing activity, outlet checks and live page verification.

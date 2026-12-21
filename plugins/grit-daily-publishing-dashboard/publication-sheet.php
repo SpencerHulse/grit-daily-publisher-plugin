@@ -73,34 +73,3 @@ add_action('admin_post_grit_log_connect', static function () {
     echo 'const GRIT = ' . wp_json_encode($config) . ";\n" . $script;
     exit;
 });
-
-add_action('rest_api_init', static function () {
-    register_rest_route('grit-publications/v1', '/rows', [
-        'methods' => 'POST',
-        'permission_callback' => static function (\WP_REST_Request $request) {
-            $sheet = get_option('grit_log_sheet', []);
-            return !empty($sheet['hash']) && hash_equals($sheet['hash'], hash('sha256', (string) $request->get_header('X-Grit-Log-Key')));
-        },
-        'callback' => static function (\WP_REST_Request $request) {
-            $data = ['rows' => null];
-            if (log_submissions()) {
-                $rows = publication_log_rows();
-                $receipt = sheet_receipt($rows, get_option('grit_log_sheet'));
-                $ack = $request->get_header('X-Grit-Receipt');
-                if ($ack !== null) {
-                    if (!hash_equals($receipt, $ack)) return new \WP_Error('grit_changed', 'Rows changed. Sync again.', ['status' => 409]);
-                    update_option('grit_log_confirmed', $receipt, false);
-                    update_option('grit_log_ack_at', time(), false);
-                    schedule_sheet_emails();
-                } else {
-                    $data['rows'] = $rows;
-                    if (get_option('grit_log_confirmed') !== $receipt) $data['receipt'] = $receipt;
-                }
-            }
-            $response = new \WP_REST_Response($data);
-            $response->header('Cache-Control', 'private, no-store');
-            update_option('grit_log_last_read', time(), false);
-            return $response;
-        },
-    ]);
-});
