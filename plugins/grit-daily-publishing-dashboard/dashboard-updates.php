@@ -11,6 +11,9 @@ add_action('wp_ajax_grit_dashboard_release', static function () {
     $release = \GritDailyReleaseUpdates\release('grit-daily-publishing-dashboard', 'version');
     if (!$release) wp_send_json_error('Could not check GitHub. Try checking again shortly.');
     $path = __DIR__ . '/grit-daily-publishing-dashboard.php';
+    if (plugin_basename($path) !== $release['slug'] . '/' . $release['slug'] . '.php') {
+        wp_send_json_error('Use the standard Dashboard plugin folder for inline updates.');
+    }
     $installed = get_file_data($path, ['version' => 'Version'])['version'];
     $available = version_compare($release['version'], $installed, '>');
     if ($available && (!is_php_version_compatible($release['requires_php']) || !is_wp_version_compatible($release['requires']))) {
@@ -19,7 +22,7 @@ add_action('wp_ajax_grit_dashboard_release', static function () {
     $updated = false;
     if ($available && input('mode') === 'install') {
         if (input('version') !== $release['version']) wp_send_json_error('The release changed. Check for updates again.');
-        $result = install_dashboard_release($path, $release);
+        $result = install_suite_release($path, $release);
         if (is_wp_error($result)) wp_send_json_error($result->get_error_message());
         $installed = $result;
         $available = false;
@@ -28,15 +31,15 @@ add_action('wp_ajax_grit_dashboard_release', static function () {
     wp_send_json_success(['installed' => $installed, 'latest' => $release['version'], 'available' => $available, 'updated' => $updated]);
 });
 
-function install_dashboard_release(string $path, array $release) {
+function install_suite_release(string $path, array $release) {
     require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
     $file = plugin_basename($path);
-    $slug = $release['slug'];
-    if ($file !== "$slug/$slug.php" || get_filesystem_method([], WP_PLUGIN_DIR) !== 'direct') {
+    $slug = dirname($file);
+    if (validate_file($file) || $slug === '.' || str_contains($slug, '/') || !is_plugin_active($file) || get_filesystem_method([], WP_PLUGIN_DIR) !== 'direct') {
         return new \WP_Error('grit_filesystem', 'Use the WordPress Plugins page to update this installation.');
     }
     if (!\WP_Upgrader::create_lock('grit_dashboard_upgrade', 300)) {
-        return new \WP_Error('grit_busy', 'Another dashboard update is running. Check again when it finishes.');
+        return new \WP_Error('grit_busy', 'Another plugin update is running. Check again when it finishes.');
     }
     // Limit the offer to this request and verify the package before replacing any files.
     $offer = static function ($cached) use ($file, $release) {
@@ -46,10 +49,10 @@ function install_dashboard_release(string $path, array $release) {
     };
     $validate = static function ($source, $remote, $upgrader, $extra) use ($file, $slug, $release) {
         if (is_wp_error($source) || ($extra['plugin'] ?? '') !== $file) return $source;
-        $main = trailingslashit($source) . $slug . '.php';
+        $main = trailingslashit($source) . basename($file);
         if (basename(untrailingslashit($source)) !== $slug || !is_readable($main) ||
             get_file_data($main, ['version' => 'Version'])['version'] !== $release['version']) {
-            return new \WP_Error('grit_package', 'Unexpected dashboard package.');
+            return new \WP_Error('grit_package', 'Unexpected plugin package.');
         }
         return $source;
     };

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.64
+
+- Check registered plugins when the Grit Daily Plugins page opens. Update individual tools or all eligible tools in place with per-card progress and verified versions.
+- Run updates sequentially, continue after individual failures and update the Publishing Dashboard last.
+
 ## 0.8.63
 
 - Check Dashboard releases on opening Settings and disable Update dashboard until a newer compatible release is available.

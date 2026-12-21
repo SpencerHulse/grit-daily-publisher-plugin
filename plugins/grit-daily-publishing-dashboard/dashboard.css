@@ -1302,7 +1302,8 @@
     line-height: 1.55;
 }
 
-.grit-dashboard .button[data-dashboard-install]:disabled {
+.grit-dashboard .button[data-dashboard-install]:disabled,
+.grit-suite .button:is([data-suite-all], [data-suite-install]):disabled {
     background: #e9edf3 !important;
     color: #596679 !important;
     border-color: #ccd5e0 !important;
