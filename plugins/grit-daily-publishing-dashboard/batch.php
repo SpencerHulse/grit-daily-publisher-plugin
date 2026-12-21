@@ -128,6 +128,7 @@ function save_batch_document(array $file, string $google_id = '', bool $caption_
             }
             $source['name'] = (sanitize_title($document['title']) ?: 'google-doc') . '.docx';
             $meta['_grit_google_document'] = $hash;
+            if (!$fields) $source['google_url'] = 'https://docs.google.com/document/d/' . $google_id . '/edit';
         }
         if (!$queue && count(batch_drafts()) >= BATCH_LIMIT) {
             return new \WP_Error('grit_import_limit', 'There are already 10 articles awaiting review.');
@@ -226,6 +227,8 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
         } elseif ($token !== '') {
             $job = paced_job($job, $token);
         }
+        $job['publication_log'] = !$controlled && ($fields['publication_log'] ?? '') === '1' &&
+            log_submissions() && !metadata_exists('post', $id, '_grit_sheet_defaults');
         $jobs[$account] = $job;
     }
     if (!$jobs) {
@@ -440,6 +443,9 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
         $id, (int) !empty($source['images']), $saved_outlets, $open ? ' open' : '', esc_html($record->post_title), esc_html($source['name'] ?? ''));
     printf('<label class="grit-check"><input type="checkbox" name="%s[selected]" value="1" %s> Include in this submission</label>',
         esc_attr($prefix), checked(($saved['selected'] ?? '1') === '1', true, false));
+    if (!metadata_exists('post', $id, '_grit_sheet_defaults')) {
+        publication_log_checkbox($prefix . '[publication_log]', ($saved['publication_log'] ?? '1') === '1');
+    }
     if (!empty($saved['sheet_warnings'])) {
         echo '<p role="status">' . esc_html($saved['sheet_warnings']) . ' · Review settings and check Include in this submission.</p>';
     }

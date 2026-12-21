@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.69
+ * Version: 0.8.70
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -127,6 +127,7 @@ require __DIR__ . '/destination-lookups.php';
 require __DIR__ . '/authors.php';
 require __DIR__ . '/connector-settings.php';
 require __DIR__ . '/publications.php';
+require __DIR__ . '/publication-log.php';
 require __DIR__ . '/image-resize.php';
 require __DIR__ . '/docx.php';
 require __DIR__ . '/docx-structure.php';
@@ -331,6 +332,7 @@ function settings_screen(): void {
         checked((bool) get_option('grit_github_updates'), true, false) . '> Enable automatic dashboard updates</label>';
     echo '<div class="grit-publication-actions">';
     echo '<button type="submit" class="button" name="save_updates" value="1">Save update preference</button></div></form></section>';
+    publication_log_settings();
     add_in_settings();
     echo '<div class="grit-layout grit-settings-layout"><section class="grit-panel"><h2>WordPress destinations</h2>';
     if (sites()) {
@@ -373,6 +375,7 @@ function submission_screen(): void {
         echo '<p>Select the outlets receiving this article, then review their publishing settings.</p>';
         destination_picker($sites, seo: true);
         echo '<div class="grit-submit">';
+        publication_log_checkbox('publication_log');
         submit_button('Submit article');
         echo '</div>';
     } else {
@@ -610,6 +613,7 @@ function submit(): void {
         if ($caption !== '' && ($image_count || $refs)) {
             $job['image_caption'] = $caption;
         }
+        $job['publication_log'] = log_submissions() && input('publication_log') === '1';
         $jobs[$id] = $job;
     }
     if (!$jobs) {

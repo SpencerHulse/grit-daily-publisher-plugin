@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.70
+
+- Log regular submissions by default with per-article opt-out, CSV export and optional five-minute Google Sheets sync. Include Google Doc source links or manual, one row per confirmed live placement. Exclude campaigns.
+- Connector now returns the destination title and author with delivery and status responses.
+
 ## 0.8.69
 
 - Include confirmed scheduled placements and Eastern scheduling times in PDF reports. Save completed campaigns with editable titles, completion dates, article counts and private PDF downloads.

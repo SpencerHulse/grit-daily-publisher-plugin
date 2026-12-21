@@ -1,0 +1,79 @@
+<?php
+namespace GritDailyDashboard;
+
+defined('ABSPATH') || exit;
+
+function publication_log_settings(): void {
+    $sheet = get_option('grit_log_sheet', []);
+    echo '<section class="grit-panel" style="margin-bottom:16px"><h2>Publication spreadsheet</h2>
+        <p>One row per live article and outlet. Includes title, outlet, author, publication date (ET), live link and source. Campaigns are excluded.</p>';
+    form('grit_log_settings');
+    printf('<label class="grit-check"><input type="checkbox" name="enabled" value="1" %s> Log regular submissions and allow spreadsheet sync</label>', checked(log_submissions(), true, false));
+    echo '<button class="button">Save preference</button></form>';
+    form('grit_log_csv');
+    echo '<p><button class="button">Download publication CSV</button></p></form>';
+    if ($sheet) {
+        $last = (int) get_option('grit_log_last_read');
+        printf('<p><a href="https://docs.google.com/spreadsheets/d/%s/edit" target="_blank" rel="noopener">Open Google Sheet ↗</a> · %s</p>',
+            esc_attr($sheet['id']), esc_html(!log_submissions() ? 'Sync paused' : ($last ? 'Last data request ' . wp_date('M j, Y g:i a T', $last) : 'Waiting for the first request from Google')));
+        form('grit_log_settings');
+        echo '<button class="button" name="disconnect" value="1">Revoke spreadsheet access</button></form>';
+    }
+    echo '<details class="grit-destination-options"><summary>Connect Google Sheets</summary>
+        <p>Use a private spreadsheet. People with access to it can see the entire log, including Google Doc links. Use a separate tab for your own edits.</p>
+        <ol><li>Paste your Google Sheets URL below and download the setup script. Keep it private. It contains a read-only key for this log. Downloading a new script revokes the old key.</li>
+        <li>Open <a target="_blank" rel="noopener" href="https://script.google.com/home/projects/create">a new private Google Apps Script project ↗</a>. Replace the sample code with the contents of the downloaded text file and save.</li>
+        <li>Select <strong>install</strong>, click Run and authorize it. It creates a dedicated tab and refreshes it every five minutes. Keep the script project private. No web app deployment is needed.</li></ol>';
+    form('grit_log_connect');
+    field('Google Sheets URL', 'spreadsheet', 'url', true, $sheet ? 'https://docs.google.com/spreadsheets/d/' . $sheet['id'] . '/edit' : '');
+    echo '<button class="button">Download private setup script</button></form></details></section>';
+}
+
+add_action('admin_post_grit_log_settings', static function () {
+    authorize('grit_log_settings');
+    if (input('disconnect') === '1') {
+        delete_option('grit_log_sheet');
+        delete_option('grit_log_last_read');
+        finish('settings', 'Access revoked. Remove the trigger in Apps Script. Existing spreadsheet rows were left in place.');
+    }
+    update_option('grit_log_submissions', input('enabled') === '1' ? '1' : '0', false);
+    finish('settings', log_submissions() ? 'Publication logging enabled.' : 'Logging and sync paused. Existing rows are preserved.');
+});
+
+add_action('admin_post_grit_log_connect', static function () {
+    authorize('grit_log_connect');
+    if (!log_submissions()) finish('settings', 'Enable publication logging before connecting Google Sheets.');
+    if (!preg_match('~^https://docs\.google\.com/spreadsheets/(?:u/\d+/)?d/([a-zA-Z0-9_-]{10,200})(?:[/?#]|$)~D', trim(input('spreadsheet')), $matches)) {
+        finish('settings', 'Enter a Google Sheets URL.');
+    }
+    $endpoint = rest_url('grit-publications/v1/rows');
+    if (wp_parse_url($endpoint, PHP_URL_SCHEME) !== 'https') finish('settings', 'Google Sheets requires an HTTPS dashboard URL.');
+    $token = bin2hex(random_bytes(32));
+    $config = ['url' => $endpoint, 'key' => $token, 'sheet' => $matches[1]];
+    $script = file_get_contents(__DIR__ . '/publication-sync.js');
+    if (!$script || !update_option('grit_log_sheet', ['id' => $matches[1], 'hash' => hash('sha256', $token)], false)) {
+        finish('settings', 'Could not prepare the private setup script.');
+    }
+    delete_option('grit_log_last_read');
+    nocache_headers();
+    header('Content-Type: text/plain; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="grit-private-setup.txt"');
+    echo 'const GRIT = ' . wp_json_encode($config) . ";\n" . $script;
+    exit;
+});
+
+add_action('rest_api_init', static function () {
+    register_rest_route('grit-publications/v1', '/rows', [
+        'methods' => 'POST',
+        'permission_callback' => static function (\WP_REST_Request $request) {
+            $sheet = get_option('grit_log_sheet', []);
+            return !empty($sheet['hash']) && hash_equals($sheet['hash'], hash('sha256', (string) $request->get_header('X-Grit-Log-Key')));
+        },
+        'callback' => static function () {
+            $response = new \WP_REST_Response(['rows' => log_submissions() ? publication_log_rows() : null]);
+            $response->header('Cache-Control', 'private, no-store');
+            update_option('grit_log_last_read', time(), false);
+            return $response;
+        },
+    ]);
+});

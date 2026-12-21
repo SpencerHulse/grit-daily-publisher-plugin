@@ -14,6 +14,23 @@ New article images uploaded through Connector 0.8.48 are proportionally reduced 
 
 **Recent Publications** shows queued deliveries, drafts, scheduled posts, and live destination links for recent submissions. Use **Refresh** to check destination statuses, **Send now** for one queued delivery, or **Send all** for every queued delivery. Keep the tab open while sending. The chosen statuses still apply. Search published articles by title, outlet, or URL, and use **Hide from recent** to remove an item from the list. **Show hidden items** lets you restore it. Live links open in a new tab. With Connector 0.8.7, outlets using Publish to Apple News also show the Apple News share URL when that plugin makes it available.
 
+## Publication spreadsheet
+
+New regular submissions are logged by default. Clear **Add to publication spreadsheet when live** for any pasted article or individual document, or turn off **Settings → Publication spreadsheet** to pause logging and Google sync. Pausing keeps existing rows. This applies to normal submissions only, excluding campaign releases and campaign documents sent through review. There is no historical backfill.
+
+**Download publication CSV** works without a Google account. Each confirmed live placement has a title, outlet, destination author, Eastern publication date, live URL and source. New Google Docs imports use a standard document link without sharing parameters. Other sources say **manual**. Older Google imports stored only a hash and show **Google Docs (link unavailable)**. Keep the spreadsheet private. Readers will see the source links, and Google Drive permissions still apply.
+
+An opted-in job updates the same log row on subsequent confirmed publications. Repeated live URLs are deduplicated. Drafts, pending submissions and failures do not log until the dashboard confirms publication. Scheduled articles get a WP-Cron check after their planned time. Refresh the delivery in Recent Publications to pick up changes made directly at an outlet. The log is a publication history, so trashing a post does not erase the previous publication. Connector 0.8.70 returns the actual title and byline immediately. Older connectors need a background lookup.
+
+### Optional Google Sheets sync
+
+1. Create or choose a private Google spreadsheet. In the dashboard, open **Settings → Publication spreadsheet → Connect Google Sheets**, paste its URL and download the private setup script. The dashboard needs a publicly reachable HTTPS REST endpoint.
+2. Create a **private standalone project** at [Google Apps Script](https://script.google.com/home/projects/create). Replace the sample code with the contents of the text file and save. Never share the script, paste it into a shared project or deploy it as a web app. Delete the downloaded copy once installed.
+3. Run **install** once and authorize the script. It reads the full publication log, creates a dedicated tab and installs a five-minute refresh trigger. Keep your own edits on separate tabs. Running install again in the same project reuses the tab and replaces its trigger. The dashboard shows the last data request. Check the Apps Script Executions page for Google write errors.
+4. To disconnect, revoke access in Settings and remove the trigger from Apps Script. Regenerating the setup file also invalidates the previous key. Neither action removes existing Google data.
+
+The script holds a read-only bearer key scoped to the six-column log. The dashboard stores its hash and the spreadsheet ID in the non-autoloaded option `grit_log_sheet`. No Google password or destination credentials are sent to the sheet. Logging uses `_grit_log_row_*` submission metadata, `grit_log_submissions` and `grit_log_last_read`. No schema migration is required.
+
 ## Saved add-ins
 
 Under **Settings → Saved add-ins**, create, edit or delete shared closing text. Plain text, paragraphs, bold, italics and HTML links such as `<a href="https://example.org/show">Listen to the podcast</a>` are supported. The library uses the non-autoloaded WordPress option `grit_article_add_ins`.

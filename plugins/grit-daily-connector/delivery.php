@@ -67,7 +67,7 @@ function delivery_snapshot(int $id): array {
 }
 
 function delivery_result(int $id): array {
-    return array_intersect_key(delivery_snapshot($id), array_flip(['id', 'link', 'slug', 'status', 'date_gmt', 'featured_media', 'version'])) +
+    return array_intersect_key(delivery_snapshot($id), array_flip(['id', 'link', 'slug', 'status', 'date_gmt', 'featured_media', 'version', 'title', 'author_name'])) +
         apple_news_publication($id);
 }
 
@@ -83,6 +83,7 @@ function publication_status(\WP_REST_Request $request) {
     return [
         'id' => $id, 'status' => $post->post_status, 'link' => get_permalink($id),
         'slug' => $post->post_name, 'date_gmt' => $post->post_date_gmt,
+        'title' => $post->post_title, 'author_name' => get_userdata($post->post_author)->display_name ?? '',
     ] + apple_news_publication($id);
 }
 

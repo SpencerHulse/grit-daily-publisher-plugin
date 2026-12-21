@@ -10,6 +10,10 @@ add_action(PUBLICATION_CHECK, __NAMESPACE__ . '\refresh_publication', 10, 2);
 
 function record_remote_post(array $job, array $site, array $post): array {
     $job['remote_id'] = absint($post['id']);
+    if (!empty($job['publication_log'])) {
+        $job['log_author'] = sanitize_text_field($post['author_name'] ?? '');
+        $job['log_title'] = sanitize_text_field($post['title'] ?? $job['post']['title']);
+    }
     if (!empty($post['version'])) {
         $job['remote_version'] = $post['version'];
     }
