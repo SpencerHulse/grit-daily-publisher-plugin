@@ -71,7 +71,7 @@ Batch imports discard empty headings and Word bookmarks while preserving externa
 
 ## Edit by URL
 
-Open **Grit Daily Plugins → Publishing Dashboard → Edit by URL** and paste the current permalink for a standard WordPress post on a connected site. If more than one account is connected to the site, select the account to use. Review the current post, then queue your changes. The existing post keeps its ID and permalink. A change on the destination after you open the editor pauses the update for review.
+Open **Grit Daily Plugins → Publishing Dashboard → Edit by URL** and paste the current permalink for a standard WordPress post on a connected site. If more than one account is connected to the site, select the account to use. Review the current post, then queue your changes. The existing post keeps its ID. Changing a slug or publication date may change the permalink. **Edit by URL** and **Edit and resend** use the same form for existing posts. The form shares the bulk editor’s metadata, image credits, author search, suggested closings, preview and Eastern timing controls. The native WordPress editor retains inline uploads. Use **Keep current status** for corrections that should preserve publication timing. Connector 0.8.75 adds explicit backdating for live and scheduled posts and displays Apple News links when available. Featured credit edits affect the shared Media Library item. Body credits apply only to this article. A change on the destination after you open the editor pauses the update for review.
 
 The dashboard, plugin listings, and connector operations are restricted to accounts with the WordPress `manage_options` capability. Reconnect any existing accounts that lack administrator permissions before using Connector 0.5.0.
 
@@ -79,7 +79,7 @@ The dashboard, plugin listings, and connector operations are restricted to accou
 
 Open **Grit Daily Plugins → Publishing Dashboard**. In **Submission progress** or **Recent Publications**, retry a failed destination with the same operation ID. If a previous write cannot be confirmed, the dashboard asks you to inspect the destination before sending a new operation. Reconnecting the same publishing account preserves its saved deliveries.
 
-Use **Edit and resend** on a delivered post to review the current destination version and queue a correction to that same post. The slug, status, author, and categories remain in place. The connector rejects the correction if the destination changes after review. Upgrade the Connector to 0.4.0 for destination edit and reconciliation support.
+Use **Edit and resend** on a delivered post to review the current destination version and queue a correction to that same post. The slug, status, author, and categories stay in place unless you edit them. The connector rejects the correction if the destination changes after review. Upgrade the Connector to 0.4.0 for destination edit and reconciliation support.
 
 See the [Grit Daily admin theme and sidebar guide](docs/grit-daily-admin.md) for reusable design tokens and the shared menu contract.
 

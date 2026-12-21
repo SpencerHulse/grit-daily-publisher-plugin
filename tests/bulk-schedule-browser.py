@@ -60,7 +60,7 @@ with sync_playwright() as p:
     return {json:async()=>calls.length===2?{success:false,data:'Stale edit'}:{success:true,data:{status:body.get('status'),message:'Confirmed'}}};
         }
     }""")
-        for script in ['body-editor.js','author-search.js','featured-preview.js','pending.js']:
+        for script in ['body-editor.js','author-search.js','featured-preview.js','revision-tools.js','pending.js']:
             page.add_script_tag(path=assets / script)
         boxes=page.locator('[data-edit-post]')
         assert boxes.count()==19

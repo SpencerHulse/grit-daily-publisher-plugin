@@ -92,6 +92,8 @@ connector_route('/post/(?P<id>[1-9][0-9]*)', [
         $snapshot = delivery_snapshot($id);
         $snapshot['supports_metadata_edits'] = true;
         $snapshot['supports_backdate_edits'] = true;
+        $snapshot['supports_live_backdate'] = true;
+        if ($request->get_param('editor_choices')) $snapshot += apple_news_publication($id);
         $media = $snapshot['featured_media'];
         if ($media && current_user_can('edit_post', $media) && wp_attachment_is_image($media)) {
             $snapshot['featured_credit'] = (string) get_post_field('post_excerpt', $media, 'raw');

@@ -196,47 +196,7 @@ function editorial_item(string $account, int $id, string $expected, string $oper
     }
     if ($operation === 'load') {
         ob_start();
-        echo '<div class="grit-bulk-image">';
-        featured_preview(0, $account, absint($remote['featured_media'] ?? 0));
-        if (isset($remote['featured_credit'])) {
-            printf('<label data-existing-credit>Featured image credit<input data-meta="featured_credit" data-previous="%s" value="%s">
-                <small>Updates the outlet’s Media Library caption wherever this image is reused. HTML credit links are supported.</small></label>',
-                esc_attr(hash('sha256', $remote['featured_credit'])), esc_attr($remote['featured_credit']));
-        } elseif (!empty($remote['featured_media'])) {
-            echo '<p>Editing this image credit requires Connector 0.8.74 and media editing permission.</p>';
-        }
-        printf('<label>Replace featured image<input type="file" name="images[0]" accept="image/jpeg,image/png,image/gif,image/webp" data-limit="%d"></label>
-            <div data-replacement hidden>
-                <label>New image caption (optional)<input type="text" data-caption></label>
-                <button type="button" class="button-link" data-undo-image>Undo replacement</button>
-            </div></div>', min(SOURCE_IMAGE_LIMIT, wp_max_upload_size()));
-        revision_author_picker($account, $site, $remote);
-        echo '<div class="grit-bulk-metadata" data-grit-revision-author>';
-        if (!empty($remote['supports_metadata_edits'])) {
-            printf('<label>Slug<input data-meta="slug" value="%s" placeholder="Generate from title"></label>', esc_attr($remote['slug']));
-            printf('<label>Tags, separated by commas<input data-meta="tags" value="%s"></label>',
-                esc_attr(implode(', ', $remote['tag_names'])));
-            category_checklist($remote['category_choices'], 'bulk', array_map('strval', $remote['categories']));
-        } else {
-            echo '<p>Update this outlet’s connector to 0.8.73 or later to edit the slug, categories and tags.</p>';
-        }
-        if (!empty($remote['supports_seo'])) {
-            printf('<label>Meta description<textarea rows="3" data-meta="seo">%s</textarea></label>',
-                esc_textarea($remote['seo_description']));
-        } else {
-            echo '<p class="description">Meta descriptions require Yoast SEO or Rank Math on this outlet.</p>';
-        }
-        if (!empty($remote['supports_search_directives'])) {
-            article_search_controls('indexing', 'canonical_url', $remote);
-        } else {
-            echo '<p>Update this connector to edit indexing and canonical URLs.</p>';
-        }
-        echo '</div>';
-        echo '<div class="grit-publication-actions"><label>Saved add-ins<select data-closing-choice><option value="">Choose a closing…</option>';
-        foreach (saved_add_ins() as $item) {
-            printf('<option value="%s">%s</option>', esc_attr(article_closing($item['text'])), esc_html($item['name']));
-        }
-        echo '</select></label><button type="button" class="button" data-append>Add to end</button></div>';
+        revision_controls($account, $site, $remote);
         return ['controls' => ob_get_clean(), 'backdate' => !empty($remote['supports_backdate_edits'])] + array_intersect_key($remote, array_flip(['title','content','version']));
     }
     $status = $operation === 'publish' ? 'publish' : input('status');
@@ -253,59 +213,9 @@ function editorial_item(string $account, int $id, string $expected, string $oper
     if (is_wp_error($post)) return $post;
     $asset = null;
     if ($operation === 'save') {
-        if (empty($remote['supports_metadata_edits']) && array_intersect(['slug','tags','categories'], array_keys($_POST))) {
-            return new \WP_Error('grit_metadata', 'Update the outlet connector and reload the article.');
-        }
-        $search = [];
-        foreach (['indexing','canonical_url'] as $field) {
-            if (isset($_POST[$field])) $search[$field] = input($field);
-        }
-        if ($search) {
-            if (empty($remote['supports_search_directives'])) return new \WP_Error('grit_search', 'Update this connector first.');
-            $search = \GritDailyArticleSearch\fields($search, true);
-            if (is_wp_error($search)) return $search;
-            $post += $search;
-        }
-        if (isset($_POST['featured_credit']) && input('replace_image') !== '1') {
-            if (!isset($remote['featured_credit']) || hash('sha256', $remote['featured_credit']) !== input('previous_credit')) {
-                return new \WP_Error('grit_credit', 'The image credit changed or is unavailable. Reload the article.');
-            }
-            $post['featured_credit'] = ['id'=>(int) $remote['featured_media'], 'previous'=>input('previous_credit'), 'text'=>input('featured_credit')];
-        }
-        if (isset($_POST['slug'])) $post['slug'] = sanitize_title(input('slug'));
-        if (isset($_POST['seo'])) {
-            if (empty($remote['supports_seo'])) return new \WP_Error('grit_seo', 'This outlet needs Yoast SEO or Rank Math.');
-            $post['seo_description'] = sanitize_text_field(input('seo'));
-        }
-        if (isset($_POST['tags'])) {
-            $post['tag_names'] = comma_names(input('tags'));
-            if (count($post['tag_names']) > 100) return new \WP_Error('grit_tags', 'Choose up to 100 tags.');
-        }
-        if (isset($_POST['categories'])) {
-            $ids = json_decode(input('categories'));
-            if (!is_array($ids)) return new \WP_Error('grit_categories', 'Check the selected categories.');
-            foreach ($ids as $category) {
-                if (!is_int($category) || $category < 1) return new \WP_Error('grit_categories', 'Choose valid categories.');
-            }
-            $post['categories'] = array_values(array_unique($ids));
-        }
-        if (input('replace_image') === '1') {
-            $image = batch_upload('images', 0, SOURCE_IMAGE_LIMIT);
-            if (is_wp_error($image)) return $image;
-            if (!$image) return new \WP_Error('grit_image', 'Choose the replacement image again.');
-            $asset = image_asset($image);
-            if (is_wp_error($asset)) return $asset;
-            $caption = sanitize_text_field(input('replacement_caption'));
-            if ($caption !== '') $asset['caption'] = $caption;
-        }
-        $author = input('author');
-        if ($author !== '') {
-            if (empty($remote['supports_author_edits']) ||
-                !filter_var($author, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])) {
-                return new \WP_Error('grit_author', 'Choose an author from this outlet and check its connector version.');
-            }
-            $post['author'] = (int) $author;
-        }
+        $changes = revision_changes($remote, $asset);
+        if (is_wp_error($changes)) return $changes;
+        $post += $changes;
         if (isset($_POST['title'])) {
             $post['title'] = sanitize_text_field(input('title'));
             if ($post['title'] === '') return new \WP_Error('grit_empty', 'Enter a title.');

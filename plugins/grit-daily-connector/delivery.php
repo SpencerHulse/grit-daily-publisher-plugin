@@ -269,7 +269,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
                 return delivery_error('grit_invalid_date', 'The scheduled UTC time must still be at least one minute in the future.', 400);
             }
         } elseif ($fields['status'] === 'publish' && isset($fields['date_gmt']) &&
-            (!$remote_id || in_array(get_post_status($remote_id), ['pending','draft'], true))) {
+            (!$remote_id || in_array(get_post_status($remote_id), ['pending','draft','publish','future'], true))) {
             $date = $fields['date_gmt'];
             $time = is_string($date) ? \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s', $date, new \DateTimeZone('UTC')) : false;
             if (!$time || $time->format('Y-m-d\TH:i:s') !== $date || $time->getTimestamp() >= time()) {

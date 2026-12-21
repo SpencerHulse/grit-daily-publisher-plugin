@@ -1478,18 +1478,27 @@
 .grit-dashboard .grit-bulk [data-items] section [data-item-error]:not(:empty) { color:#922f23; margin-top:8px; }
 .grit-dashboard .grit-bulk [data-articles] small { margin-top:4px; }
 
-.grit-bulk [data-bulk-controls] {
+:is(.grit-bulk [data-bulk-controls],.grit-revision) {
     display:grid;
     grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));
     align-items:center;
     gap:8px 20px;
     margin:12px 0;
 }
-.grit-bulk [data-bulk-controls] > * {min-width:0;margin:0;}
-.grit-bulk .grit-bulk-image input {box-sizing:border-box;max-width:100%;}
-.grit-bulk .grit-bulk-image [data-undo-image] {margin-top:8px;}
+:is(.grit-bulk [data-bulk-controls],.grit-revision) > * {min-width:0;margin:0;}
+:is(.grit-bulk,.grit-revision) .grit-bulk-image input {box-sizing:border-box;max-width:100%;}
+:is(.grit-bulk,.grit-revision) .grit-bulk-image [data-undo-image] {margin-top:8px;}
 .grit-bulk [data-bulk-card] .grit-body-editor {min-width:0;}
 
-.grit-bulk .grit-bulk-metadata {grid-column:1/-1;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));}
-.grit-bulk .grit-bulk-metadata :is(details,p,label:has(textarea)) {grid-column:1/-1;}
-.grit-bulk .grit-bulk-metadata .grit-category-grid {max-height:220px;overflow:auto;}
+:is(.grit-bulk,.grit-revision) .grit-bulk-metadata {grid-column:1/-1;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));}
+:is(.grit-bulk,.grit-revision) .grit-bulk-metadata :is(details,p,label:has(textarea)) {grid-column:1/-1;}
+:is(.grit-bulk,.grit-revision) .grit-bulk-metadata .grit-category-grid {max-height:220px;overflow:auto;}
+
+.grit-dashboard .grit-revision {margin-bottom:18px;}
+.grit-dashboard .grit-revision label {display:block;min-width:0;}
+.grit-dashboard .grit-revision :is(input:not([type=checkbox],[type=hidden]),textarea,select) {
+    display:block;width:100%;max-width:100%;margin-top:4px;box-sizing:border-box;
+}
+.grit-dashboard .grit-revision [hidden] {display:none;}
+.grit-dashboard .grit-revision .grit-publication-actions {grid-column:1/-1;}
+.grit-dashboard .grit-revision [data-existing-credit] small {display:block;margin:5px 0 12px;}

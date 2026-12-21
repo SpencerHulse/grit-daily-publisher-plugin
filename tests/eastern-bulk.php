@@ -107,6 +107,45 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
                 $check(is_wp_error(editorial_item('fixture',$id,$status,'save')), 'Stale item accepted');
             }
         }
+        // Edit by URL and Edit and resend converge on the same tracked post and form.
+        $ids[] = $live = wp_insert_post(['post_title'=>'Live fixture', 'post_status'=>'publish',
+            'post_content'=>'<figure><img src="data:,"><figcaption>Original</figcaption></figure>',
+            'post_date'=>'2021-01-01 12:00:00','post_date_gmt'=>'2021-01-01 12:00:00']);
+        update_post_meta($live, '_thumbnail_id', $media);
+        update_post_meta($live, 'apple_news_api_share_url','https://apple.news/fixture');
+        $resolved = request($site, 'resolve-post', ['url'=>get_permalink($live)]);
+        $check(!is_wp_error($resolved) && $resolved['id']===$live, 'Resolve live URL');
+        $record = track_article_for_edit('fixture', $site, $resolved);
+        $check(is_int($record) && track_article_for_edit('fixture',$site,$resolved)===$record,'Edit by URL tracking');
+        $_GET=['record'=>$record,'destination'=>'fixture','tab'=>'edit'];
+        ob_start();
+        revision_screen();
+        $html=ob_get_clean();
+        foreach (['data-meta="slug"', 'data-meta="tags"', 'data-grit-category-search', 'data-existing-credit',
+            'data-credits-button', 'data-preview', 'data-closing-choice', 'data-apple-result', 'value="backdate"', 'data-grit-insert-image'] as $key) {
+            $check(str_contains($html,$key),'Missing single edit control '.$key);
+        }
+        if (defined('GRIT_EDIT_FIXTURE')) file_put_contents(GRIT_EDIT_FIXTURE,$html);
+        $before = get_post($live);
+        $_POST=['title'=>'Live fixture','confirm'=>'1','slug'=>'revised-'.$live,'tags'=>$tag,'categories'=>json_encode([$category]),
+            'seo'=>'Live SEO','indexing'=>'noindex','canonical_url'=>'https://example.org/source',
+            'previous_credit'=>hash('sha256',get_post($media)->post_excerpt),'featured_credit'=>'Live credit'];
+        $result = store_revision($record,'fixture',$resolved['version'],false,false);
+        $check(!is_wp_error($result),is_wp_error($result)?$result->get_error_message():'Live edit');
+        dispatch_revision($record,'fixture');
+        $edited = get_post($live);
+        $check($edited->post_date_gmt===$before->post_date_gmt && $edited->post_status==='publish' &&
+            $edited->post_content===$before->post_content && $edited->post_name==='revised-'.$live &&
+            wp_get_post_categories($live)===[$category] && wp_get_post_tags($live,['fields'=>'names'])===[$tag] &&
+            get_post($media)->post_excerpt==='Live credit' && get_post_meta($live,'_grit_indexing',true)==='noindex' &&
+            get_post_meta($live,'_yoast_wpseo_metadesc',true)==='Live SEO','Live metadata-only edit');
+        $check(is_wp_error(store_revision($record,'fixture',$resolved['version'],false,false)),'Accepted stale live version');
+        $_POST=['title'=>'Live fixture','confirm'=>'1','status'=>'backdate','date'=>'2020-01-02T08:00'];
+        $result=store_revision($record,'fixture',delivery_job_for($record,'fixture')['remote_version'],false,false);
+        $check(!is_wp_error($result),'Live backdate rejected');
+        dispatch_revision($record,'fixture');
+        $check(get_post($live)->post_date_gmt==='2020-01-02 13:00:00','Live backdate ignored');
+        echo "PASS Edit by URL, shared controls, live metadata, stale protection and explicit backdating\n";
         echo "PASS Eastern time, DST, campaigns, bulk draft and pending edits, publish, schedule and stale protection\n";
     } finally {
         foreach ($ids as $id) {

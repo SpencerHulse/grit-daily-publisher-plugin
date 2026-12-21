@@ -168,7 +168,7 @@ function queue_delivery_retry(int $record, string $destination) {
     return true;
 }
 
-function revision_status_fields(bool $keep_current): void {
+function revision_status_fields(bool $keep_current, bool $backdate = false): void {
     echo '<p class="grit-field"><label><span>Post status</span><select name="status"' . ($keep_current ? '' : ' required') . '>';
     if ($keep_current) {
         echo '<option value="">Keep current status</option>';
@@ -176,8 +176,10 @@ function revision_status_fields(bool $keep_current): void {
         echo '<option value="" selected disabled>Choose a status</option>';
     }
     echo '<option value="publish">Published</option><option value="draft">Draft</option>
-        <option value="pending">Pending review</option><option value="future">Scheduled</option></select></label></p>';
-    echo '<p class="grit-field"><label><span>Scheduled date and time (Eastern)</span><input type="datetime-local" name="date"></label></p>';
+        <option value="pending">Pending review</option><option value="future">Scheduled</option>';
+    if ($backdate) echo '<option value="backdate">Backdate and publish</option>';
+    echo '</select></label></p>';
+    echo '<p class="grit-field"><label><span>Publication date and time (Eastern)</span><input type="datetime-local" name="date"></label></p>';
 }
 
 function revision_screen(): void {
@@ -200,7 +202,7 @@ function revision_screen(): void {
         echo '<p>Resolve or retry the previous edit in Recent Publications before starting another.</p></section>';
         return;
     }
-    $remote = request($site, 'post/' . $job['remote_id']);
+    $remote = request($site, 'post/' . $job['remote_id'], query: ['editor_choices'=>1]);
     if (is_wp_error($remote) || empty($remote['version'])) {
         echo '<p>' . esc_html(is_wp_error($remote) ? $remote->get_error_message() : 'Update the destination connector before editing.') . '</p></section>';
         return;
@@ -213,6 +215,10 @@ function revision_screen(): void {
     echo '<p>' . esc_html($site['label']) . ' · ' . esc_html($remote['status'] ?? '') . '</p>';
     if (!empty($remote['link'])) {
         echo '<p><a href="' . esc_url($remote['link']) . '">Open current destination post</a></p>';
+    }
+    if ($remote['status'] === 'publish' && !empty($remote['apple_news_enabled'])) {
+        printf('<p data-apple-result data-record="%d" data-destination="%s" data-nonce="%s" data-url="%s"></p>',
+            $record, esc_attr($destination), esc_attr(wp_create_nonce('grit_refresh_publication')), esc_attr($remote['apple_news_url'] ?? ''));
     }
     $changed = empty($job['remote_version']) || $job['remote_version'] !== $remote['version'];
     if ($changed) {
@@ -228,26 +234,21 @@ function revision_screen(): void {
     printf('<input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s"><input type="hidden" name="version" value="%s">',
         $record, esc_attr($destination), esc_attr($remote['version']));
     printf('<p class="grit-field"><label><span>Title</span><input required name="title" value="%s"></label></p>', esc_attr($remote['title'] ?? ''));
-    revision_author_picker($destination, $site, $remote);
+    echo '<div class="grit-revision" data-bulk-controls>';
+    revision_controls($destination, $site, $remote);
+    echo '</div>';
     echo '<p class="grit-editor-label"><label for="grit_revision_content">Destination article body</label></p>';
     inline_image_button('grit_revision_content');
     wp_editor($remote['content'] ?? '', 'grit_revision_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<label class="grit-check"><input type="checkbox" name="replace_body" value="1"> Apply changes to the article body</label>';
-    if (!empty($remote['supports_seo'])) {
-        printf('<p class="grit-field"><label><span>SEO meta description</span><textarea name="seo" rows="2">%s</textarea></label></p>',
-            esc_textarea($remote['seo_description'] ?? ''));
-    }
-    if (!empty($remote['supports_search_directives'])) {
-        article_search_controls('indexing', 'canonical_url', $remote);
-    }
-    echo '<p class="grit-field"><label><span>Replacement featured image</span><input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
-    featured_preview(destination: $destination, media: absint($remote['featured_media'] ?? 0));
+    echo '<div class="grit-publication-actions"><button type="button" class="button" data-credits-button>Body image credits</button>
+        <button type="button" class="button" data-preview>Preview article</button></div>';
     if (!empty($remote['supports_status_edits'])) {
-        revision_status_fields(true);
+        revision_status_fields(true, can_backdate_revision($remote));
     } else {
         echo '<p>Update the destination Connector to change the post status here.</p>';
     }
-    echo '<p class="description">The existing post keeps its slug and taxonomy. Its featured image stays in place unless you upload a replacement.</p>';
+    echo '<p class="description">Changing a published slug can break existing links. Keep current status preserves the publication date.</p>';
     echo '<label class="grit-check"><input type="checkbox" name="confirm" value="1" required> I reviewed the current destination version and approve this update.</label>';
     submit_button('Save and send edit');
     echo '</form></section>';
@@ -267,6 +268,9 @@ function queue_revision(): void {
     if ($publish_now) {
         $result = publish_destination_draft($record, $destination);
         finish($return, $result['message']);
+    }
+    if (!$status_only && input('revision_ready') !== '1') {
+        finish($return, 'The editor did not finish loading. Refresh the page with JavaScript enabled before saving.');
     }
     $queued = store_revision($record, $destination, $version, $status_only, false);
     if (is_wp_error($queued)) {
@@ -316,15 +320,25 @@ function store_revision(int $record, string $destination, string $version, bool 
     $post = [];
     $asset = null;
     $refs = [];
+    $remote = request(sites()[$destination], 'post/' . $job['remote_id']);
+    if (is_wp_error($remote)) return $remote;
+    if (!is_string($remote['version'] ?? null) || (int) ($remote['id'] ?? 0) !== (int) $job['remote_id']) {
+        return new \WP_Error('grit_revision', 'The outlet could not confirm the selected article.');
+    }
+    if (!$status_only && (!hash_equals($remote['version'], $version) || ($remote['status'] ?? '') === 'trash')) {
+        return new \WP_Error('grit_revision', 'This article changed on the outlet. Reload it before editing.');
+    }
     if ($status_only || input('status') !== '') {
-        $post = status_fields($publish_now ? 'publish' : input('status'), input('date'));
-        if (is_wp_error($post)) {
-            return new \WP_Error('grit_revision', $post->get_error_message());
+        if (empty($remote['supports_status_edits'])) {
+            return new \WP_Error('grit_revision', 'Update the destination connector to change the post status.');
         }
-        $remote = request(sites()[$destination], 'post/' . $job['remote_id']);
-        if (is_wp_error($remote) || empty($remote['supports_status_edits'])) {
-            return new \WP_Error('grit_revision', is_wp_error($remote) ? $remote->get_error_message() : 'Update the destination Connector to change the post status.');
+        $status = $publish_now ? 'publish' : input('status');
+        if ($status === 'backdate' && !$status_only && can_backdate_revision($remote)) {
+            $post = backdate_fields(input('date'));
+        } else {
+            $post = status_fields($status, input('date'));
         }
+        if (is_wp_error($post)) return $post;
         if ($status_only) {
             $expected_status = $publish_now ? 'draft' : input('current_status');
             if ($expected_status !== ($remote['status'] ?? '')) {
@@ -343,31 +357,12 @@ function store_revision(int $record, string $destination, string $version, bool 
         if (input('confirm') !== '1' || !$title || ($replace_body && (strlen($content) > MB_IN_BYTES || trim(wp_strip_all_tags($content)) === ''))) {
             return new \WP_Error('grit_revision', 'Review the current post and supply a title and an article body under 1 MB.');
         }
-        $asset = image_asset(uploaded('image', SOURCE_IMAGE_LIMIT));
-        if (is_wp_error($asset)) {
-            return new \WP_Error('grit_revision', $asset->get_error_message());
-        }
-        $post['title'] = $title;
-        $author = input('author');
-        if ($author !== '') {
-            if (!preg_match('/^[1-9][0-9]*$/D', $author) || !filter_var($author, FILTER_VALIDATE_INT)) {
-                return new \WP_Error('grit_revision', 'Choose a valid destination author.');
-            }
-            $post['author'] = (int) $author;
-        }
-        if ($replace_body) {
-            $post['content'] = $content;
-        }
-        if (isset($_POST['seo']) && is_string($_POST['seo'])) {
-            $post['seo_description'] = sanitize_text_field(input('seo'));
-        }
-        if (isset($_POST['indexing'], $_POST['canonical_url'])) {
-            $search = \GritDailyArticleSearch\fields(['indexing' => input('indexing'), 'canonical_url' => input('canonical_url')], true);
-            if (is_wp_error($search)) {
-                return $search;
-            }
-            $post += $search;
-        }
+        $changes = revision_changes($remote, $asset);
+        if (is_wp_error($changes)) return $changes;
+        $post += $changes;
+        if ($title !== ($remote['title'] ?? '')) $post['title'] = $title;
+        if ($replace_body) $post['content'] = $content;
+        if (!$post && !$asset) return new \WP_Error('grit_revision', 'No changes to send.');
         $refs = destination_inline_refs($content, $destination);
         if (is_wp_error($refs)) {
             return new \WP_Error('grit_revision', $refs->get_error_message());
@@ -484,4 +479,111 @@ function revision_author_picker(string $destination, array $site, array $remote)
     } else {
         echo '<p class="description">Update the destination Connector to change the post author.</p>';
     }
+}
+
+function can_backdate_revision(array $remote): bool {
+    return !empty($remote['supports_backdate_edits']) &&
+        (in_array($remote['status'], ['draft','pending'], true) || !empty($remote['supports_live_backdate']));
+}
+
+function revision_controls(string $account, array $site, array $remote): void {
+    echo '<div class="grit-bulk-image">';
+    featured_preview(0, $account, absint($remote['featured_media'] ?? 0));
+    if (isset($remote['featured_credit'])) {
+        printf('<label data-existing-credit>Featured image credit<input data-meta="featured_credit" data-previous="%s" value="%s">
+            <small>Updates the outlet’s Media Library caption wherever this image is reused. HTML credit links are supported.</small></label>',
+            esc_attr(hash('sha256', $remote['featured_credit'])), esc_attr($remote['featured_credit']));
+    } elseif (!empty($remote['featured_media'])) {
+        echo '<p>Editing this image credit requires Connector 0.8.74 and media editing permission.</p>';
+    }
+    printf('<label>Replace featured image<input type="file" name="images[0]" accept="image/jpeg,image/png,image/gif,image/webp" data-limit="%d"></label>
+        <div data-replacement hidden>
+            <label>New image caption (optional)<input type="text" data-caption></label>
+            <button type="button" class="button-link" data-undo-image>Undo replacement</button>
+        </div></div>', min(SOURCE_IMAGE_LIMIT, wp_max_upload_size()));
+    revision_author_picker($account, $site, $remote);
+    echo '<div class="grit-bulk-metadata" data-grit-revision-author>';
+    if (!empty($remote['supports_metadata_edits'])) {
+        printf('<label>Slug<input data-meta="slug" value="%s" placeholder="Generate from title"></label>', esc_attr($remote['slug']));
+        printf('<label>Tags, separated by commas<input data-meta="tags" value="%s"></label>',
+            esc_attr(implode(', ', $remote['tag_names'])));
+        category_checklist($remote['category_choices'], 'bulk', array_map('strval', $remote['categories']));
+    } else {
+        echo '<p>Update this outlet’s connector to 0.8.73 or later to edit the slug, categories and tags.</p>';
+    }
+    if (!empty($remote['supports_seo'])) {
+        printf('<label>Meta description<textarea rows="3" data-meta="seo">%s</textarea></label>',
+            esc_textarea($remote['seo_description']));
+    } else {
+        echo '<p class="description">Meta descriptions require Yoast SEO or Rank Math on this outlet.</p>';
+    }
+    if (!empty($remote['supports_search_directives'])) {
+        article_search_controls('indexing', 'canonical_url', $remote);
+    } else {
+        echo '<p>Update this connector to edit indexing and canonical URLs.</p>';
+    }
+    echo '</div>';
+    echo '<div class="grit-publication-actions"><label>Saved add-ins<select data-closing-choice><option value="">Choose a closing…</option>';
+    foreach (saved_add_ins() as $item) {
+        printf('<option value="%s">%s</option>', esc_attr(article_closing($item['text'])), esc_html($item['name']));
+    }
+    echo '</select></label><button type="button" class="button" data-append>Add to end</button></div>';
+}
+
+function revision_changes(array $remote, &$asset) {
+    $post = [];
+    if (empty($remote['supports_metadata_edits']) && array_intersect(['slug','tags','categories'], array_keys($_POST))) {
+        return new \WP_Error('grit_metadata', 'Update the outlet connector and reload the article.');
+    }
+    $search = [];
+    foreach (['indexing','canonical_url'] as $field) {
+        if (isset($_POST[$field])) $search[$field] = input($field);
+    }
+    if ($search) {
+        if (empty($remote['supports_search_directives'])) return new \WP_Error('grit_search', 'Update this connector first.');
+        $search = \GritDailyArticleSearch\fields($search, true);
+        if (is_wp_error($search)) return $search;
+        $post += $search;
+    }
+    if (isset($_POST['featured_credit']) && input('replace_image') !== '1') {
+        if (!isset($remote['featured_credit']) || hash('sha256', $remote['featured_credit']) !== input('previous_credit')) {
+            return new \WP_Error('grit_credit', 'The image credit changed or is unavailable. Reload the article.');
+        }
+        $post['featured_credit'] = ['id'=>(int) $remote['featured_media'], 'previous'=>input('previous_credit'), 'text'=>input('featured_credit')];
+    }
+    if (isset($_POST['slug'])) $post['slug'] = sanitize_title(input('slug'));
+    if (isset($_POST['seo'])) {
+        if (empty($remote['supports_seo'])) return new \WP_Error('grit_seo', 'This outlet needs Yoast SEO or Rank Math.');
+        $post['seo_description'] = sanitize_text_field(input('seo'));
+    }
+    if (isset($_POST['tags'])) {
+        $post['tag_names'] = comma_names(input('tags'));
+        if (count($post['tag_names']) > 100) return new \WP_Error('grit_tags', 'Choose up to 100 tags.');
+    }
+    if (isset($_POST['categories'])) {
+        $ids = json_decode(input('categories'));
+        if (!is_array($ids)) return new \WP_Error('grit_categories', 'Check the selected categories.');
+        foreach ($ids as $category) {
+            if (!is_int($category) || $category < 1) return new \WP_Error('grit_categories', 'Choose valid categories.');
+        }
+        $post['categories'] = array_values(array_unique($ids));
+    }
+    if (input('replace_image') === '1') {
+        $image = batch_upload('images', 0, SOURCE_IMAGE_LIMIT);
+        if (is_wp_error($image)) return $image;
+        if (!$image) return new \WP_Error('grit_image', 'Choose the replacement image again.');
+        $asset = image_asset($image);
+        if (is_wp_error($asset)) return $asset;
+        $caption = sanitize_text_field(input('replacement_caption'));
+        if ($caption !== '') $asset['caption'] = $caption;
+    }
+    $author = input('author');
+    if ($author !== '') {
+        if (empty($remote['supports_author_edits']) ||
+            !filter_var($author, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])) {
+            return new \WP_Error('grit_author', 'Choose an author from this outlet and check its connector version.');
+        }
+        $post['author'] = (int) $author;
+    }
+    return $post;
 }

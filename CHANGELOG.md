@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.11
+
+- Edit by URL and Edit and resend share metadata, credit, image, preview, saved add-in and timing controls with bulk review. Existing posts retain their inline image uploader and version checks.
+- Connector 0.8.75 supports explicitly backdating published and scheduled articles and returns Apple News details when opening an article. Refresh open editors after updating.
+
 ## 1.0.10
 
 - Pending and Drafts now include canonical URL, indexing, existing featured and body image credits, saved closings, preview, draft and pending transitions, and Eastern backdating.
