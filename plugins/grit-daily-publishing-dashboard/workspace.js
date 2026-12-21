@@ -101,6 +101,7 @@
                 field('tags').value = data.tags || '';
                 field('closing').value = data.closing || '';
             }
+            field('closing').dispatchEvent(new Event('grit-refresh'));
             field('closing').closest('p').hidden = !field('closing').value;
             for (const node of outlets()) {
                 const group = node.dataset.gritGroup;

@@ -16,7 +16,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.0');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.2');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '0.8.64', true);
@@ -24,7 +24,7 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.0', true);
+                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.2', true);
                 $sent = isset($_GET['send_submission']) && is_string($_GET['send_submission']) ? submission_items($_GET['send_submission']) : [];
                 $config = [
                     'nonce'=>wp_create_nonce('grit_ops'), 'scope'=>get_current_blog_id() . '-' . get_current_user_id(),
@@ -33,7 +33,10 @@ add_action('admin_menu', static function () {
                 ];
                 wp_add_inline_script('grit-workspace', 'window.gritWorkspace = ' . wp_json_encode($config, JSON_HEX_TAG) . ';', 'before');
             }
-            if (($_GET['tab'] ?? '') === 'campaigns') {
+            if (in_array($tab, ['submit','paste','batch'], true) || ($tab === 'settings' && ($_GET['section'] ?? '') === 'add-ins')) {
+                wp_enqueue_script('grit-closings', plugins_url('closings.js', PLUGIN_FILE), [], '1.0.2', true);
+            }
+            if ($tab === 'campaigns') {
                 wp_enqueue_script('grit-campaign-editor', plugins_url('campaign-editor.js', PLUGIN_FILE), [], '0.8.62', true);
                 wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', PLUGIN_FILE), [], '0.8.69', true);
             }
@@ -50,8 +53,8 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-author-create', plugins_url('author-create.js', PLUGIN_FILE), [], '0.8.42', true);
                 wp_enqueue_script('grit-profile-sync', plugins_url('profile-sync.js', PLUGIN_FILE), [], '0.8.52', true);
             }
-            if (($_GET['tab'] ?? '') === 'settings') {
-                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', PLUGIN_FILE), [], '0.8.63', true);
+            if ($tab === 'settings' && settings_section() === 'sites') {
+                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', PLUGIN_FILE), [], '1.0.2', true);
             }
             if (($_GET['tab'] ?? '') === 'calendar') {
                 wp_enqueue_script('grit-calendar', plugins_url('calendar.js', PLUGIN_FILE), [], '0.8.43', true);
@@ -67,7 +70,7 @@ add_action('admin_menu', static function () {
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', PLUGIN_FILE), [], '0.8.45', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), [], '0.8.71', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), [], '1.0.2', true);
                 wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(saved_add_ins(), JSON_HEX_TAG) . ';', 'before');
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', PLUGIN_FILE), ['grit-destinations', 'grit-author-search'], '0.8.66', true);
             }
@@ -319,10 +322,25 @@ function form(string $action): void {
 require __DIR__ . '/dashboard-updates.php';
 require __DIR__ . '/add-ins.php';
 
+function settings_section(): string {
+    $key = $_GET['section'] ?? '';
+    return in_array($key, ['add-ins','spreadsheet','backup'], true) ? $key : 'sites';
+}
+
 function settings_screen(): void {
-    echo '<section class="grit-panel" style="margin-bottom: 16px"><h2>Dashboard updates</h2>';
+    $section = settings_section();
+    echo '<nav class="grit-settings-nav" aria-label="Settings sections">';
+    foreach (['sites'=>'Sites & updates','add-ins'=>'Saved add-ins','spreadsheet'=>'Spreadsheet','backup'=>'Backup & restore'] as $key=>$name) {
+        printf('<a href="%s"%s>%s</a>', esc_url(add_query_arg('section', $key, ops_url('settings'))),
+            $section === $key ? ' aria-current="page"' : '', esc_html($name));
+    }
+    echo '</nav>';
+    if ($section === 'add-ins') { add_in_settings(); return; }
+    if ($section === 'spreadsheet') { publication_log_settings(); return; }
+    if ($section === 'backup') { backup_panel(); return; }
+
     $installed = get_file_data(PLUGIN_FILE, ['version' => 'Version'])['version'];
-    echo '<p>Installed version <strong data-dashboard-version>' . esc_html($installed) . '</strong></p>';
+    echo '<section class="grit-panel grit-updates"><h2>Dashboard <small data-dashboard-version>' . esc_html($installed) . '</small></h2>';
     if (current_user_can('update_plugins') && wp_is_file_mod_allowed('plugin_update')) {
         printf('<div class="grit-publication-actions" data-dashboard-release="%s">
             <button type="button" class="button button-primary" data-dashboard-install disabled>Update dashboard</button>
@@ -334,16 +352,10 @@ function settings_screen(): void {
         checked((bool) get_option('grit_github_updates'), true, false) . '> Enable automatic dashboard updates</label>';
     echo '<div class="grit-publication-actions">';
     echo '<button type="submit" class="button" name="save_updates" value="1">Save update preference</button></div></form></section>';
-    publication_log_settings();
-    add_in_settings();
-    backup_panel();
-    echo '<div class="grit-layout grit-settings-layout"><section class="grit-panel"><h2>WordPress destinations</h2>';
-    if (sites()) {
-        destination_settings();
-    } else {
-        echo '<p>No destinations connected yet.</p>';
-    }
-    echo '</section><div class="grit-stack"><section class="grit-panel"><h2 id="grit-connect">Connect a site</h2>';
+    $count = count(destination_groups(sites()));
+    echo '<section class="grit-panel grit-outlets"><div class="grit-site-head"><h2>WordPress destinations <small>' . (int) $count . '</small></h2>';
+    if ($count) echo '<input type="search" data-site-search aria-label="Search destinations" placeholder="Search site, URL or username…" hidden>';
+    echo '</div><details id="grit-connect"' . (!$count || isset($_GET['reconnect']) ? ' open' : '') . '><summary>Connect a site</summary>';
     echo '<p>Activate Grit Daily Connector on the destination, then create an Application Password for its publishing account.</p>';
     form('grit_settings');
     $reconnect = sanitize_key($_GET['reconnect'] ?? '');
@@ -354,7 +366,9 @@ function settings_screen(): void {
     field('WordPress username', 'user', 'text', true, $saved['user'] ?? '');
     field('Application Password', 'password', 'password', true);
     submit_button('Connect site');
-    echo '</form></section></div></div>';
+    echo '</form></details>';
+    if ($count) destination_settings();
+    echo '</section>';
 }
 
 function submission_screen(): void {

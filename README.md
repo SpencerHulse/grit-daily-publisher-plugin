@@ -43,9 +43,13 @@ The option starts off. Each click of Submit can queue one email, covering only t
 
 **Submit Article(s)** shows your pending emails with cancellation and a separate retry for a rejected mail handoff. A successful WordPress mail handoff does not guarantee inbox delivery. Check the site's mail provider if the status is uncertain. The key can acknowledge sync but cannot choose recipients or compose messages. Non-autoloaded `grit_sheet_notice_*` options hold pending notifications. Successful handoffs remove them. `grit_log_confirmed` stores the latest confirmed snapshot signature and `_grit_recent_recipients` stores suggestions per administrator. No database migration is required.
 
+## Settings navigation
+
+**Sites & updates** groups dashboard and connector updates. Search destinations by label, URL or username. Search filters the displayed rows only. Bulk updates still cover all outdated connectors. Open **Connect a site** to add an account. **Saved add-ins**, **Spreadsheet** and **Backup & restore** load independently without checking outlet versions.
+
 ## Saved add-ins
 
-Under **Settings → Saved add-ins**, create, edit or delete shared closing text. Plain text, paragraphs, bold, italics and HTML links such as `<a href="https://example.org/show">Listen to the podcast</a>` are supported. The library uses the non-autoloaded WordPress option `grit_article_add_ins`.
+Under **Settings → Saved add-ins**, create, edit or delete shared closing text. Paste formatted text directly to keep embedded links. Select words and click **Link** to add a web or mailto link, or choose **Unlink** to remove it. Use **HTML** for source edits and **Visual** to return. Plain-text clipboard content has no hidden link destinations. The library uses the non-autoloaded WordPress option `grit_article_add_ins`.
 
 In **Submit Article(s)**, choose a saved closing and click **Add to end** for a pasted article or an individual document in batch review. Repeat to combine closings. Edit or clear the copy before previewing. Every selected outlet receives that copy. Changes to the library leave queued and published articles alone. Direct spreadsheet releases skip add-ins.
 

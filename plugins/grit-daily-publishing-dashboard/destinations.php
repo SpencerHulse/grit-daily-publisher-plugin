@@ -134,7 +134,7 @@ function destination_settings(): void {
     $choices = saved_choices();
     printf('<div class="grit-publication-actions" data-grit-connector-controls data-nonce="%s" hidden>
         <button type="button" class="button" data-grit-check-connectors>Refresh versions</button>
-        <button type="button" class="button button-primary" data-grit-update-connectors>Update outdated connectors</button>
+        <button type="button" class="button button-primary" data-grit-update-connectors>Update all outdated connectors</button>
         <span role="status" data-grit-connector-progress></span></div>', esc_attr(wp_create_nonce('grit_connector_settings')));
     echo '<div data-grit-connector-sites>';
     $groups = destination_groups(sites());
@@ -158,7 +158,7 @@ function destination_settings(): void {
             <small data-grit-connector-version>%s</small><small class="grit-signal" data-grit-connector-result data-state="%s">%s</small>
             <a data-grit-connector-plugins href="%s" target="_blank" rel="noopener noreferrer"%s>Open WordPress Plugins</a></summary>',
             esc_attr($group), (int) ($manual || $outdated($version)), $positions[$group], esc_html($first['label']), esc_html($first['url']),
-            esc_html($version !== '' ? 'Connector ' . $version . ' · Last checked' : 'Connector version unknown'),
+            esc_html($version !== '' ? 'Connector ' . $version : 'Version unknown'),
             $manual || $outdated($version) ? 'attention' : ($version && $latest ? 'current' : 'unknown'),
             $manual ? 'Manual update required' : ($outdated($version) ? 'Update available' : ($version && $latest ? 'Up to date' : 'Status unknown')),
             esc_url(trailingslashit($first['url']) . 'wp-admin/plugins.php', ['https']), $manual ? '' : ' hidden');

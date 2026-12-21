@@ -42,7 +42,7 @@
             closing.value = [closing.value.trim(), item.text].filter(Boolean).join('\n\n');
             closing.closest('p').hidden = false;
             closing.dispatchEvent(new Event('input', {bubbles: true}));
-            closing.focus();
+            closing.dispatchEvent(new Event('grit-edit'));
             select.value = '';
             add.disabled = true;
         });

@@ -10,7 +10,7 @@ function sheet_email_fields(): void {
     $sheet = get_option('grit_log_sheet', []);
     if (!log_submissions() || !$sheet || !get_option('grit_log_confirmed')) {
         printf('<p class="description">To email a spreadsheet update, <a href="%s" target="_blank" rel="noopener">connect Google Sheets and run the latest setup script</a>.</p>',
-            esc_url(admin_url('admin.php?page=' . PAGE . '&tab=settings#grit-log-settings')));
+            esc_url(admin_url('admin.php?page=' . PAGE . '&tab=settings&section=spreadsheet')));
         return;
     }
     $addresses = array_merge([wp_get_current_user()->user_email], (array) get_user_meta(get_current_user_id(), '_grit_recent_recipients', true));

@@ -57,6 +57,14 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             if ($tab==='publications') $assert(!wp_cache_get($id,'post_meta'),'Large metadata loaded');
             if (defined('GRIT_RENDER')) file_put_contents(GRIT_RENDER.'/'.$tab.'.html',$html);
         }
+        foreach (['add-ins'=>'data-closing','spreadsheet'=>'grit-log-settings','backup'=>'Download settings JSON'] as $section=>$marker) {
+            $_GET = ['tab'=>'settings','section'=>$section];
+            ob_start();
+            screen();
+            $html=ob_get_clean();
+            $assert(str_contains($html,$marker) && !str_contains($html,'data-grit-connector-site'), 'Settings section '.$section);
+            if (defined('GRIT_RENDER')) file_put_contents(GRIT_RENDER.'/'.$section.'.html',$html);
+        }
         echo "PASS 19 outlets, activity, compact reads, cleanup, near-duplicate and outlet scope, copy, HTML inspection\n";
     } finally {
         wp_delete_post($id,true);

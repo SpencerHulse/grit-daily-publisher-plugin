@@ -15,14 +15,14 @@ function portable_settings(): array {
 }
 
 function backup_panel(): void {
-    echo '<details class="grit-panel"><summary>Settings backup and restore</summary>
+    echo '<section class="grit-panel"><h2>Settings backup and restore</h2>
         <p>Export outlet labels, URLs, usernames, manual shortcuts, shared add-ins and your presets. Keep the file private. Passwords, access keys, articles and email recipients are excluded.</p>';
     form('grit_export_config');
     echo '<button class="button">Download settings JSON</button></form>';
     form('grit_restore_config');
     echo '<p><input required type="file" accept=".json,application/json" name="backup"></p>
         <label class="grit-check"><input type="checkbox" required name="merge" value="1"> I trust this file. Add missing settings and keep existing values.</label>
-        <button class="button">Restore settings</button></form></details>';
+        <button class="button">Restore settings</button></form></section>';
     foreach ((get_user_meta(get_current_user_id(), '_grit_reconnect', true) ?: []) as $id=>$site) {
         if (isset(sites()[$id])) continue;
         printf('<p>Reconnect %s · %s · %s <a class="button" href="%s">Review connection</a></p>',
@@ -108,17 +108,17 @@ add_action('admin_post_grit_restore_config', static function () {
     authorize('grit_restore_config');
     $file = $_FILES['backup'] ?? [];
     if (input('merge') !== '1' || ($file['error'] ?? 1) || !is_uploaded_file($file['tmp_name']) || $file['size'] > 2*MB_IN_BYTES) {
-        finish('settings','Confirm a trusted JSON backup up to 2 MB.');
+        finish('settings&section=backup','Confirm a trusted JSON backup up to 2 MB.');
     }
     try {
         $data = parse_backup(file_get_contents($file['tmp_name']));
     } catch (\Throwable $e) {
-        finish('settings','Invalid settings file. Nothing was changed.');
+        finish('settings&section=backup','Invalid settings file. Nothing was changed.');
     }
     try {
         merge_backup($data);
     } catch (\RuntimeException $e) {
-        finish('settings','Some settings could not be saved. Verify the restored settings before continuing.');
+        finish('settings&section=backup','Some settings could not be saved. Verify the restored settings before continuing.');
     }
-    finish('settings','Missing settings restored. Verify each outlet URL before reconnecting.');
+    finish('settings&section=backup','Missing settings restored. Verify each outlet URL before reconnecting.');
 });

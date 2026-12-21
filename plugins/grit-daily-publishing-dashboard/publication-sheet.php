@@ -44,25 +44,25 @@ add_action('admin_post_grit_log_settings', static function () {
         delete_option('grit_log_confirmed');
         delete_option('grit_log_ack_at');
         delete_option('grit_log_last_read');
-        finish('settings', 'Access revoked. Remove the trigger in Apps Script. Existing spreadsheet rows were left in place.');
+        finish('settings&section=spreadsheet', 'Access revoked. Remove the trigger in Apps Script. Existing spreadsheet rows were left in place.');
     }
     update_option('grit_log_submissions', input('enabled') === '1' ? '1' : '0', false);
-    finish('settings', log_submissions() ? 'Publication logging enabled.' : 'Logging and sync paused. Existing rows are preserved.');
+    finish('settings&section=spreadsheet', log_submissions() ? 'Publication logging enabled.' : 'Logging and sync paused. Existing rows are preserved.');
 });
 
 add_action('admin_post_grit_log_connect', static function () {
     authorize('grit_log_connect');
-    if (!log_submissions()) finish('settings', 'Enable publication logging before connecting Google Sheets.');
+    if (!log_submissions()) finish('settings&section=spreadsheet', 'Enable publication logging before connecting Google Sheets.');
     if (!preg_match('~^https://docs\.google\.com/spreadsheets/(?:u/\d+/)?d/([a-zA-Z0-9_-]{10,200})(?:[/?#]|$)~D', trim(input('spreadsheet')), $matches)) {
-        finish('settings', 'Enter a Google Sheets URL.');
+        finish('settings&section=spreadsheet', 'Enter a Google Sheets URL.');
     }
     $endpoint = rest_url('grit-publications/v1/rows');
-    if (wp_parse_url($endpoint, PHP_URL_SCHEME) !== 'https') finish('settings', 'Google Sheets requires an HTTPS dashboard URL.');
+    if (wp_parse_url($endpoint, PHP_URL_SCHEME) !== 'https') finish('settings&section=spreadsheet', 'Google Sheets requires an HTTPS dashboard URL.');
     $token = bin2hex(random_bytes(32));
     $config = ['url' => $endpoint, 'key' => $token, 'sheet' => $matches[1]];
     $script = file_get_contents(__DIR__ . '/publication-sync.js');
     if (!$script || !update_option('grit_log_sheet', ['id' => $matches[1], 'hash' => hash('sha256', $token)], false)) {
-        finish('settings', 'Could not prepare the private setup script.');
+        finish('settings&section=spreadsheet', 'Could not prepare the private setup script.');
     }
     delete_option('grit_log_last_read');
     delete_option('grit_log_confirmed');

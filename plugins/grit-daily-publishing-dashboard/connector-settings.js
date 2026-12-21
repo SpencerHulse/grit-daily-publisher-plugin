@@ -43,6 +43,20 @@
 
     const list = document.querySelector('[data-grit-connector-sites]');
     const sites = [...list.querySelectorAll('[data-grit-connector-site]')];
+    const search = document.querySelector('[data-site-search]');
+    const message = document.createElement('p');
+    message.setAttribute('role','status');
+    message.hidden = true;
+    message.textContent = 'No matching sites. Try another label, URL or username.';
+    list.after(message);
+    const names = sites.map(site => Array.from(site.querySelectorAll('tbody td:not(:last-child)'), cell => cell.textContent).join(' ').toLowerCase());
+    const directory = new Map(sites.map((site,i) => [site,names[i]]));
+    search.hidden = false;
+    search.oninput = () => {
+        const query = search.value.trim().toLowerCase();
+        for (const site of sites) site.hidden = !directory.get(site).includes(query);
+        message.hidden = sites.some(site => !site.hidden);
+    };
     const check = panel.querySelector('[data-grit-check-connectors]');
     const update = panel.querySelector('[data-grit-update-connectors]');
     const progress = panel.querySelector('[data-grit-connector-progress]');

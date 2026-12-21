@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- Preserve pasted hyperlinks in reusable add-ins and article closings. Add visual formatting, link editing and an HTML view.
+- Separate Sites & updates, Saved add-ins, Spreadsheet and Backup & restore. Only the sites section runs version checks.
+- Add outlet search, compact site rows, collapsible connection fields and a smaller dashboard header. Connector stays at 0.8.71.
+
 ## 1.0.1
 
 - Defer dashboard and connector publishing modules on public pages and unrelated AJAX calls. Keep REST discovery lightweight, with support for standard and alternate WP-Cron.

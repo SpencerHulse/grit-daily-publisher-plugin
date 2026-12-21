@@ -118,9 +118,9 @@ require __DIR__ . '/publication-sheet.php';
 
 add_action('admin_post_grit_recover_rows', static function () {
     authorize('grit_recover_rows');
-    if (!log_submissions()) finish('settings','Publication logging is paused.');
+    if (!log_submissions()) finish('settings&section=spreadsheet','Publication logging is paused.');
     $count = recover_log_rows(delivery_cards());
-    finish('settings', sprintf('%d missing placements processed. Older connectors may need a background byline check.', $count));
+    finish('settings&section=spreadsheet', sprintf('%d missing placements processed. Older connectors may need a background byline check.', $count));
 });
 
 function recover_log_rows(iterable $cards): int {

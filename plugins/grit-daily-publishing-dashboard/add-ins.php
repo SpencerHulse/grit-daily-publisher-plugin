@@ -25,35 +25,35 @@ add_action('admin_post_grit_add_in', static function () {
     authorize('grit_add_in');
     $items = saved_add_ins();
     $id = input('item');
-    if ($id !== '' && !isset($items[$id])) finish('settings', 'This add-in no longer exists.');
+    if ($id !== '' && !isset($items[$id])) finish('settings&section=add-ins', 'This add-in no longer exists.');
     if (input('remove') === '1' && $id !== '') {
         unset($items[$id]);
         $message = 'Add-in deleted.';
     } else {
         $name = sanitize_text_field(input('label'));
         $text = clean_add_in(input('closing'));
-        if ($name === '' || !article_closing($text)) finish('settings', 'Enter a name and closing text.');
+        if ($name === '' || !article_closing($text)) finish('settings&section=add-ins', 'Enter a name and closing text.');
         foreach ($items as $key => $item) {
-            if ($key !== $id && strcasecmp($item['name'], $name) === 0) finish('settings', 'Choose a unique add-in name.');
+            if ($key !== $id && strcasecmp($item['name'], $name) === 0) finish('settings&section=add-ins', 'Choose a unique add-in name.');
         }
         $items[$id ?: wp_generate_uuid4()] = ['name' => $name, 'text' => $text];
         $message = 'Add-in saved.';
     }
     if ($items !== saved_add_ins() && !update_option('grit_article_add_ins', $items, false)) {
-        finish('settings', 'Could not save changes. Please retry.');
+        finish('settings&section=add-ins', 'Could not save changes. Please retry.');
     }
-    finish('settings', $message);
+    finish('settings&section=add-ins', $message);
 });
 
 function add_in_settings(): void {
     echo '<section id="grit-add-ins" class="grit-panel" style="margin-bottom:16px"><h2>Saved add-ins</h2>
-        <p>Share reusable closings with dashboard administrators. Use plain text or simple HTML for links, bold and italics.</p>';
+        <p>Share reusable closings with dashboard administrators. Paste linked text from a document or select words and choose Link.</p>';
     foreach (['' => ['name' => '', 'text' => '']] + saved_add_ins() as $id => $item) {
         echo '<details class="grit-destination-options"><summary>' . esc_html($item['name'] ?: '+ New add-in') . '</summary>';
         form('grit_add_in');
         printf('<input type="hidden" name="item" value="%s">', esc_attr($id));
         field('Name', 'label', required: true, value: $item['name']);
-        printf('<p class="grit-field"><label><span>Closing text</span><textarea required name="closing" rows="5" placeholder="Listen to the full episode…">%s</textarea></label></p>', esc_textarea($item['text']));
+        printf('<p class="grit-field"><label><span>Closing text</span><textarea data-closing name="closing" rows="5" placeholder="Listen to the full episode…">%s</textarea></label></p>', esc_textarea($item['text']));
         echo '<div class="grit-publication-actions"><button class="button button-primary">Save add-in</button>';
         if ($id) echo '<button class="button" name="remove" value="1" formnovalidate onclick="return confirm(&quot;Delete this saved add-in? Existing articles will keep their copies.&quot;)">Delete</button>';
         echo '</div></form></details>';
@@ -70,8 +70,8 @@ function add_in_picker(string $name, string $saved = ''): void {
     }
     echo '</select></label><button type="button" class="button" disabled>Add to end</button>';
     printf('<a target="_blank" rel="noopener" href="%s">Manage add-ins ↗</a></div>',
-        esc_url(admin_url('admin.php?page=' . PAGE . '&tab=settings#grit-add-ins')));
-    printf('<p class="grit-field"%s><label><span>Closing for this article · Clear to remove</span><textarea name="%s" rows="4">%s</textarea></label></p></div>',
+        esc_url(admin_url('admin.php?page=' . PAGE . '&tab=settings&section=add-ins')));
+    printf('<p class="grit-field"%s><label><span>Closing for this article · Clear to remove</span><textarea data-closing name="%s" rows="4">%s</textarea></label></p></div>',
         $saved === '' ? ' hidden' : '', esc_attr($name), esc_textarea($saved));
 }
 
