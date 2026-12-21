@@ -159,6 +159,15 @@
                     if (card.querySelector('[data-grit-load-outlets]')) return;
                     restore.hidden = true;
                     blocked = false;
+                    // Autosaves from before 1.0.5 held UTC wall times.
+                    for (const outlet of Object.values(saved.outlets)) {
+                        if (!outlet.date || outlet.eastern) continue;
+                        const instant = new Date(outlet.date + 'Z');
+                        const formatter = new Intl.DateTimeFormat('sv-SE', {timeZone:'America/New_York',
+                            year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+                        outlet.date = formatter.format(instant).replace(' ', 'T');
+                        outlet.eastern = '1';
+                    }
                     apply(saved, true);
                 };
             }

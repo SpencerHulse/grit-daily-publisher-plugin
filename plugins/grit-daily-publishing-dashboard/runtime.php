@@ -16,7 +16,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.2');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.5');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '0.8.64', true);
@@ -24,7 +24,7 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.2', true);
+                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.5', true);
                 $sent = isset($_GET['send_submission']) && is_string($_GET['send_submission']) ? submission_items($_GET['send_submission']) : [];
                 $config = [
                     'nonce'=>wp_create_nonce('grit_ops'), 'scope'=>get_current_blog_id() . '-' . get_current_user_id(),
@@ -57,10 +57,10 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', PLUGIN_FILE), [], '1.0.2', true);
             }
             if (($_GET['tab'] ?? '') === 'calendar') {
-                wp_enqueue_script('grit-calendar', plugins_url('calendar.js', PLUGIN_FILE), [], '0.8.43', true);
+                wp_enqueue_script('grit-calendar', plugins_url('calendar.js', PLUGIN_FILE), [], '1.0.5', true);
             }
             if (in_array($_GET['tab'] ?? '', ['pending', 'drafts'], true)) {
-                wp_enqueue_script('grit-pending', plugins_url('pending.js', PLUGIN_FILE), [], '0.8.44', true);
+                wp_enqueue_script('grit-pending', plugins_url('pending.js', PLUGIN_FILE), [], '1.0.5', true);
             }
             if (($_GET['tab'] ?? '') === 'publications') {
                 wp_enqueue_script('grit-publications', plugins_url('publications.js', PLUGIN_FILE), [], '0.8.34', true);
@@ -477,33 +477,63 @@ function strip_repeated_title(string $content, string ...$titles): string {
     return ltrim($remaining);
 }
 
-function status_fields(string $status, $date) {
+function eastern_zone(): \DateTimeZone {
+    static $zone;
+    return $zone ??= new \DateTimeZone('America/New_York');
+}
+
+function eastern_field(string $utc): string {
+    $stamp = $utc !== '' ? strtotime($utc . ' UTC') : false;
+    return $stamp === false ? '' : wp_date('Y-m-d\TH:i', $stamp, eastern_zone());
+}
+
+function publication_time($date, bool $stored_utc) {
+    $format = 'Y-m-d\TH:i';
+    $utc = new \DateTimeZone('UTC');
+    $time = is_string($date) ? \DateTimeImmutable::createFromFormat('!' . $format, $date, $stored_utc ? $utc : eastern_zone()) : false;
+    if (!$time || $time->format($format) !== $date) {
+        return new \WP_Error('grit_date', 'Enter a valid Eastern time. The spring daylight saving gap is unavailable.');
+    }
+    if (!$stored_utc) {
+        // The datetime-local control cannot distinguish the two fall-back hours.
+        foreach ([-HOUR_IN_SECONDS, HOUR_IN_SECONDS] as $delta) {
+            if ($time->setTimestamp($time->getTimestamp() + $delta)->format($format) === $date) {
+                return new \WP_Error('grit_date', 'That Eastern time occurs twice. Choose a time outside the repeated hour.');
+            }
+        }
+    }
+    return $time->setTimezone($utc);
+}
+
+function status_fields(string $status, $date, bool $stored_utc = false) {
     if (!in_array($status, ['draft', 'pending', 'future', 'publish'], true)) {
         return new \WP_Error('grit_job', 'Choose a valid destination status.');
     }
     $post = ['status' => $status];
     if ($status === 'future') {
         $date = is_string($date) ? $date : '';
-        $time = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $date, new \DateTimeZone('UTC'));
-        if (!$time || $time->format('Y-m-d\TH:i') !== $date || $time->getTimestamp() <= time() + MINUTE_IN_SECONDS) {
-            return new \WP_Error('grit_job', 'Scheduled posts need a valid UTC time more than one minute in the future.');
+        $time = publication_time($date, $stored_utc);
+        if (is_wp_error($time)) return $time;
+        if ($time->getTimestamp() <= time() + MINUTE_IN_SECONDS) {
+            return new \WP_Error('grit_job', 'Scheduled posts need a valid Eastern time more than one minute in the future.');
         }
         $post['date_gmt'] = $time->format('Y-m-d\TH:i:s');
     }
     return $post;
 }
 
-function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '', string $closing = '') {
+function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '', string $closing = '', bool $stored_utc = false) {
     $status = is_string($fields['status'] ?? null) ? $fields['status'] : '';
     if ($status === 'backdate') {
         $date = is_string($fields['date'] ?? null) ? $fields['date'] : '';
-        $time = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $date, new \DateTimeZone('UTC'));
-        if (!$time || $time->format('Y-m-d\TH:i') !== $date || $time->getTimestamp() >= time()) {
+        $time = publication_time($date, $stored_utc);
+        if (is_wp_error($time)) return $time;
+        if ($time->getTimestamp() >= time()) {
             return new \WP_Error('grit_date', 'Choose a valid past time for backdating.');
         }
-        $timing = ['status' => 'publish', 'date_gmt' => $date . ':00'];
+        $timing = ['status' => 'publish', 'date_gmt' => $time->format('Y-m-d\TH:i:s')];
     } else {
-        $timing = status_fields($status, $fields['date'] ?? '');
+        $timing = status_fields($status, $fields['date'] ?? '', $stored_utc);
     }
     if (is_wp_error($timing)) {
         return $timing;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5
+
+- Use Eastern time for manual scheduling, backdating, edits, retries and calendar boundaries. Preserve existing UTC delivery timestamps and campaign timing. Reject ambiguous and nonexistent local times.
+- Add multi-select editing, scheduling and publishing across connected outlets in Pending and Drafts. Process each existing post independently with version checks and per-item feedback.
+- Connector remains at 0.8.72. Refresh open forms after updating.
+
 ## 1.0.4
 
 - Connector 0.8.72 rechecks the scheduled UTC time after media processing and guards the final WordPress write, including draft retries. If WordPress converts a scheduled write to immediate publication or changes the scheduled instant, the connector holds it as a draft.

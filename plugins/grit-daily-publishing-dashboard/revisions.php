@@ -177,7 +177,7 @@ function revision_status_fields(bool $keep_current): void {
     }
     echo '<option value="publish">Published</option><option value="draft">Draft</option>
         <option value="pending">Pending review</option><option value="future">Scheduled</option></select></label></p>';
-    echo '<p class="grit-field"><label><span>Scheduled date and time (UTC)</span><input type="datetime-local" name="date"></label></p>';
+    echo '<p class="grit-field"><label><span>Scheduled date and time (Eastern)</span><input type="datetime-local" name="date"></label></p>';
 }
 
 function revision_screen(): void {
@@ -382,6 +382,11 @@ function store_revision(int $record, string $destination, string $version, bool 
             return new \WP_Error('grit_revision', $refs->get_error_message());
         }
     }
+    return persist_revision($record, $destination, $job, $version, $previous, $post, $asset, $refs);
+}
+
+function persist_revision(int $record, string $destination, array $job, string $version, $previous, array $post, $asset = null, array $refs = []) {
+    $key = '_grit_revision_' . $destination;
     $stored = ['actor' => get_current_user_id(), 'key' => wp_generate_uuid4(), 'version' => $version, 'remote_id' => $job['remote_id'],
         'state' => 'Queued', 'detail' => '', 'post' => $post, 'image' => $asset];
     if ($refs) {

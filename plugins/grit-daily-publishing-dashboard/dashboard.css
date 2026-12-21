@@ -1458,3 +1458,17 @@
     .grit-dashboard .grit-masthead h1 { display:flex; align-items:center; gap:16px; }
     .grit-dashboard .grit-masthead h1 span { margin:0; padding:5px 16px 5px 0; border-right:1px solid #ffffff42; }
 }
+
+.grit-dashboard .grit-bulk:not([hidden]) {
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+    padding:12px; margin-block:14px; border:1px solid var(--grit-rule);
+    border-radius:var(--grit-radius); background:var(--grit-paper);
+}
+.grit-dashboard .grit-bulk [data-review] {width:100%; min-width:0;}
+.grit-dashboard .grit-bulk details {background:white; padding:12px; border-bottom:1px solid var(--grit-rule);}
+.grit-dashboard .grit-bulk summary {cursor:pointer; font-weight:600; color:var(--grit-accent);}
+.grit-dashboard .grit-bulk details label {display:block; margin-top:10px;}
+.grit-dashboard .grit-bulk details :is(input,textarea) {display:block;width:100%;margin-top:4px;}
+.grit-dashboard .grit-bulk details textarea {font-family:monospace;}
+.grit-dashboard [data-edit-post] {vertical-align:middle;}
+.grit-dashboard .grit-bulk [hidden] {display:none;}

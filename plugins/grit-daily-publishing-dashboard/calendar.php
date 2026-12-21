@@ -10,7 +10,7 @@ function calendar_url(string $month, array $filters): string {
 }
 
 function calendar_month($selected): \DateTimeImmutable {
-    $timezone = new \DateTimeZone('UTC');
+    $timezone = eastern_zone();
     return is_string($selected) && preg_match('/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/D', $selected)
         ? new \DateTimeImmutable($selected . '-01', $timezone) : new \DateTimeImmutable('first day of this month midnight', $timezone);
 }
@@ -30,7 +30,7 @@ function calendar_outlet_ajax(): void {
     $page = max(1, absint(input('posts_page')));
     $total = 0;
     // Core's before/after parameters use the outlet's local post date.
-    // Fetch a wider range, then select the exact UTC month.
+    // Fetch a wider range, then select the exact Eastern month.
     $posts = request($site, 'posts', query: [
         'status' => 'future', 'context' => 'edit', 'per_page' => 100, 'page' => $page,
         'after' => $month->modify('-2 days')->format('Y-m-d\TH:i:s'),
@@ -44,12 +44,12 @@ function calendar_outlet_ajax(): void {
     foreach ($posts as $post) {
         $id = absint($post['id'] ?? 0);
         $date = !empty($post['date_gmt']) ? strtotime($post['date_gmt'] . ' UTC') : false;
-        if (!$id || !$date || gmdate('Y-m', $date) !== $month->format('Y-m')) {
+        if (!$id || !$date || wp_date('Y-m', $date, eastern_zone()) !== $month->format('Y-m')) {
             continue;
         }
         $events[] = [
             'manage' => post_actions_url($destination, $id),
-            'id' => $id, 'day' => (int) gmdate('j', $date), 'time' => gmdate('H:i', $date),
+            'id' => $id, 'day' => (int) wp_date('j', $date, eastern_zone()), 'time' => wp_date('g:i a T', $date, eastern_zone()), 'stamp' => $date,
             'title' => sanitize_text_field($post['title']['raw'] ?? '') ?: 'Post #' . $id,
             'url' => esc_url_raw(add_query_arg(['post' => $id, 'action' => 'edit'], trailingslashit($site['url']) . 'wp-admin/post.php'), ['https', 'http']),
         ];
@@ -58,7 +58,7 @@ function calendar_outlet_ajax(): void {
 }
 
 function calendar_screen(): void {
-    $timezone = new \DateTimeZone('UTC');
+    $timezone = eastern_zone();
     $today = new \DateTimeImmutable('today', $timezone);
     $month = calendar_month($_GET['month'] ?? '');
     $outlets = default_outlet_accounts(sites());
@@ -67,7 +67,7 @@ function calendar_screen(): void {
     $selected = $filtered ? array_intersect(array_keys($outlets), array_filter($requested, 'is_string')) : array_keys($outlets);
     $filters = $filtered ? ['filter_outlets' => '1', 'outlets' => array_values($selected)] : [];
     printf('<section class="grit-panel grit-calendar" aria-labelledby="grit-calendar-title">
-        <header class="grit-calendar-header"><div><h2 id="grit-calendar-title">%s</h2><p>Scheduled WordPress posts · UTC</p></div>
+        <header class="grit-calendar-header"><div><h2 id="grit-calendar-title">%s</h2><p>Scheduled WordPress posts · Eastern time</p></div>
         <nav class="grit-publication-actions" aria-label="Calendar months"><a class="button" href="%s">Previous month</a>
         <a class="button" href="%s">This month</a><a class="button" href="%s">Next month</a></nav></header>',
         esc_html(wp_date('F Y', $month->getTimestamp(), $timezone)),

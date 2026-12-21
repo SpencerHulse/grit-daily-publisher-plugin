@@ -33,6 +33,22 @@ function pending_articles_screen(string $status = 'pending'): void {
         }
     }
     echo '</select></label></p><button type="submit" class="button button-primary">' . ($drafts ? 'Show drafts' : 'Show pending articles') . '</button></form>';
+    printf('<div class="grit-bulk" data-list-status="%s" data-nonce="%s" hidden>
+        <label><input type="checkbox" data-all> Select all shown</label>
+        <strong data-count>0 selected</strong>
+        <button type="button" class="button" data-edit disabled>Edit selected</button>
+        <button type="button" class="button button-primary" data-publish disabled>Publish selected</button>
+        <span role="status" data-progress></span>
+        <div data-review hidden>
+            <p>Edit individual titles and article HTML below. Unchanged bodies will be preserved.</p>
+            <div data-items></div>
+            <div class="grit-publication-actions">
+                <label>After editing <select data-action><option value="">Keep current status</option><option value="publish">Publish now</option><option value="future">Schedule</option></select></label>
+                <label hidden data-when>Eastern time <input type="datetime-local"></label>
+                <button type="button" class="button button-primary" data-save>Apply changes</button>
+                <button type="button" class="button" data-close>Close</button>
+            </div>
+        </div></div>', esc_attr($status), esc_attr(wp_create_nonce('grit_bulk_editorial')));
     if ($destination === 'all-outlets') {
         printf('<div data-grit-pending-outlets data-status="%s" data-url="%s" data-nonce="%s">',
             esc_attr($status), esc_url(admin_url('admin-ajax.php')), esc_attr(wp_create_nonce('grit_pending_outlet')));
@@ -89,10 +105,10 @@ function pending_outlet_posts(string $destination, array $site, int $page, bool 
             $modified = !empty($post['modified_gmt']) ? strtotime($post['modified_gmt'] . ' UTC') : false;
             $url = add_query_arg(['action' => 'grit_open_pending', 'destination' => $destination, 'post_id' => $id,
                 'list_status' => $status, 'pending_page' => $page, 'pending_scope' => $all ? 'all-outlets' : ''], admin_url('admin-post.php'));
-            printf('<li class="grit-result-row"><div class="grit-result-main"><h3>%s</h3><small>%s</small></div>
+            printf('<li class="grit-result-row"><div class="grit-result-main"><h3><label><input type="checkbox" hidden data-edit-post="%d" data-destination="%s" data-outlet="%s"> %s</label></h3><small>%s</small></div>
                 <div class="grit-result-side"><span class="grit-status" data-state="%s">%s</span>
                 <div class="grit-result-actions"><a class="button" href="%s">%s</a>',
-                esc_html($title), esc_html($modified ? 'Edited ' . wp_date(get_option('date_format'), $modified) : $site['label']),
+                $id, esc_attr($destination), esc_attr($site['label']), esc_html($title), esc_html($modified ? 'Edited ' . wp_date(get_option('date_format'), $modified) : $site['label']),
                 $status === 'draft' ? 'draft' : 'pending-review', $status === 'draft' ? 'Draft' : 'Pending review',
                 esc_url(wp_nonce_url($url, 'grit_open_pending_' . $destination . '_' . $id)),
                 $status === 'draft' ? 'Edit' : 'Edit and resend');
@@ -139,4 +155,66 @@ function open_pending_article(): void {
     }
     wp_safe_redirect(revision_url($record, $destination));
     exit;
+}
+
+add_action('wp_ajax_grit_bulk_editorial', static function () {
+    if (!current_user_can(CAPABILITY)) wp_send_json_error('Administrator access required.', 403);
+    check_ajax_referer('grit_bulk_editorial', 'nonce');
+    $result = editorial_item(sanitize_key(input('account')), absint(input('id')), input('expected'), input('operation'));
+    if (is_wp_error($result)) wp_send_json_error($result->get_error_message());
+    wp_send_json_success($result);
+});
+
+// One existing post per request. The connector rechecks the version under its write lock.
+function editorial_item(string $account, int $id, string $expected, string $operation) {
+    $site = sites()[$account] ?? null;
+    if (!$site || !$id || !in_array($expected, ['draft','pending'], true) ||
+        !in_array($operation, ['load','publish','save'], true)) {
+        return new \WP_Error('grit_selection', 'Invalid article selection.');
+    }
+    $remote = request($site, 'post/' . $id);
+    if (is_wp_error($remote)) return $remote;
+    $version = $remote['version'] ?? '';
+    if ((int) ($remote['id'] ?? 0) !== $id || ($remote['status'] ?? '') !== $expected ||
+        !is_string($version) || !preg_match('/^[a-f0-9]{64}$/D', $version) ||
+        ($operation === 'save' && !hash_equals($version, input('version')))) {
+        return new \WP_Error('grit_changed', 'Post changed. Refresh and review it before continuing.');
+    }
+    if ($operation === 'load') return array_intersect_key($remote, array_flip(['title','content','version']));
+    $status = $operation === 'publish' ? 'publish' : input('status');
+    if (!in_array($status, ['', 'publish', 'future'], true) || ($status && empty($remote['supports_status_edits']))) {
+        return new \WP_Error('grit_status', 'Check the selected status and update the outlet connector.');
+    }
+    $post = $status ? status_fields($status, input('date')) : [];
+    if (is_wp_error($post)) return $post;
+    if ($operation === 'save') {
+        if (isset($_POST['title'])) {
+            $post['title'] = sanitize_text_field(input('title'));
+            if ($post['title'] === '') return new \WP_Error('grit_empty', 'Enter a title.');
+        }
+        if (isset($_POST['content'])) {
+            $post['content'] = wp_kses_post(input('content'));
+            if (strlen($post['content']) > MB_IN_BYTES || trim($post['content']) === '') {
+                return new \WP_Error('grit_empty', 'Enter an article body of up to 1 MB.');
+            }
+        }
+    }
+    if (!$post) return ['message'=>'No changes', 'status'=>$expected];
+    $record = track_article_for_edit($account, $site, $remote);
+    if (is_wp_error($record)) return $record;
+    $job = delivery_job_for($record, $account);
+    $previous = get_post_meta($record, '_grit_revision_' . $account, true);
+    if (($job['state'] ?? '') !== 'Delivered' || (int) ($job['remote_id'] ?? 0) !== $id ||
+        (is_array($previous) && ($previous['state'] ?? '') !== 'Delivered')) {
+        return new \WP_Error('grit_busy', 'Check the previous delivery in Recent Publications before editing.');
+    }
+    $queued = persist_revision($record, $account, $job, $version, $previous, $post);
+    if (is_wp_error($queued)) return $queued;
+    $result = send_queued_delivery($record, $account);
+    $updated = delivery_job_for($record, $account);
+    if ($result['state'] !== 'sent' || $updated['remote_status'] !== ($status ?: $expected)) {
+        return new \WP_Error('grit_review', $updated['status_error'] ?? $result['message']);
+    }
+    return ['message'=>['publish'=>'Published','future'=>'Scheduled',''=>'Saved'][$status],
+        'status'=>$updated['remote_status'], 'link'=>$status === 'publish' ? $updated['link'] : ''];
 }

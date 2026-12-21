@@ -1,0 +1,67 @@
+<?php
+// Disposable local WP fixture only. Both packaged plugins loaded, administrator selected.
+namespace GritDailyDashboard;
+
+if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) exit;
+(static function () {
+    $check = static function ($ok, $msg) { if (!$ok) throw new \RuntimeException($msg); };
+    $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+    $secret = base64_encode($nonce . sodium_crypto_secretbox('fixture', $nonce, hash('sha256', wp_salt('auth'), true)));
+    $url = 'https://roundtrip.example.test';
+    $group = site_group($url);
+    $site = ['label'=>'Test Outlet','user'=>'fixture','url'=>$url,'secret'=>$secret];
+    $accounts = static fn() => ['fixture'=>$site];
+    $loop = static function ($pre,$args,$url) {
+        if (wp_parse_url($url,PHP_URL_HOST) !== 'roundtrip.example.test') return new \WP_Error('offline','Offline fixture');
+        parse_str(wp_parse_url($url,PHP_URL_QUERY),$query);
+        $request = new \WP_REST_Request($args['method'],$query['rest_route']);
+        unset($query['rest_route']);
+        $request->set_query_params($query);
+        $request->set_header('Content-Type','application/json');
+        if ($args['body']) $request->set_body($args['body']);
+        $response = rest_do_request($request);
+        return ['response'=>['code'=>$response->get_status()],'headers'=>[], 'body'=>wp_json_encode($response->get_data())];
+    };
+    add_filter('pre_http_request',$loop,10,3);
+    add_filter('pre_option_grit_sites',$accounts);
+    $ids = [];
+    try {
+        foreach (['2099-01-12T08:00'=>'2099-01-12T13:00:00','2099-07-12T08:00'=>'2099-07-12T12:00:00'] as $local=>$utc) {
+            $check(status_fields('future',$local)['date_gmt']===$utc && eastern_field($utc)===$local, 'Eastern round trip');
+        }
+        foreach (['2030-03-10T02:30','2030-11-03T01:30'] as $invalid) {
+            $check(is_wp_error(status_fields('future',$invalid)), 'DST gap or fold');
+        }
+        $job = delivery_job($site,['status'=>'backdate','date'=>'2020-07-01T08:00'],'Test','Body');
+        $check($job['post']['date_gmt']==='2020-07-01T12:00:00','Eastern backdate');
+        $job = delivery_job($site,sheet_timing('2020-07-01',2),'Test','Body',stored_utc:true);
+        $check($job['post']['date_gmt']==='2020-07-01T12:00:00','Campaign shifted');
+        foreach (['pending','draft'] as $status) {
+            foreach (['publish','future',''] as $target) {
+                $ids[] = $id = wp_insert_post(['post_type'=>'post','post_status'=>$status,'post_title'=>'Original','post_content'=>'Original body']);
+                $read = editorial_item('fixture',$id,$status,'load');
+                $check(is_array($read), 'Load failed');
+                $_POST=['version'=>$read['version'],'status'=>$target,'date'=>'2099-07-12T23:30','title'=>'Changed','content'=>'<p>Changed body</p>'];
+                $result = editorial_item('fixture',$id,$status,$target==='publish'?'publish':'save');
+                $check(!is_wp_error($result),is_wp_error($result)?$result->get_error_message():'');
+                $check(get_post_status($id)===($target?:$status), 'Incorrect delivery status');
+                $check(get_post($id)->post_title===($target==='publish'?'Original':'Changed'),'Title');
+                $check(get_post($id)->post_content===($target==='publish'?'Original body':'<p>Changed body</p>'),'Body');
+                if ($target==='future') $check(get_post($id)->post_date_gmt==='2099-07-13 03:30:00','Schedule');
+                $check(is_wp_error(editorial_item('fixture',$id,$status,'save')), 'Stale item accepted');
+            }
+        }
+        echo "PASS Eastern time, DST, campaigns, bulk draft and pending edits, publish, schedule and stale protection\n";
+    } finally {
+        foreach ($ids as $id) {
+            $record = find_tracked_article('fixture',$id);
+            if ($record) {
+                wp_clear_scheduled_hook('grit_dispatch_revision',[$record,'fixture']);
+                wp_delete_post($record,true);
+            }
+            wp_delete_post($id,true);
+        }
+        remove_filter('pre_http_request',$loop,10);
+        remove_filter('pre_option_grit_sites',$accounts);
+    }
+})();

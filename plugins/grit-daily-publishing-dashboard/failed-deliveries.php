@@ -33,7 +33,7 @@ function failed_delivery_editor(int $record, string $destination, array $job): v
         printf('<option value="%s"%s>%s</option>', esc_attr($value), selected($status, $value, false), esc_html($label));
     }
     echo '</select></label></p>';
-    field('Scheduled or backdated time (UTC)', 'date', 'datetime-local', false, substr($post['date_gmt'] ?? '', 0, 16));
+    field('Scheduled or backdated time (Eastern)', 'date', 'datetime-local', false, eastern_field($post['date_gmt'] ?? ''));
     echo '<p class="grit-field"><label><span>Replacement featured image</span><input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
     $asset = $job['replacement_image'] ?? get_post_meta($record, '_grit_image', true);
     if (!$asset && !empty($job['document_media'])) {

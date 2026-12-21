@@ -218,7 +218,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
         if (!is_string($account) || !isset($accounts[$account])) {
             return new \WP_Error('grit_batch', 'Choose a publishing account for each selected outlet.');
         }
-        $job = delivery_job($accounts[$account], article_destination_defaults($options, $fields), $title, $content, initial_slug: $fields['slug'] ?? '', closing: $closing);
+        $job = delivery_job($accounts[$account], article_destination_defaults($options, $fields), $title, $content, initial_slug: $fields['slug'] ?? '', closing: $closing, stored_utc: empty($options['eastern']));
         if (is_wp_error($job)) {
             return $job;
         }

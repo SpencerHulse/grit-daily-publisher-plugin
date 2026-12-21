@@ -309,7 +309,9 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
             printf('<option value="%s"%s>%s</option>', esc_attr($status), selected($current('status', 'publish'), $status, false), esc_html($label));
         }
         echo '</select></label></p>';
-        field('Scheduled or backdated time (UTC)', $prefix . '[date]', 'datetime-local', value: $current('date'));
+        printf('<input type="hidden" name="%s" value="1">', esc_attr($prefix . '[eastern]'));
+        field('Scheduled or backdated time (Eastern)', $prefix . '[date]', 'datetime-local',
+            value: !empty($value['eastern']) ? $current('date') : eastern_field($current('date')));
         echo '</details></fieldset>';
     }
     echo '</div>';

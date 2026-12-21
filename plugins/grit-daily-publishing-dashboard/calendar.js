@@ -36,9 +36,9 @@
                         day.classList.remove('grit-calendar-day-empty');
                         const entry = document.createElement('div');
                         entry.className = 'grit-calendar-event';
-                        entry.dataset.time = event.time;
+                        entry.dataset.time = event.stamp;
                         const detail = document.createElement('small');
-                        detail.textContent = event.time + ' UTC · ' + label;
+                        detail.textContent = event.time + ' · ' + label;
                         const title = document.createElement(event.url ? 'a' : 'span');
                         if (event.url) title.href = event.url;
                         title.textContent = event.title;
@@ -48,7 +48,7 @@
                         manage.className = 'grit-calendar-manage';
                         entry.append(detail, title, manage);
                         const later = Array.from(day.querySelectorAll('.grit-calendar-event'))
-                            .find(existing => existing.dataset.time > event.time);
+                            .find(existing => Number(existing.dataset.time) > event.stamp);
                         day.insertBefore(entry, later || null);
                         count++;
                     }
