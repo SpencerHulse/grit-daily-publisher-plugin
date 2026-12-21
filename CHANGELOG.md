@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.13
+
+- Both Grit Update All buttons show the current target and waiting items. Each run installs one update at a time.
+- Dashboard and Connector 0.8.77 defer WordPress maintenance during Grit-managed installs until the validated package is ready to replace the active plugin. Keep maintenance through a required core rollback.
+
 ## 1.0.12
 
 - Compact Drafts rows show the author, last edit in Eastern time and tags. Search loaded drafts locally and select visible matches.

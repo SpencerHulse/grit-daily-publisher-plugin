@@ -19,7 +19,7 @@ add_action('admin_menu', static function () {
             wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.12');
         }
         if ($hook === $overview) {
-            wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '0.8.64', true);
+            wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '1.0.13', true);
         }
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
@@ -57,7 +57,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-profile-sync', plugins_url('profile-sync.js', PLUGIN_FILE), [], '0.8.52', true);
             }
             if ($tab === 'settings' && settings_section() === 'sites') {
-                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', PLUGIN_FILE), [], '1.0.2', true);
+                wp_enqueue_script('grit-connector-settings', plugins_url('connector-settings.js', PLUGIN_FILE), [], '1.0.13', true);
             }
             if (($_GET['tab'] ?? '') === 'calendar') {
                 wp_enqueue_script('grit-calendar', plugins_url('calendar.js', PLUGIN_FILE), [], '1.0.5', true);

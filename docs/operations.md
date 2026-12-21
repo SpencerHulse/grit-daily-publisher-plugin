@@ -41,3 +41,11 @@ The script measures the incremental PHP files, memory and SQL queries during plu
 ## Scheduled delivery
 
 Update the dashboard to 1.0.4 and each outlet connector to 0.8.72. From dashboard 1.0.5, manual schedules and backdates use Eastern time. Refresh any forms left open during the upgrade. WordPress API timestamps remain UTC. Allow several minutes for the queue and media transfers. WordPress can convert schedules less than one minute away to immediate publication. The connector checks again after processing media and guards the database write for the requested operation. A missed window can require a later date or leave a draft. Review the existing destination post before retrying. An early live response pauses paced release for review. The dashboard does not automatically take live posts offline. Independent changes after the connector finishes are outside this guard.
+
+## Maintenance during updates
+
+Dashboard 1.0.13 and Connector 0.8.77 change future installs run through the Grit plugin cards, dashboard settings and remote connector controls. Each Update All run waits for each install response before requesting the next. Keep the tab open and avoid starting other update runs at the same time. Connector version checks can run concurrently.
+
+WordPress can still briefly serve a maintenance page during file replacement or rollback. Downloads and package checks run before this window. Installing this release uses the previously installed updater. The native WordPress Plugins screen, host tools and automatic updates follow their own update procedures.
+
+If maintenance persists, check for an active update and confirm its result with the host. WordPress normally ignores a maintenance timestamp after ten minutes. Persistent notices can also be cached. Avoid deleting a maintenance file while an update or rollback is active.

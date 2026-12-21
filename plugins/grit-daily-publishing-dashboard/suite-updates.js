@@ -63,8 +63,12 @@
                 return;
             }
             let errors = 0;
+            for (const file of targets) {
+                for (const card of cards.get(file)) signal(card.querySelector('.grit-signal'), 'Waiting', 'queued');
+            }
             for (const [index, file] of targets.entries()) {
-                signal(progress, 'Updating ' + (index + 1) + ' of ' + targets.length + '…', 'working');
+                const name = cards.get(file)[0].querySelector('h3')?.textContent || file;
+                signal(progress, 'Updating ' + (index + 1) + ' of ' + targets.length + ' · ' + name, 'working');
                 for (const card of cards.get(file)) signal(card.querySelector('.grit-signal'), 'Updating…', 'working');
                 try {
                     const result = (await request(file))[file];

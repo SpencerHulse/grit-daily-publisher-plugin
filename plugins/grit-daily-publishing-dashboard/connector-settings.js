@@ -132,11 +132,23 @@
         progress.classList.add('grit-signal');
         progress.dataset.state = 'working';
         progress.textContent = updating ? 'Updating connectors…' : 'Checking installed versions…';
-        const pending = [...targets];
-        const concurrency = updating ? 1 : 4;
-        await Promise.all(Array.from({length: Math.min(concurrency, pending.length)}, async () => {
-            while (pending.length) await process(pending.shift());
-        }));
+        if (updating) {
+            for (const site of targets) {
+                const result = site.querySelector('[data-grit-connector-result]');
+                result.textContent = 'Waiting';
+                result.dataset.state = 'queued';
+            }
+            for (const site of targets) {
+                const name = site.querySelector('summary strong')?.textContent || 'Connector';
+                progress.textContent = 'Updating ' + (completed + 1) + ' of ' + targets.length + ' · ' + name;
+                await process(site);
+            }
+        } else {
+            const pending = [...targets];
+            await Promise.all(Array.from({length: Math.min(4, pending.length)}, async () => {
+                while (pending.length) await process(pending.shift());
+            }));
+        }
         sites.sort((a, b) => Number(b.dataset.outdated) - Number(a.dataset.outdated) ||
             Number(a.dataset.position) - Number(b.dataset.position));
         for (const [index, site] of sites.entries()) {

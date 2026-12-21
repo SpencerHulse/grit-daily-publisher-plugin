@@ -73,14 +73,15 @@ function install_connector_release(string $slug, string $file, string $path, arr
     add_filter('site_transient_update_plugins', $offer);
     add_filter('upgrader_source_selection', $validate_package, 20, 4);
     try {
-        $upgrader = new \Plugin_Upgrader(new \Automatic_Upgrader_Skin());
+        $installer = __DIR__ . '/plugin-upgrader.php';
+        $upgrader = require (is_readable($installer) ? $installer : dirname(__DIR__) . '/shared/plugin-upgrader.php');
         $results = $upgrader->bulk_upgrade([$file]);
     } finally {
         remove_filter('site_transient_update_plugins', $offer);
         remove_filter('upgrader_source_selection', $validate_package, 20);
     }
     clearstatcache(true, $path);
-    $installed = get_file_data($path, ['version' => 'Version'])['version'];
+    $installed = is_readable($path) ? get_file_data($path, ['version' => 'Version'])['version'] : '';
     if (empty($results[$file]) || is_wp_error($results[$file]) || $installed !== $update['version'] || !is_plugin_active($file)) {
         return delivery_error('grit_update_failed', 'WordPress could not confirm that the updated connector is installed and active.', 500);
     }

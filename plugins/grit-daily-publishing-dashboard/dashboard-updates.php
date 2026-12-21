@@ -62,7 +62,8 @@ function install_suite_release(string $path, array $release) {
         if (version_compare($current, $release['version'], '>=')) return $current;
         add_filter('site_transient_update_plugins', $offer);
         add_filter('upgrader_source_selection', $validate, 20, 4);
-        $upgrader = new \Plugin_Upgrader(new \Automatic_Upgrader_Skin());
+        $installer = __DIR__ . '/plugin-upgrader.php';
+        $upgrader = require (is_readable($installer) ? $installer : dirname(__DIR__) . '/shared/plugin-upgrader.php');
         $results = $upgrader->bulk_upgrade([$file]);
         clearstatcache(true, $path);
         $version = is_readable($path) ? get_file_data($path, ['version' => 'Version'])['version'] : '';
