@@ -8,6 +8,12 @@ const PUBLICATION_CHECK = 'grit_check_publication';
 add_action('admin_post_grit_toggle_publication', __NAMESPACE__ . '\toggle_publication');
 add_action(PUBLICATION_CHECK, __NAMESPACE__ . '\refresh_publication', 10, 2);
 
+function schedule_due(array $job): bool {
+    $date = $job['post']['date_gmt'] ?? '';
+    $timestamp = $date ? strtotime($date . ' UTC') : ($job['scheduled_at'] ?? 0);
+    return $timestamp > 0 && $timestamp <= time();
+}
+
 function record_remote_post(array $job, array $site, array $post): array {
     $job['remote_id'] = absint($post['id']);
     if (!empty($post['slug'])) $job['remote_slug'] = sanitize_title($post['slug']);
@@ -24,7 +30,7 @@ function record_remote_post(array $job, array $site, array $post): array {
     $requested = $job['post']['status'] ?? '';
     unset($job['status_error']);
     if ($requested !== '' && $requested !== $job['remote_status'] &&
-        !($requested === 'future' && $job['remote_status'] === 'publish')) {
+        !($requested === 'future' && $job['remote_status'] === 'publish' && schedule_due($job))) {
         $labels = ['publish' => 'Published', 'future' => 'Scheduled', 'draft' => 'Draft', 'pending' => 'Pending review'];
         $job['status_error'] = sprintf('Requested %s, but the outlet kept this post as %s. Review it on the outlet or use Change status in the dashboard.',
             $labels[$requested] ?? $requested, $labels[$job['remote_status']] ?? $job['remote_status']);
@@ -36,6 +42,10 @@ function record_remote_post(array $job, array $site, array $post): array {
     }
     if ($job['remote_status'] === 'future' && !empty($post['date_gmt'])) {
         $job['scheduled_at'] = strtotime($post['date_gmt'] . ' UTC');
+        if ($requested === 'future' && !empty($job['post']['date_gmt']) &&
+            $job['scheduled_at'] !== strtotime($job['post']['date_gmt'] . ' UTC')) {
+            $job['status_error'] = 'The outlet scheduled a different time. Check the post and correct its schedule.';
+        }
     }
     if ($job['remote_status'] === 'publish') {
         if (!$job['link'] && !empty($post['slug'])) {

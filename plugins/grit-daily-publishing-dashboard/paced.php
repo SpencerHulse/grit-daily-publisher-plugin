@@ -59,9 +59,9 @@ function submission_run_links(): void {
 function submission_confirmed(array $job): bool {
     $wanted = $job['post']['status'] ?? '';
     $actual = $job['remote_status'] ?? '';
-    return $job['state'] === 'Delivered' && !empty($job['remote_id']) &&
+    return empty($job['status_error']) && $job['state'] === 'Delivered' && !empty($job['remote_id']) &&
         in_array($wanted, ['publish', 'future', 'draft', 'pending'], true) &&
-        ($wanted === $actual || ($wanted === 'future' && $actual === 'publish'));
+        ($wanted === $actual || ($wanted === 'future' && $actual === 'publish' && schedule_due($job)));
 }
 
 add_action(PACED_HOOK, __NAMESPACE__ . '\paced_step');

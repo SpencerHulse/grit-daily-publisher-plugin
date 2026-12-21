@@ -37,3 +37,7 @@ done
 ```
 
 The script measures the incremental PHP files, memory and SQL queries during plugin inclusion after WordPress bootstrap. It also exercises REST access, AJAX, cron hooks and repeated guest avatar requests. The spreadsheet fixture writes a local read timestamp. Use baseline mode with the old ZIPs for comparison. These measurements exclude theme rendering, page caches and network latency. Memory varies with PHP configuration and OPcache.
+
+## Scheduled delivery
+
+Update the dashboard to 1.0.4 and each outlet connector to 0.8.72. Manual scheduling uses UTC. Allow several minutes for the queue and media transfers. WordPress can convert schedules less than one minute away to immediate publication. The connector checks again after processing media and guards the database write for the requested operation. A missed window can require a later date or leave a draft. Review the existing destination post before retrying. An early live response pauses paced release for review. The dashboard does not automatically take live posts offline. Independent changes after the connector finishes are outside this guard.

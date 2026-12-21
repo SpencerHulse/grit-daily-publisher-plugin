@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Connector 0.8.72 rechecks the scheduled UTC time after media processing and guards the final WordPress write, including draft retries. If WordPress converts a scheduled write to immediate publication or changes the scheduled instant, the connector holds it as a draft.
+- Dashboard flags premature publication and changed schedule times. Regular and campaign delivery no longer accept an early publication as a confirmed schedule.
+
 ## 1.0.3
 
 - Keep the featured image credit and its links out of the title when the caption option is enabled, including soft line breaks and invisible spacing in Word and Google Docs imports.

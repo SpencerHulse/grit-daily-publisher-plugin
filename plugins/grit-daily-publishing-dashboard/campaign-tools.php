@@ -341,7 +341,7 @@ function campaign_result(array $job, array $revision = []): array {
         'detail' => $detail, 'link' => $link, 'issue' => $failed || $detail !== '' || ($delivered && !$link && $remote !== 'future'),
         'release' => $job['state'] === 'Waiting' && !empty($job['campaign']) && empty($job['remote_id']) && !empty($job['key']),
         'confirmed' => $delivered && !$failed && !$queued && !empty($job['remote_id']) && !$detail &&
-            ($remote === 'publish' || ($remote === 'future' && ($job['post']['status'] ?? '') === 'future')),
+            (($remote === 'publish' && (($job['post']['status'] ?? '') !== 'future' || schedule_due($job))) || ($remote === 'future' && ($job['post']['status'] ?? '') === 'future')),
         'retry' => $retry, 'send' => $queued, 'refresh' => $delivered && !$queued && !empty($job['remote_id']),
         'repair' => $delivered && !$failed && !$queued && $remote === 'draft' && (!empty($job['campaign']) || !empty($job['progress_token'])) &&
             !empty($job['remote_id']) && !empty($job['remote_version']) && in_array($job['post']['status'] ?? '', ['publish', 'future'], true),

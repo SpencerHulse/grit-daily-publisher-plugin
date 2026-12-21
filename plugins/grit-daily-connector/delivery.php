@@ -309,6 +309,10 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         return delivery_error('grit_remote_changed', 'The destination post changed. Review it before sending an edit.', 409);
     }
 
+    // Media uploads can consume the lead time after initial validation.
+    if (($fields['status'] ?? '') === 'future' && strtotime($fields['date_gmt'] . ' UTC') <= time() + MINUTE_IN_SECONDS) {
+        return delivery_error('grit_invalid_date', 'The scheduled time is too close after processing media. Choose a later UTC time.', 400);
+    }
     if (!save_delivery_stage($key, $receipt, 'post')) {
         return delivery_error('grit_storage', 'Could not save the delivery state.', 503);
     }
@@ -373,7 +377,7 @@ function retry_initial_draft_status(int $id, array $fields, string $operation): 
         $update = new \WP_REST_Request('POST', '/wp/v2/posts/' . $id);
         $update->set_url_params(['id' => $id]);
         $update->set_body_params($status);
-        rest_do_request($update);
+        rest_write_with_meta($update, 'post', ['_grit_operation' => $operation]);
     } finally {
         unlock_delivery($lock);
     }
@@ -566,6 +570,22 @@ function resize_article_upload(array $upload): array {
 
 function rest_write_with_meta(\WP_REST_Request $write, string $type, array $meta): \WP_REST_Response {
     $hook = 'rest_pre_insert_' . $type;
+    $schedule = $type === 'post' && $write->get_param('status') === 'future';
+    if ($schedule) {
+        // Core converts future to publish inside the final minute. Fail closed even
+        // when a filter changes the date or status after the REST permission check.
+        $utc = str_replace('T', ' ', $write->get_param('date_gmt'));
+        $guard = static function ($data, $postarr) use ($meta, $utc) {
+            if ($data['post_type'] !== 'post' || empty($meta['_grit_operation']) ||
+                ($postarr['meta_input']['_grit_operation'] ?? '') !== $meta['_grit_operation']) return $data;
+            if ($data['post_status'] === 'publish' || ($data['post_status'] === 'future' &&
+                ($data['post_date_gmt'] !== $utc || strtotime($utc . ' UTC') <= time() + MINUTE_IN_SECONDS))) {
+                $data['post_status'] = 'draft';
+            }
+            return $data;
+        };
+        add_filter('wp_insert_post_data', $guard, PHP_INT_MAX, 2);
+    }
     $prepare = static function ($prepared, $request) use ($write, $meta) {
         if ($request === $write && !is_wp_error($prepared)) {
             $prepared->meta_input = $meta + (array) ($prepared->meta_input ?? []);
@@ -583,6 +603,7 @@ function rest_write_with_meta(\WP_REST_Request $write, string $type, array $meta
         if ($type === 'attachment') {
             remove_filter('wp_handle_upload', $resize);
         }
+        if ($schedule) remove_filter('wp_insert_post_data', $guard, PHP_INT_MAX);
         remove_filter($hook, $prepare, 10);
     }
 }
