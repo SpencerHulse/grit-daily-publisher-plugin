@@ -1,4 +1,45 @@
 (() => {
+    const pickers = document.querySelectorAll('[data-add-ins]');
+    // Refresh after managing the library in another tab without reloading unsaved articles.
+    function refreshLibrary() {
+        window.addEventListener('focus', async () => {
+            try {
+                const response = await fetch(window.ajaxurl, {method: 'POST', body: new URLSearchParams({
+                    action: 'grit_saved_add_ins', nonce: dialog.dataset.nonce,
+                })});
+                const result = await response.json();
+                if (!result.success) throw new Error();
+                window.gritAddIns = result.data;
+                for (const picker of pickers) {
+                    const select = picker.querySelector('select');
+                    const previous = select.value;
+                    select.length = 1;
+                    for (const [key, item] of Object.entries(result.data)) select.add(new Option(item.name, key));
+                    select.value = result.data[previous] ? previous : '';
+                    picker.querySelector('button').disabled = !select.value;
+                }
+            } catch {
+                window.alert('Could not refresh saved add-ins. Your article edits are unchanged.');
+            }
+        }, {once: true});
+    }
+    for (const picker of pickers) {
+        picker.querySelector('a').addEventListener('click', refreshLibrary);
+        const select = picker.querySelector('select');
+        const add = picker.querySelector('button');
+        const closing = picker.querySelector('textarea');
+        select.addEventListener('change', () => { add.disabled = !select.value; });
+        add.addEventListener('click', () => {
+            const item = window.gritAddIns?.[select.value];
+            if (!item) return;
+            closing.value = [closing.value.trim(), item.text].filter(Boolean).join('\n\n');
+            closing.closest('p').hidden = false;
+            closing.dispatchEvent(new Event('input', {bubbles: true}));
+            closing.focus();
+            select.value = '';
+            add.disabled = true;
+        });
+    }
     const dialog = document.querySelector('[data-grit-preview-dialog]');
     if (!dialog || !dialog.showModal) return;
     const frame = dialog.querySelector('iframe');
@@ -31,7 +72,7 @@
             for (const [name, value] of Object.entries({
                 action: 'grit_article_preview', nonce: dialog.dataset.nonce, record: id || '',
                 title: field('title').value, body: field(id ? 'body' : 'content').value,
-                caption: field('image_caption').value,
+                caption: field('image_caption').value, closing: field('closing')?.value || '',
             })) data.set(name, value);
             if (image?.files[0]) data.set('preview_image[0]', image.files[0]);
             {

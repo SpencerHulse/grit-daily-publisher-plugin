@@ -14,6 +14,12 @@ New article images uploaded through Connector 0.8.48 are proportionally reduced 
 
 **Recent Publications** shows queued deliveries, drafts, scheduled posts, and live destination links for recent submissions. Use **Refresh** to check destination statuses, **Send now** for one queued delivery, or **Send all** for every queued delivery. Keep the tab open while sending. The chosen statuses still apply. Search published articles by title, outlet, or URL, and use **Hide from recent** to remove an item from the list. **Show hidden items** lets you restore it. Live links open in a new tab. With Connector 0.8.7, outlets using Publish to Apple News also show the Apple News share URL when that plugin makes it available.
 
+## Saved add-ins
+
+Under **Settings → Saved add-ins**, create, edit or delete shared closing text. Plain text, paragraphs, bold, italics and HTML links such as `<a href="https://example.org/show">Listen to the podcast</a>` are supported. The library uses the non-autoloaded WordPress option `grit_article_add_ins`.
+
+In **Submit Article(s)**, choose a saved closing and click **Add to end** for a pasted article or an individual document in batch review. Repeat to combine closings. Edit or clear the copy before previewing. Every selected outlet receives that copy. Changes to the library leave queued and published articles alone. Direct spreadsheet releases skip add-ins.
+
 ## Inline images from your computer
 
 In **Submit Article** or **Edit and resend**, use **Insert image from computer** to place JPEG, PNG, GIF, or WebP files in the article body. Select the destinations and queue the article. The browser sends the image files directly to the selected sites over HTTPS. The dashboard keeps references for the queue and does not create a central Media Library copy. The destination connector inserts its own attachment URLs into the article.

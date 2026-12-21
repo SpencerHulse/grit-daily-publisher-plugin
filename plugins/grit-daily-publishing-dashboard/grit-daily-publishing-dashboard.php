@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.67
+ * Version: 0.8.68
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -71,7 +71,8 @@ add_action('admin_menu', static function () {
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.45', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.53', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.68', true);
+                wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(saved_add_ins(), JSON_HEX_TAG) . ';', 'before');
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.66', true);
             }
         }
@@ -312,6 +313,7 @@ function form(string $action): void {
 }
 
 require __DIR__ . '/dashboard-updates.php';
+require __DIR__ . '/add-ins.php';
 
 function settings_screen(): void {
     echo '<section class="grit-panel" style="margin-bottom: 16px"><h2>Dashboard updates</h2>';
@@ -328,6 +330,7 @@ function settings_screen(): void {
         checked((bool) get_option('grit_github_updates'), true, false) . '> Enable automatic dashboard updates</label>';
     echo '<div class="grit-publication-actions">';
     echo '<button type="submit" class="button" name="save_updates" value="1">Save update preference</button></div></form></section>';
+    add_in_settings();
     echo '<div class="grit-layout grit-settings-layout"><section class="grit-panel"><h2>WordPress destinations</h2>';
     if (sites()) {
         destination_settings();
@@ -357,6 +360,7 @@ function submission_screen(): void {
     echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p>';
     inline_image_button('grit_content');
     wp_editor('', 'grit_content', ['default_editor' => 'tinymce', 'textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
+    add_in_picker('closing');
     echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
     echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). The first line becomes the title when the document supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
     echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · 20 MB before resizing · 5 MB afterward</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div>';
@@ -463,7 +467,7 @@ function status_fields(string $status, $date) {
     return $post;
 }
 
-function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '') {
+function delivery_job(array $site, array $fields, string $title, string $content, string $excerpt = '', string $initial_slug = '', string $closing = '') {
     $status = is_string($fields['status'] ?? null) ? $fields['status'] : '';
     if ($status === 'backdate') {
         $date = is_string($fields['date'] ?? null) ? $fields['date'] : '';
@@ -485,7 +489,7 @@ function delivery_job(array $site, array $fields, string $title, string $content
     }
     $post = [
         'title' => $override ?: $title,
-        'content' => $content,
+        'content' => $content . $closing,
         'excerpt' => sanitize_textarea_field($excerpt),
     ] + $timing;
     $slug = sanitize_title($fields['slug'] ?? '') ?: sanitize_title($initial_slug);
@@ -586,7 +590,7 @@ function submit(): void {
             finish('paste', 'Choose a connected account for each destination.');
         }
         $fields = article_destination_defaults($fields, ['meta' => input('meta'), 'tags' => input('tags')]);
-        $job = delivery_job($accounts[$id], $fields, $title, $content, input('excerpt'), input('slug'));
+        $job = delivery_job($accounts[$id], $fields, $title, $content, input('excerpt'), input('slug'), article_closing(input('closing')));
         if (is_wp_error($job)) {
             finish('paste', $job->get_error_message());
         }

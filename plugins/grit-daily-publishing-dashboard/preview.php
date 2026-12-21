@@ -97,7 +97,7 @@ function article_preview_ajax(): void {
     if ($replacement) {
         $credits['replacement'] = ['text' => $featured_caption, 'html' => esc_html($featured_caption)];
     }
-    $body = strip_repeated_title(normalize_article($body), $title);
+    $body = strip_repeated_title(normalize_article($body), $title) . article_closing(input('closing'));
     $tags = new \WP_HTML_Tag_Processor($body);
     while ($tags->next_tag()) {
         if ($tags->get_tag() === 'A') {

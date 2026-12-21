@@ -204,6 +204,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
         return new \WP_Error('grit_batch', 'The article body is empty after formatting cleanup.');
     }
     $jobs = [];
+    $closing = article_closing($fields['closing'] ?? '');
     $selection = batch_destination_values($fields, $sites);
     foreach (destination_groups($sites) as $group => $accounts) {
         $options = $selection[$group] ?? [];
@@ -214,7 +215,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
         if (!is_string($account) || !isset($accounts[$account])) {
             return new \WP_Error('grit_batch', 'Choose a publishing account for each selected outlet.');
         }
-        $job = delivery_job($accounts[$account], article_destination_defaults($options, $fields), $title, $content, initial_slug: $fields['slug'] ?? '');
+        $job = delivery_job($accounts[$account], article_destination_defaults($options, $fields), $title, $content, initial_slug: $fields['slug'] ?? '', closing: $closing);
         if (is_wp_error($job)) {
             return $job;
         }
@@ -483,6 +484,7 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
         echo '<p class="description">The first embedded image will be featured unless you choose a replacement. The remaining document images appear at their markers in the article body.</p>';
     }
     echo '<p class="description">Featured images can be up to 20 MB before resizing and 5 MB afterward. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
+    add_in_picker($prefix . '[closing]', $saved['closing'] ?? '');
     wp_enqueue_editor();
     printf('<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary>
         <div class="grit-body-modes" role="group" aria-label="Article body view" hidden>

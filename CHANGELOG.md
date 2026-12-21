@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.68
+
+- Save shared disclaimers and calls to action in Settings. Add, combine, edit and preview optional closings per pasted article or batch document.
+
 ## 0.8.67
 
 - Download a Campaigns PDF with published article, placement and outlet totals, linked titles and publication dates. Mark incomplete results as interim.
