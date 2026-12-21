@@ -1,4 +1,11 @@
 (() => {
+    for (const panel of document.querySelectorAll('.grit-sheet-email')) {
+        const toggle = panel.querySelector('[name="notify_sheet"]');
+        const fields = panel.querySelector('fieldset');
+        const sync = () => { fields.disabled = fields.hidden = !toggle.checked; };
+        toggle.addEventListener('change', sync);
+        sync();
+    }
     const pickers = document.querySelectorAll('[data-add-ins]');
     // Refresh after managing the library in another tab without reloading unsaved articles.
     function refreshLibrary() {

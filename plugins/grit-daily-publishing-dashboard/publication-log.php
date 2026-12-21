@@ -85,17 +85,18 @@ add_action(LOG_CHECK, static function (int $record, string $account) {
     update_post_meta($record, '_grit_job_' . $account, wp_slash($updated), $job);
 }, 10, 2);
 
-function publication_log_rows(): array {
+function publication_log_rows(?array &$keys = null): array {
     global $wpdb;
     $rows = [LOG_COLUMNS];
     $seen = [];
-    $values = $wpdb->get_col($wpdb->prepare("SELECT meta_value FROM {$wpdb->postmeta}
+    $values = $wpdb->get_results($wpdb->prepare("SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta}
         WHERE meta_key LIKE %s ORDER BY meta_id", $wpdb->esc_like('_grit_log_row_') . '%'));
     foreach ($values as $value) {
-        $row = maybe_unserialize($value);
+        $row = maybe_unserialize($value->meta_value);
         if (!is_array($row) || count($row) !== count(LOG_COLUMNS)) continue;
         $url = untrailingslashit($row[4]);
         if (isset($seen[$url])) continue;
+        if ($keys !== null) $keys[] = $value->post_id . ':' . substr($value->meta_key, strlen('_grit_log_row_'));
         $seen[$url] = true;
         $rows[] = array_map(static fn($cell) => preg_match('/^\s*[=+@-]/u', $cell) ? "'" . $cell : $cell, $row);
     }

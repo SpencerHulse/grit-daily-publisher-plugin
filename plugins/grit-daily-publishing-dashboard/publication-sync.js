@@ -16,7 +16,7 @@ function syncPublications() {
             followRedirects: false, muteHttpExceptions: true,
         });
         if (response.getResponseCode() !== 200) throw new Error('Check the dashboard URL and publication log access.');
-        const {rows} = JSON.parse(response.getContentText());
+        const {rows, receipt} = JSON.parse(response.getContentText());
         if (rows === null) return;
         if (!Array.isArray(rows) || !rows.length || !rows.every(row => Array.isArray(row) && row.length === 6)) {
             throw new Error('Unexpected publication log response.');
@@ -27,7 +27,7 @@ function syncPublications() {
         const id = props.getProperty(property);
         let tab = book.getSheets().find(sheet => String(sheet.getSheetId()) === id);
         const digest = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(rows)));
-        if (tab && digest === props.getProperty(property + '-digest') && tab.getLastRow() === rows.length) return;
+        if (!receipt && tab && digest === props.getProperty(property + '-digest') && tab.getLastRow() === rows.length) return;
         if (!tab) {
             const title = 'Grit Daily Publications';
             tab = book.insertSheet(book.getSheetByName(title) ? title + ' ' + Date.now() : title);
@@ -45,6 +45,13 @@ function syncPublications() {
         if (previous > rows.length) tab.getRange(rows.length + 1, 1, previous - rows.length, 6).clearContent();
         SpreadsheetApp.flush();
         props.setProperty(property + '-digest', digest);
+        if (receipt) {
+            const confirmed = UrlFetchApp.fetch(GRIT.url, {
+                method: 'post', headers: {'X-Grit-Log-Key': GRIT.key, 'X-Grit-Receipt': receipt},
+                followRedirects: false, muteHttpExceptions: true,
+            });
+            if (![200, 409].includes(confirmed.getResponseCode())) throw new Error('Spreadsheet saved. Confirmation will retry on the next sync.');
+        }
     } finally {
         lock.releaseLock();
     }

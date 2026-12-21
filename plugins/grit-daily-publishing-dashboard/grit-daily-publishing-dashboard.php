@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.70
+ * Version: 0.8.71
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -71,7 +71,7 @@ add_action('admin_menu', static function () {
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.45', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.68', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.71', true);
                 wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(saved_add_ins(), JSON_HEX_TAG) . ';', 'before');
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.66', true);
             }
@@ -128,6 +128,7 @@ require __DIR__ . '/authors.php';
 require __DIR__ . '/connector-settings.php';
 require __DIR__ . '/publications.php';
 require __DIR__ . '/publication-log.php';
+require __DIR__ . '/publication-email.php';
 require __DIR__ . '/image-resize.php';
 require __DIR__ . '/docx.php';
 require __DIR__ . '/docx-structure.php';
@@ -376,6 +377,7 @@ function submission_screen(): void {
         destination_picker($sites, seo: true);
         echo '<div class="grit-submit">';
         publication_log_checkbox('publication_log');
+        sheet_email_fields();
         submit_button('Submit article');
         echo '</div>';
     } else {
@@ -534,6 +536,7 @@ function delivery_job(array $site, array $fields, string $title, string $content
 
 function submit(): void {
     authorize('grit_submit');
+    $email = submitted_sheet_email('paste');
     $title = sanitize_text_field(input('title'));
     $raw = input('content');
     if (strlen($raw) > MB_IN_BYTES) {
@@ -653,6 +656,7 @@ function submit(): void {
     if ($image_count) {
         $notice .= sprintf(' Found %d embedded Word image(s).', $image_count);
     }
+    $notice .= queue_sheet_email($email, $token, $sending);
     finish(start_submission($sending, $token), $notice);
 }
 

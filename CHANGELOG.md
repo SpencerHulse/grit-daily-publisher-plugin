@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.71
+
+- Optionally email one recipient per regular submission set after Google Sheets confirms all logged placements. Include an editable subject, message and spreadsheet link. Cancel pending notifications or retry rejected mail from Submit Article(s).
+- Existing Google Sheets users must replace their private setup script and run install again to enable email.
+
 ## 0.8.70
 
 - Log regular submissions by default with per-article opt-out, CSV export and optional five-minute Google Sheets sync. Include Google Doc source links or manual, one row per confirmed live placement. Exclude campaigns.

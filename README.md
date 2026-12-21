@@ -31,6 +31,16 @@ An opted-in job updates the same log row on subsequent confirmed publications. R
 
 The script holds a read-only bearer key scoped to the six-column log. The dashboard stores its hash and the spreadsheet ID in the non-autoloaded option `grit_log_sheet`. No Google password or destination credentials are sent to the sheet. Logging uses `_grit_log_row_*` submission metadata, `grit_log_submissions` and `grit_log_last_read`. No schema migration is required.
 
+### One update email per submission
+
+To enable email after upgrading from 0.8.70, download a new private script in **Settings → Publication spreadsheet**, replace the code in the same private Apps Script project and run **install** again. This rotates the old key. The updated script confirms the exact spreadsheet contents after Google finishes writing. Reload the submission page after the first confirmation.
+
+On a pasted article or above the batch review list, check **Email once when the spreadsheet is updated**. Choose one of your ten most recent recipients or enter an address, then customize the subject and plain-text message. WordPress appends the spreadsheet link. Google sharing permissions are unchanged. Only choose recipients authorized to see the entire publication log.
+
+The option starts off. Each click of Submit can queue one email, covering only the regular placements successfully queued with spreadsheet logging selected. Campaigns and unlogged items are excluded. Every included placement must go live and appear in a confirmed spreadsheet sync. Resolve failures and drafts before expecting the email. A scheduled placement holds the notification until publication. Google runs approximately every five minutes and WP-Cron handles email after confirmation.
+
+**Submit Article(s)** shows your pending emails with cancellation and a separate retry for a rejected mail handoff. A successful WordPress mail handoff does not guarantee inbox delivery. Check the site's mail provider if the status is uncertain. The key can acknowledge sync but cannot choose recipients or compose messages. Non-autoloaded `grit_sheet_notice_*` options hold pending notifications. Successful handoffs remove them. `grit_log_confirmed` stores the latest confirmed snapshot signature and `_grit_recent_recipients` stores suggestions per administrator. No database migration is required.
+
 ## Saved add-ins
 
 Under **Settings → Saved add-ins**, create, edit or delete shared closing text. Plain text, paragraphs, bold, italics and HTML links such as `<a href="https://example.org/show">Listen to the podcast</a>` are supported. The library uses the non-autoloaded WordPress option `grit_article_add_ins`.

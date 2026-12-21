@@ -330,6 +330,7 @@ function queue_batch(): void {
         }
         finish('batch', 'That article is no longer awaiting review.');
     }
+    $email = submitted_sheet_email('submit');
     $fields = isset($_POST['articles']) && is_array($_POST['articles']) ? wp_unslash($_POST['articles']) : [];
     $sites = sites();
     $queued = 0;
@@ -375,7 +376,8 @@ function queue_batch(): void {
             }
         }
     }
-    finish(start_submission($sending, $token), sprintf('%d article(s) submitted for %d destination delivery(s). ', $queued, $deliveries) . implode(' ', $errors));
+    $notification = queue_sheet_email($email, $token, $sending);
+    finish(start_submission($sending, $token), sprintf('%d article(s) submitted for %d destination delivery(s). ', $queued, $deliveries) . implode(' ', $errors) . $notification);
 }
 
 function batch_screen(): void {
@@ -383,6 +385,7 @@ function batch_screen(): void {
     $sites = sites();
     auto_send_panel();
     submission_run_links();
+    sheet_email_status();
     echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=campaigns')) . '">Import a spreadsheet</a></p>';
     echo '<section class="grit-panel grit-batch"><h2>Upload articles</h2>';
     echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=paste')) . '">Paste an article instead</a></p>';
@@ -405,6 +408,7 @@ function batch_screen(): void {
     }
     echo '<p>Open each article and choose its outlets. Review the publishing settings for each selected outlet.</p>';
     form('grit_queue_batch');
+    if ($sites) sheet_email_fields();
     echo '<div class="grit-review-toolbar"><div data-grit-review-active hidden><strong data-grit-review-title></strong>
         <small data-grit-review-count></small></div>';
     if ($sites) {

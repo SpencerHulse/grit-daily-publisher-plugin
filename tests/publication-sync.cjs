@@ -6,6 +6,7 @@ const code = require('node:fs').readFileSync(path.join(__dirname, '../plugins/gr
 const headers = ['Title','Outlet','Author','Date','Live','Source'];
 let rows = [headers, ['Story','Daily','Jane','2026-01-01','https://example.org/','manual']];
 let writes = 0, triggers = 0, values = [], status = 200;
+let receipt = 'first', flushed = false, acknowledgements = 0, failWrite = false;
 const props = new Map();
 const tab = {
     getSheetId: () => 42, getMaxRows: () => 1000, getLastRow: () => values.length,
@@ -27,7 +28,7 @@ const book = {
 };
 const context = {
     GRIT: {sheet:'abc', key:'test', url:'https://example.org/feed'},
-    SpreadsheetApp: {openById(id) {assert.equal(id, 'abc'); return book;}, flush() {}},
+    SpreadsheetApp: {openById(id) {assert.equal(id, 'abc'); return book;}, flush() {if (failWrite) throw Error('write failed'); flushed = true;}},
     PropertiesService: {getScriptProperties: () => ({getProperty:k=>props.get(k), setProperty:(k,v)=>props.set(k,v)})},
     LockService: {getScriptLock: () => ({tryLock:()=>true,releaseLock(){}})},
     Utilities: {base64Encode:v=>v,computeDigest:(_,s)=>s,DigestAlgorithm:{}},
@@ -35,7 +36,14 @@ const context = {
         assert.equal(url, 'https://example.org/feed');
         assert.equal(options.headers['X-Grit-Log-Key'], 'test');
         assert.equal(options.followRedirects, false);
-        return {getResponseCode:()=>status,getContentText:()=>JSON.stringify({rows})};
+        if (options.headers['X-Grit-Receipt']) {
+            assert.equal(options.headers['X-Grit-Receipt'], receipt);
+            assert.equal(flushed, true);
+            acknowledgements++;
+            receipt = null;
+            flushed = false;
+        }
+        return {getResponseCode:()=>status,getContentText:()=>JSON.stringify({rows, receipt})};
     }},
     ScriptApp: {
         getProjectTriggers:()=>triggers ? [{getHandlerFunction:()=> 'syncPublications'}] : [],
@@ -54,9 +62,17 @@ rows[1][0] = 'Changed title';
 context.syncPublications();
 assert.equal(values[1][0], 'Changed title');
 assert.equal(values.length, 2);
+assert.equal(acknowledgements, 1);
+receipt = 'second';
+failWrite = true;
+assert.throws(context.syncPublications);
+assert.equal(acknowledgements, 1);
+failWrite = false;
+context.syncPublications();
+assert.equal(acknowledgements, 2);
 rows = null;
 context.syncPublications();
 status = 403;
 assert.throws(context.syncPublications);
-assert.equal(writes, 2);
+assert.equal(writes, 4);
 console.log('PASS Google sync fixture, isolated tab, duplicate prevention, edits, pause and revoke');
