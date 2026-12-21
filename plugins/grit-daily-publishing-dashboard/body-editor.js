@@ -44,6 +44,11 @@ function mount(root) {
                         }
                         editor.on('input change undo redo blur', sync);
                         panel.addEventListener('grit:sync', sync);
+                        panel.addEventListener('grit:refresh', () => {
+                            if (!source.hidden) return;
+                            editor.undoManager.transact(() => editor.setContent(source.value));
+                            baseline = editor.getContent();
+                        });
                         source.form?.addEventListener('submit', sync, true);
                         panel.closest('.grit-batch-article')?.querySelector('[data-grit-preview]')
                             ?.addEventListener('click', sync, true);

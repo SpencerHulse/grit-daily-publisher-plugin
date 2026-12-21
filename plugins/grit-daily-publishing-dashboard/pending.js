@@ -99,16 +99,161 @@
         if (e.target === all || e.target.matches('[data-edit-post]')) update();
     });
     let sequence = 0;
+    const timed = action => ['future','backdate'].includes(action);
     function metadataChanges(draft) {
         const changes = {};
         for (const field of draft.card.querySelectorAll('[data-meta]')) {
+            if (field.dataset.meta === 'featured_credit') {
+                if (draft.image.files.length || field.value === field.defaultValue) continue;
+                changes.previous_credit = field.dataset.previous;
+            }
             if (field.value !== field.defaultValue) changes[field.dataset.meta] = field.value;
+        }
+        for (const field of draft.card.querySelectorAll('[name=indexing],[name=canonical_url]')) {
+            const initial = field.tagName === 'SELECT' ? field.querySelector('[selected]')?.value || 'index' : field.defaultValue;
+            if (field.value !== initial) changes[field.name] = field.value;
         }
         const categories = [...draft.card.querySelectorAll('.grit-category-grid input')];
         if (categories.some(box => box.checked !== box.defaultChecked)) {
             changes.categories = JSON.stringify(categories.filter(box => box.checked).map(box => Number(box.value)));
         }
         return changes;
+    }
+    function appleNews(row, data) {
+        if (!data.apple) return;
+        const slot = document.createElement('span');
+        row.append(slot);
+        function showLink(url) {
+            if (!url || !/^https:\/\/(apple\.news|news\.apple\.com)\//i.test(url)) return false;
+            const link = document.createElement('a');
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Apple News ↗';
+            slot.replaceChildren(link);
+            return true;
+        }
+        if (showLink(data.apple.url)) return;
+        const check = document.createElement('button');
+        check.type = 'button';
+        check.className = 'button-link';
+        check.textContent = 'Apple News pending · Check again';
+        slot.append(check);
+        let attempts = 0, timer;
+        async function refresh() {
+            clearTimeout(timer);
+            if (!slot.isConnected || check.disabled) return;
+            check.disabled = true;
+            check.textContent = 'Checking Apple News…';
+            try {
+                const response = await fetch(window.ajaxurl, {method:'POST', body:new URLSearchParams({
+                    action:'grit_refresh_publication', apple_news_only:'1', nonce:data.apple.nonce,
+                    record:data.apple.record, destination:data.apple.destination
+                })});
+                const result = await response.json();
+                if (result.success && showLink(result.data.apple_news_url)) return;
+                check.textContent = 'Apple News pending · Check again';
+            } catch {
+                check.textContent = 'Retry Apple News check';
+            }
+            check.disabled = false;
+            if (++attempts < 5) timer = setTimeout(refresh, 61000);
+        }
+        check.onclick = refresh;
+        timer = setTimeout(refresh, 61000);
+    }
+    // Edit caption ranges only. Serializing the full DOM can rewrite Gutenberg markup.
+    function bodyCredits(draft) {
+        syncActive();
+        const source = draft.body.value;
+        const dialog = document.createElement('dialog');
+        dialog.className = 'grit-preview';
+        dialog.innerHTML = '<div class="grit-preview-header"><h2>Body image credits</h2><button type="button" class="button">Cancel</button></div><div style="padding:16px"><p>These credits appear in this article only. Use HTML view to edit links or custom image layouts.</p><label>Default for uncaptioned body images<input class="large-text" data-default-credit></label><div data-credits></div><button type="button" class="button button-primary">Apply credits</button></div>';
+        const list = dialog.querySelector('[data-credits]');
+        const fallback = dialog.querySelector('[data-default-credit]');
+        const edits = [];
+        const pattern = /\[caption\b[^\]]*\][\s\S]*?\[\/caption\]|<figure\b[^>]*>[\s\S]*?<\/figure>|<p>\s*<img\b[^>]*>\s*<\/p>/gi;
+        let number = 0;
+        for (const match of source.matchAll(pattern)) {
+            const html = match[0];
+            const images = html.match(/<img\b[^>]*>/gi);
+            if (images?.length !== 1) continue;
+            const figure = /^<figure/i.test(html);
+            const paragraph = /^<p>/i.test(html);
+            const caption = figure ? html.match(/(<figcaption\b[^>]*>)([\s\S]*?)<\/figcaption>/i)
+                : html.match(/(<img\b[^>]*>\s*(?:<\/a>)?\s*)([\s\S]*?)\[\/caption\]/i);
+            if (!caption && !figure && !paragraph) continue;
+            const start = match.index + (caption ? caption.index + caption[1].length : 0);
+            const raw = caption ? caption[2] : '';
+            const group = document.createElement('fieldset');
+            const legend = document.createElement('legend');
+            legend.textContent = 'Body image ' + (++number);
+            group.append(legend);
+            list.append(group);
+            // Separate text runs keep the original credit links and formatting intact.
+            for (const part of raw ? raw.matchAll(/[^<]+|<[^>]*>/g) : [{index:0,0:''}]) {
+                if (part[0].startsWith('<') || (raw && !part[0].trim())) continue;
+                const input = document.createElement('input');
+                input.className = 'large-text';
+                input.setAttribute('aria-label', legend.textContent + ' credit');
+                const decoder = document.createElement('textarea');
+                decoder.innerHTML = part[0];
+                input.defaultValue = decoder.value;
+                group.append(input);
+                edits.push(() => {
+                    const value = input.value || (!raw ? fallback.value : '');
+                    if (value === input.defaultValue) return;
+                    const text = document.createElement('span');
+                    text.textContent = value;
+                    let replacement = text.innerHTML;
+                    if (!caption) {
+                        const credit = '<figcaption>' + replacement + '</figcaption></figure>';
+                        replacement = paragraph ? '<figure>' + images[0] + credit : html.slice(0,-9) + credit;
+                    }
+                    const offset = start + part.index;
+                    draft.body.value = draft.body.value.slice(0,offset) + replacement +
+                        draft.body.value.slice(offset + (caption ? part[0].length : html.length));
+                });
+            }
+        }
+        if (!edits.length) list.textContent = 'No standard image captions found. Edit custom layouts in the article body.';
+        const [cancel, apply] = dialog.querySelectorAll('button');
+        cancel.onclick = () => dialog.close();
+        apply.disabled = !edits.length;
+        apply.onclick = () => {
+            for (const edit of edits.reverse()) edit();
+            if (draft.body.value !== source) draft.card.querySelector('.grit-body-editor').dispatchEvent(new Event('grit:refresh'));
+            dialog.close();
+        };
+        dialog.onclose = () => dialog.remove();
+        bar.append(dialog);
+        dialog.showModal();
+    }
+    function preview(draft) {
+        syncActive();
+        const dialog = document.createElement('dialog');
+        dialog.className = 'grit-preview';
+        dialog.innerHTML = '<div class="grit-preview-header"><h2>Article preview</h2><button type="button" class="button">Close preview</button></div><iframe sandbox title="Article preview" referrerpolicy="no-referrer"></iframe>';
+        const escape = text => {
+            const span = document.createElement('span');
+            span.textContent = text;
+            return span.innerHTML;
+        };
+        const photo = draft.card.querySelector('.grit-featured-preview img')?.cloneNode();
+        const credit = draft.image.files.length ? escape(draft.caption.value) :
+            draft.card.querySelector('[data-meta=featured_credit]')?.value || '';
+        const body = draft.body.value.replace(/\[caption\b[^\]]*\]([\s\S]*?)\[\/caption\]/gi, '<figure>$1</figure>');
+        dialog.querySelector('iframe').srcdoc = `<!doctype html><meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+            <meta name="referrer" content="no-referrer"><style>
+            body{margin:24px auto;padding:0 18px;max-width:720px;overflow-wrap:anywhere;color:#172638;font:17px/1.65 Georgia,serif}
+            img{max-width:100%;height:auto}h1{font:700 30px system-ui}figure{margin:0}figcaption{font-size:14px}a{pointer-events:none}
+            </style><h1>${escape(draft.title.value)}</h1>
+            ${photo ? '<figure>' + photo.outerHTML + '<figcaption>' + credit + '</figcaption></figure>' : ''}${body}`;
+        dialog.querySelector('button').onclick = () => dialog.close();
+        dialog.onclose = () => dialog.remove();
+        bar.append(dialog);
+        dialog.showModal();
     }
     function syncActive() {
         active?.card.querySelector('.grit-body-editor').dispatchEvent(new Event('grit:sync'));
@@ -133,6 +278,8 @@
             draft.caption = draft.card.querySelector('[data-caption]');
             image.onchange = () => {
                 extra.hidden = !image.files.length;
+                const current = draft.card.querySelector('[data-existing-credit]');
+                if (current) current.hidden = !!image.files.length;
                 draft.caption.value = '';
             };
             draft.card.querySelector('[data-undo-image]').onclick = () => {
@@ -140,6 +287,19 @@
                 image.dispatchEvent(new Event('change'));
                 image.focus();
             };
+            const append = draft.card.querySelector('[data-append]');
+            if (append) {
+                const choice = draft.card.querySelector('[data-closing-choice]');
+                append.disabled = true;
+                choice.onchange = () => append.disabled = !choice.value;
+                append.onclick = () => {
+                    syncActive();
+                    draft.body.value += '\n' + choice.value;
+                    draft.card.querySelector('.grit-body-editor').dispatchEvent(new Event('grit:refresh'));
+                    choice.value = '';
+                    choice.onchange();
+                };
+            }
             draft.author = draft.card.querySelector('[data-grit-author-select]');
             for (const type of ['grit:outlets-loaded', 'grit:bulk-open']) {
                 draft.card.dispatchEvent(new Event(type, {bubbles:true}));
@@ -174,6 +334,8 @@
         card.innerHTML = `<strong></strong>
             <div class="grit-publication-actions">
                 <label>Status<select data-action><option value="">Keep current status</option>
+                    <option value="draft">Draft</option><option value="pending">Pending review</option>
+                    ${data.backdate ? '<option value="backdate">Backdate and publish</option>' : ''}
                     <option value="future">Schedule</option><option value="publish">Publish now</option></select></label>
                 <label hidden data-when>Eastern time<input type="datetime-local" required></label>
                 <button type="button" class="button-link" data-copy>Copy timing to all</button>
@@ -187,7 +349,8 @@
                 </div>
                 <textarea aria-label="Article body (HTML)" rows="10"></textarea>
                 <div hidden><textarea aria-label="Visual article body" data-mirror id="grit_bulk_visual_${++sequence}"></textarea></div>
-            </div><small data-item-error role="status"></small>`;
+            </div><button type="button" class="button" data-credits-button>Body image credits</button>
+            <button type="button" class="button" data-preview>Preview article</button><small data-item-error role="status"></small>`;
         const title = card.querySelector('[type=text]'), body = card.querySelector('textarea');
         const action = card.querySelector('select'), date = card.querySelector('[type=datetime-local]');
         const tab = document.createElement('button');
@@ -199,20 +362,26 @@
         const draft = {controls:data.controls || "", card, tab, title, body, action, date, originalTitle:title.value, originalBody:body.value, version:data.version};
         drafts.set(box, draft);
         tab.onclick = () => show(draft);
+        card.querySelector('[data-credits-button]').onclick = () => bodyCredits(draft);
+        card.querySelector('[data-preview]').onclick = () => preview(draft);
         const refresh = () => {
-            date.parentElement.hidden = action.value !== 'future';
+            date.parentElement.hidden = !timed(action.value);
             tab.firstChild.textContent = title.value || 'Untitled';
-            tab.lastChild.textContent = box.dataset.outlet + ' · ' + (action.value === 'future'
-                ? (date.value ? date.value.replace('T',' ') + ' ET' : 'Choose time')
-                : action.value === 'publish' ? 'Publish now' : 'Keep status');
+            tab.lastChild.textContent = box.dataset.outlet + ' · ' + (timed(action.value)
+                ? (action.value === 'backdate' ? 'Backdate · ' : '') + (date.value ? date.value.replace('T',' ') + ' ET' : 'Choose time')
+                : action.selectedOptions[0].text);
         };
         action.onchange = date.oninput = title.oninput = refresh;
         card.querySelector('[data-copy]').onclick = () => {
-            if (action.value === 'future' && !date.reportValidity()) return;
+            if (timed(action.value) && !date.reportValidity()) return;
+            if (action.value === 'backdate' && [...drafts.values()].some(d => !d.action.querySelector('[value=backdate]'))) {
+                progress.textContent = 'Update all selected connectors to 0.8.74 before copying a backdate.';
+                return;
+            }
             if (!confirm('Replace the status and timing of all loaded articles with this selection?')) return;
             for (const d of drafts.values()) {
                 d.action.value = action.value;
-                d.date.value = action.value === 'future' ? date.value : '';
+                d.date.value = timed(action.value) ? date.value : '';
                 d.action.onchange();
             }
         };
@@ -233,7 +402,7 @@
             oversized.image.focus();
             return;
         }
-        const scheduled = [...drafts.values()].filter(d => d.action.value === 'future');
+        const scheduled = [...drafts.values()].filter(d => timed(d.action.value));
         const publishCount = operation === 'publish' ? rows.length : [...drafts.values()].filter(d => d.action.value === 'publish').length;
         if (scheduled.length) {
             const missing = scheduled.find(d => !d.date.validity.valid);
@@ -248,6 +417,7 @@
             try {
                 const response = await fetch(window.ajaxurl, {method:'POST', body:new URLSearchParams({
                     action:'grit_bulk_editorial', nonce:bar.dataset.nonce, operation:'validate',
+                    backdates:JSON.stringify(scheduled.map(d => d.action.value === 'backdate')),
                     dates:JSON.stringify(scheduled.map(d => d.date.value))
                 })});
                 const result = await response.json();
@@ -268,9 +438,12 @@
                 update();
             }
         }
-        if ((publishCount || scheduled.length) && !confirm('Apply changes to ' + rows.length + ' article(s)?' +
-            '\nPublish now: ' + publishCount + '\nSchedule: ' + scheduled.length +
-            '\nKeep status: ' + (rows.length - publishCount - scheduled.length))) return;
+        const backdated = scheduled.filter(d => d.action.value === 'backdate').length;
+        const moved = [...drafts.values()].filter(d => ['draft','pending'].includes(d.action.value)).length;
+        if ((publishCount || scheduled.length || moved) && !confirm('Apply changes to ' + rows.length + ' article(s)?' +
+            '\nPublish now: ' + publishCount + '\nSchedule: ' + (scheduled.length - backdated) +
+            '\nBackdate and publish: ' + backdated + '\nSet draft or pending: ' + moved +
+            '\nKeep status: ' + (rows.length - publishCount - scheduled.length - moved))) return;
         busy = true;
         update();
         let done = 0, errors = 0;
@@ -286,7 +459,7 @@
             }
             progress.textContent = (operation === 'load' ? 'Loading ' : 'Processing ') + (++done) + ' of ' + rows.length + ' · ' + box.dataset.outlet;
             const status = draft ? draft.action.value : operation === 'publish' ? 'publish' : '';
-            const date = status === 'future' ? draft.date.value : '';
+            const date = timed(status) ? draft.date.value : '';
             const body = new URLSearchParams({action:'grit_bulk_editorial',nonce:bar.dataset.nonce,operation,
                 expected:bar.dataset.listStatus,account:box.dataset.destination,id:box.dataset.editPost,status,date});
             if (draft) {
@@ -323,7 +496,7 @@
                     drafts.delete(box);
                     if (data.status === bar.dataset.listStatus) box.parentElement.lastChild.textContent = ' ' + draft.title.value;
                 }
-                note.textContent = data.message + (data.status === 'future' ? ' · ' + date.replace('T',' ') + ' ET' : '');
+                note.textContent = data.message + (timed(status) ? ' · ' + date.replace('T',' ') + ' ET' : '');
                 if (data.status !== bar.dataset.listStatus) {
                     row.querySelector('.grit-result-side').remove();
                     box.remove();
@@ -334,6 +507,7 @@
                         link.target = '_blank';
                         link.rel = 'noopener';
                         row.append(link);
+                        appleNews(row, data);
                     }
                 }
             } catch (error) {

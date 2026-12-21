@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.10
+
+- Pending and Drafts now include canonical URL, indexing, existing featured and body image credits, saved closings, preview, draft and pending transitions, and Eastern backdating.
+- Show Apple News links alongside live bulk results and recheck delayed links without republishing.
+- Connector 0.8.74 supports backdating drafts and pending posts and checks attachment permissions and the previous credit before updating a shared caption.
+
 ## 1.0.9
 
 - Edit slugs, categories, tags and supported SEO descriptions per article in Pending and Drafts.

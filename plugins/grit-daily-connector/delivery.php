@@ -206,6 +206,16 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     if (isset($receipt['result'])) {
         return $receipt['result'];
     }
+    $credit = $post['featured_credit'] ?? null;
+    if ($credit !== null) {
+        $media = $remote_id ? (int) get_post_thumbnail_id($remote_id) : 0;
+        if (!$media || isset($data['image']) || !wp_attachment_is_image($media) || !current_user_can('edit_post', $media) ||
+            !is_array($credit) || ($credit['id'] ?? null) !== $media || !is_string($credit['text'] ?? null)) {
+            return delivery_error('grit_credit', 'Cannot edit this featured image caption.', 403);
+        }
+        $credit['text'] = wp_kses($credit['text'], ['a'=>['href'=>true], 'em'=>[], 'strong'=>[]], ['http','https']);
+        if (!credit_matches($credit)) return delivery_error('grit_remote_changed', 'The image credit changed. Reload the article.', 409);
+    }
     $stage = $receipt['stage'] ?? 'legacy';
     if ($stage === 'post' || $stage === 'legacy') {
         $created = $remote_id && get_post_meta($remote_id, '_grit_operation', true) === $operation ?
@@ -213,7 +223,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
         if (!$created) {
             return delivery_error('grit_uncertain_post', 'The prior write could not be verified. Check the destination before sending a new operation.', 409);
         }
-        return save_delivery_result($key, $receipt, $created);
+        return save_delivery_result($key, $receipt, $created, $credit);
     }
     if (!delivery_version_matches($remote_id, $data['version'] ?? '')) {
         return delivery_error('grit_remote_changed', 'The destination post changed. Review its current content before sending an edit.', 409);
@@ -259,7 +269,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
                 return delivery_error('grit_invalid_date', 'The scheduled UTC time must still be at least one minute in the future.', 400);
             }
         } elseif ($fields['status'] === 'publish' && isset($fields['date_gmt']) &&
-            (!$remote_id || ($request->get_param('campaign') && get_post_status($remote_id) === 'draft'))) {
+            (!$remote_id || in_array(get_post_status($remote_id), ['pending','draft'], true))) {
             $date = $fields['date_gmt'];
             $time = is_string($date) ? \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s', $date, new \DateTimeZone('UTC')) : false;
             if (!$time || $time->format('Y-m-d\TH:i:s') !== $date || $time->getTimestamp() >= time()) {
@@ -357,7 +367,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
             retry_initial_draft_status($id, $fields, $operation);
         }
     }
-    return save_delivery_result($key, $receipt, $id);
+    return save_delivery_result($key, $receipt, $id, $credit);
 }
 
 function retry_initial_draft_status(int $id, array $fields, string $operation): void {
@@ -408,7 +418,23 @@ function save_delivery_stage(string $key, array &$receipt, string $stage): bool 
     return store_delivery_receipt($key, $receipt);
 }
 
-function save_delivery_result(string $key, array $receipt, int $id): array {
+function credit_matches(array $credit): bool {
+    $current = (string) get_post_field('post_excerpt', $credit['id'], 'raw');
+    return $current === $credit['text'] || hash('sha256', $current) === ($credit['previous'] ?? '');
+}
+
+function save_delivery_result(string $key, array $receipt, int $id, ?array $credit = null) {
+    // A resumed operation may already have written the post or the attachment.
+    if ($credit !== null) {
+        $media = $credit['id'];
+        if ($media !== (int) get_post_thumbnail_id($id) || !credit_matches($credit)) {
+            return delivery_error('grit_remote_changed', 'Post saved but the featured image changed. Review its caption.', 409);
+        }
+        if (get_post_field('post_excerpt', $media, 'raw') !== $credit['text']) {
+            $saved = wp_update_post(wp_slash(['ID'=>$media, 'post_excerpt'=>$credit['text']]), true);
+            if (is_wp_error($saved) || !$saved) return delivery_error('grit_credit', 'Post saved but the caption failed.', 500);
+        }
+    }
     $receipt['result'] = delivery_result($id);
     store_delivery_receipt($key, $receipt);
     return $receipt['result'];

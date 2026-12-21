@@ -31,10 +31,13 @@ with sync_playwright() as p:
       const a=body.get('account');
       return {ok:true,json: async()=>({success:true,data:{count:1,html:'<ul><li class="grit-result-row"><div class="grit-result-main"><label><input type="checkbox" hidden data-edit-post="5" data-destination="'+a+'" data-outlet="My Site"> Article</label></div><div class="grit-result-side">Edit</div></li></ul>'}})};
     }
+    if(body.get('action')==='grit_refresh_publication')return {json:async()=>({success:true,data:{apple_news_url:'https://apple.news/delayed'}})};
     if(body.get('action')==='grit_featured_media')return {json:async()=>({success:true,data:{image:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}})};
     const controls=`<figure class="grit-featured-preview" data-media="5"><span role="status"></span></figure>
       <div class="grit-bulk-metadata" data-grit-revision-author>
-      <input data-meta="slug" value="previous"><input data-meta="tags" value="Old">
+      <label data-existing-credit><input data-meta="featured_credit" data-previous="hash" value="Credit"></label>
+      <select name="indexing"><option selected value="index">Index</option><option value="noindex">Noindex</option></select>
+      <input type="url" name="canonical_url"><input data-meta="slug" value="previous"><input data-meta="tags" value="Old">
       <textarea data-meta="seo">Original</textarea>
       <details><summary>Choose categories</summary><p data-grit-category-search hidden><input type="search"></p>
       <div class="grit-category-grid"><label><input type="checkbox" value="2" checked>News</label><label><input type="checkbox" value="7">Technology</label></div></details></div>
@@ -44,10 +47,14 @@ with sync_playwright() as p:
       <div data-grit-author-search hidden><input type="search" data-grit-author-query><input hidden data-grit-author-label>
       <div data-grit-author-results hidden><small data-grit-author-status></small><div data-grit-author-options></div></div></div>
       <div data-grit-author-fallback><select data-grit-author-select><option value="">Keep current</option><option data-name="Jane" value="9">Jane</option></select></div></div>`;
-    if(body.get('operation')==='load')return {json:async()=>({success:true,data:{controls,title:'Article',content:'<p>Body</p>',version:'snapshot'}})};
+    if(body.get('operation')==='load')return {json:async()=>({success:true,data:{controls,backdate:true,title:'Article',content:'<p>Body</p>',version:'snapshot'}})};
     if(body.get('operation')==='validate'){
         window.dates=JSON.parse(body.get('dates'));
         return {json:async()=>dates.includes('2030-03-10T02:30') ? {success:false,data:{index:1,message:'Invalid Eastern time'}}:{success:true}};
+    }
+    if(body.get('operation')==='publish'){
+        const url=window.published++?'':'https://apple.news/immediate';
+        return {json:async()=>({success:true,data:{status:'publish',link:'https://example.org/live',apple:{url,record:1,destination:'test',nonce:'fixture'}}})};
     }
     calls.push(Object.fromEntries(body));
     return {json:async()=>calls.length===2?{success:false,data:'Stale edit'}:{success:true,data:{status:body.get('status'),message:'Confirmed'}}};
@@ -64,6 +71,9 @@ with sync_playwright() as p:
         boxes.nth(1).check()
         page.locator('[data-edit]').click()
         card=page.locator('[data-items] section:visible')
+        card.locator('[name=indexing]').select_option('noindex')
+        card.locator('[name=canonical_url]').fill('https://example.org/source')
+        card.locator('[data-meta=featured_credit]').fill('Updated')
         card.locator('[data-meta=slug]').fill('updated')
         card.locator('[data-meta=tags]').fill('')
         card.locator('[data-meta=seo]').fill('Description')
@@ -82,6 +92,20 @@ with sync_playwright() as p:
             card.get_by_role('button',name='Visual').click()
         else:
             card.locator('.grit-body-editor textarea:visible').fill('New copy')
+        if len(sys.argv)>2:
+            card.get_by_role('button',name='HTML').click()
+        source=card.locator('.grit-body-editor textarea:visible')
+        source.fill('New copy [caption width="300"]<img src="data:,"> <a href="https://example.test/">Byline</a>[/caption]<figure><img src="data:,"></figure>')
+        card.locator('[data-credits-button]').click()
+        page.get_by_label('Body image 1 credit').fill('Photographer')
+        page.get_by_label('Body image 2 credit').fill('Second')
+        page.get_by_role('button',name='Apply credits').click()
+        assert 'https://example.test/">Photographer</a>' in source.input_value()
+        assert '<figcaption>Second</figcaption>' in source.input_value()
+        card.locator('[data-preview]').click()
+        page.get_by_role('button',name='Close preview').click()
+        card.locator('[data-action]').select_option('backdate')
+        assert card.locator('[data-when]').is_visible()
         card.locator('[data-action]').select_option('future')
         card.locator('[data-when] input').fill('2099-07-01T18:00')
         card.locator('[data-copy]').click()
@@ -106,12 +130,20 @@ with sync_playwright() as p:
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.locator('[data-save]').click()
         assert page.locator('[data-items] section').count()==1
+        assert page.evaluate("calls[0].indexing==='noindex' && calls[0].canonical_url==='https://example.org/source' && calls[0].featured_credit==='Updated' && calls[0].previous_credit==='hash' && !calls[1].featured_credit && !calls[1].indexing")
         assert page.evaluate("calls[0].slug==='updated' && calls[0].tags==='' && calls[0].seo==='Description' && calls[0].categories==='[2,7]' && !('categories' in calls[1]) && !('slug' in calls[1]) && !('seo' in calls[1]) && !('tags' in calls[1])")
         assert page.evaluate("calls[0].content.includes('New copy') && calls[0].author==='9' && !calls[1].author && !calls[1].content && calls[0].account!==calls[1].account && calls[0].date==='2099-07-01T18:00' && calls[1].date==='2099-12-02T09:15'")
         assert card.locator('[data-when] input').input_value()=='2099-12-02T09:15'
         page.locator('[data-save]').click()
         assert page.evaluate("calls.length===3 && !calls[0].replace_image && calls[1]['images[0]'].name==='new.gif' && calls[2].replacement_caption==='Credit' && calls[2]['images[0]'].name==='new.gif' && calls[2].account===calls[1].account && calls[2].date===calls[1].date")
         assert page.evaluate('!window.tinymce || !tinymce.editors.length')
+        page.evaluate('window.published=0')
+        boxes.nth(0).check()
+        boxes.nth(1).check()
+        page.locator('[data-publish]').click()
+        page.locator('a[href="https://apple.news/immediate"]').wait_for()
+        page.get_by_role('button',name='Apple News pending · Check again').click()
+        page.locator('a[href="https://apple.news/delayed"]').wait_for()
         assert not errors,errors
         print('PASS',tab,w)
     browser.close()

@@ -41,7 +41,32 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         if (!defined('WPSEO_VERSION')) define('WPSEO_VERSION', 'fixture');
         $category = wp_insert_term(uniqid('Review'), 'category')['term_id'];
         $tag = uniqid('ReviewTag');
+        if (!class_exists('Apple_News', false)) class_alias(\WP_Post::class, 'Apple_News');
+        $media = wp_insert_attachment(['post_title'=>'Credit test','post_mime_type'=>'image/jpeg','post_excerpt'=>'Old credit']);
+        update_post_meta($media, '_wp_attached_file','fixture-'.wp_generate_uuid4().'.jpg');
         foreach (['pending','draft'] as $status) {
+            $ids[] = $item = wp_insert_post(['post_title'=>'Test credit','post_status'=>$status]);
+            update_post_meta($item,'_thumbnail_id',$media);
+            $before = editorial_item('fixture',$item,$status,'load');
+            $check(str_contains($before['controls'],'data-existing-credit') && $before['backdate'], 'Missing credit controls');
+            $_POST=['version'=>$before['version'],'featured_credit'=>'New credit','previous_credit'=>'stale'];
+            $check(is_wp_error(editorial_item('fixture',$item,$status,'save')),'Accepted stale caption');
+            $_POST['previous_credit']=hash('sha256',get_post($media)->post_excerpt);
+            $_POST['featured_credit']=$status==='draft'?'':'New credit';
+            $_POST['canonical_url']='https://example.org/original';
+            $_POST['indexing']='noindex';
+            $saved=editorial_item('fixture',$item,$status,'save');
+            $check(!is_wp_error($saved),is_wp_error($saved)?$saved->get_error_message():'');
+            $check(get_post($media)->post_excerpt===$_POST['featured_credit'] && get_post_thumbnail_id($item)===$media,'Caption update');
+            $check(get_post_meta($item,'_grit_indexing',true)==='noindex' && get_post_meta($item,'_grit_canonical_url',true)===$_POST['canonical_url'],'Search settings');
+            $check(empty($saved['apple']), 'Apple News on an unpublished article');
+            update_post_meta($item, 'apple_news_api_share_url', 'https://apple.news/test-'.$item);
+            $after=editorial_item('fixture',$item,$status,'load');
+            $_POST=['version'=>$after['version'],'status'=>'backdate','date'=>'2020-07-01T08:00','indexing'=>'index','canonical_url'=>''];
+            $saved=editorial_item('fixture',$item,$status,'save');
+            $check(!is_wp_error($saved) && get_post($item)->post_date_gmt==='2020-07-01 12:00:00','Backdate edit');
+            $check($saved['apple']['url']==='https://apple.news/test-'.$item, 'Missing Apple News share URL');
+            $check(!get_post_meta($item,'_grit_indexing',true) && !get_post_meta($item,'_grit_canonical_url',true),'Clear search settings');
             foreach (['publish','future',''] as $target) {
                 $ids[] = $id = wp_insert_post(['post_type'=>'post','post_status'=>$status,'post_title'=>'Original','post_content'=>'Original body']);
                 $read = editorial_item('fixture',$id,$status,'load');
@@ -92,6 +117,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             }
             wp_delete_post($id,true);
         }
+        if (!empty($media)) wp_delete_attachment($media,true);
         if (isset($category)) wp_delete_term($category,'category');
         if (isset($tag) && ($term=get_term_by('name',$tag,'post_tag'))) wp_delete_term($term->term_id,'post_tag');
         if (is_int($author ?? null)) {

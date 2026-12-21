@@ -167,8 +167,9 @@ add_action('wp_ajax_grit_bulk_editorial', static function () {
     if (input('operation') === 'validate') {
         $dates = json_decode(input('dates'), true);
         if (!is_array($dates)) wp_send_json_error('Invalid schedule.');
+        $backdates = json_decode(input('backdates'), true);
         foreach ($dates as $index=>$date) {
-            $check = status_fields('future', $date);
+            $check = !empty($backdates[$index]) ? backdate_fields($date) : status_fields('future', $date);
             if (is_wp_error($check)) wp_send_json_error(['index'=>$index, 'message'=>$check->get_error_message()]);
         }
         wp_send_json_success();
@@ -197,6 +198,13 @@ function editorial_item(string $account, int $id, string $expected, string $oper
         ob_start();
         echo '<div class="grit-bulk-image">';
         featured_preview(0, $account, absint($remote['featured_media'] ?? 0));
+        if (isset($remote['featured_credit'])) {
+            printf('<label data-existing-credit>Featured image credit<input data-meta="featured_credit" data-previous="%s" value="%s">
+                <small>Updates the outlet’s Media Library caption wherever this image is reused. HTML credit links are supported.</small></label>',
+                esc_attr(hash('sha256', $remote['featured_credit'])), esc_attr($remote['featured_credit']));
+        } elseif (!empty($remote['featured_media'])) {
+            echo '<p>Editing this image credit requires Connector 0.8.74 and media editing permission.</p>';
+        }
         printf('<label>Replace featured image<input type="file" name="images[0]" accept="image/jpeg,image/png,image/gif,image/webp" data-limit="%d"></label>
             <div data-replacement hidden>
                 <label>New image caption (optional)<input type="text" data-caption></label>
@@ -218,19 +226,51 @@ function editorial_item(string $account, int $id, string $expected, string $oper
         } else {
             echo '<p class="description">Meta descriptions require Yoast SEO or Rank Math on this outlet.</p>';
         }
+        if (!empty($remote['supports_search_directives'])) {
+            article_search_controls('indexing', 'canonical_url', $remote);
+        } else {
+            echo '<p>Update this connector to edit indexing and canonical URLs.</p>';
+        }
         echo '</div>';
-        return ['controls' => ob_get_clean()] + array_intersect_key($remote, array_flip(['title','content','version']));
+        echo '<div class="grit-publication-actions"><label>Saved add-ins<select data-closing-choice><option value="">Choose a closing…</option>';
+        foreach (saved_add_ins() as $item) {
+            printf('<option value="%s">%s</option>', esc_attr(article_closing($item['text'])), esc_html($item['name']));
+        }
+        echo '</select></label><button type="button" class="button" data-append>Add to end</button></div>';
+        return ['controls' => ob_get_clean(), 'backdate' => !empty($remote['supports_backdate_edits'])] + array_intersect_key($remote, array_flip(['title','content','version']));
     }
     $status = $operation === 'publish' ? 'publish' : input('status');
-    if (!in_array($status, ['', 'publish', 'future'], true) || ($status && empty($remote['supports_status_edits']))) {
+    if (!in_array($status, ['', 'draft', 'pending', 'publish', 'future', 'backdate'], true) || ($status && empty($remote['supports_status_edits']))) {
         return new \WP_Error('grit_status', 'Check the selected status and update the outlet connector.');
     }
-    $post = $status ? status_fields($status, input('date')) : [];
+    if ($status === 'backdate') {
+        if (empty($remote['supports_backdate_edits'])) return new \WP_Error('grit_date', 'Update this connector to backdate.');
+        $post = backdate_fields(input('date'));
+        $status = 'publish';
+    } else {
+        $post = $status ? status_fields($status, input('date')) : [];
+    }
     if (is_wp_error($post)) return $post;
     $asset = null;
     if ($operation === 'save') {
         if (empty($remote['supports_metadata_edits']) && array_intersect(['slug','tags','categories'], array_keys($_POST))) {
             return new \WP_Error('grit_metadata', 'Update the outlet connector and reload the article.');
+        }
+        $search = [];
+        foreach (['indexing','canonical_url'] as $field) {
+            if (isset($_POST[$field])) $search[$field] = input($field);
+        }
+        if ($search) {
+            if (empty($remote['supports_search_directives'])) return new \WP_Error('grit_search', 'Update this connector first.');
+            $search = \GritDailyArticleSearch\fields($search, true);
+            if (is_wp_error($search)) return $search;
+            $post += $search;
+        }
+        if (isset($_POST['featured_credit']) && input('replace_image') !== '1') {
+            if (!isset($remote['featured_credit']) || hash('sha256', $remote['featured_credit']) !== input('previous_credit')) {
+                return new \WP_Error('grit_credit', 'The image credit changed or is unavailable. Reload the article.');
+            }
+            $post['featured_credit'] = ['id'=>(int) $remote['featured_media'], 'previous'=>input('previous_credit'), 'text'=>input('featured_credit')];
         }
         if (isset($_POST['slug'])) $post['slug'] = sanitize_title(input('slug'));
         if (isset($_POST['seo'])) {
@@ -293,6 +333,10 @@ function editorial_item(string $account, int $id, string $expected, string $oper
     if ($result['state'] !== 'sent' || $updated['remote_status'] !== ($status ?: $expected)) {
         return new \WP_Error('grit_review', $updated['status_error'] ?? $result['message']);
     }
-    return ['message'=>['publish'=>'Published','future'=>'Scheduled',''=>'Saved'][$status],
+    $apple = is_live_publication($updated) && !empty($updated['apple_news_enabled']) ? [
+        'url'=>esc_url_raw($updated['apple_news_url'] ?? '', ['https']),
+        'record'=>$record, 'destination'=>$account, 'nonce'=>wp_create_nonce('grit_refresh_publication'),
+    ] : null;
+    return ['apple'=>$apple, 'message'=>['publish'=>'Published','future'=>'Scheduled','draft'=>'Saved as draft','pending'=>'Pending review',''=>'Saved'][$status],
         'status'=>$updated['remote_status'], 'link'=>$status === 'publish' ? $updated['link'] : ''];
 }

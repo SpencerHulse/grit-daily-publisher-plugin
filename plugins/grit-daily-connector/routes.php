@@ -91,6 +91,11 @@ connector_route('/post/(?P<id>[1-9][0-9]*)', [
         $id = (int) $request['id'];
         $snapshot = delivery_snapshot($id);
         $snapshot['supports_metadata_edits'] = true;
+        $snapshot['supports_backdate_edits'] = true;
+        $media = $snapshot['featured_media'];
+        if ($media && current_user_can('edit_post', $media) && wp_attachment_is_image($media)) {
+            $snapshot['featured_credit'] = (string) get_post_field('post_excerpt', $media, 'raw');
+        }
         if ($request->get_param('editor_choices')) {
             $categories = get_terms(['taxonomy'=>'category', 'hide_empty'=>false, 'fields'=>'id=>name']);
             $tags = wp_get_post_tags($id, ['fields'=>'names']);
