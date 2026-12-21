@@ -1,6 +1,9 @@
 (() => {
-    for (const panel of document.querySelectorAll('.grit-featured-preview')) {
-        const scope = panel.closest('.grit-batch-article, form');
+function mount(root) {
+    for (const panel of root.querySelectorAll('.grit-featured-preview')) {
+        if (panel.dataset.mounted) continue;
+        panel.dataset.mounted = '1';
+        const scope = panel.closest('.grit-batch-article, [data-bulk-card], form');
         const upload = scope.querySelector('input[name="image"], input[name^="images["]');
         const doc = scope.querySelector('input[name="document"]');
         const status = panel.querySelector('[role="status"]');
@@ -15,7 +18,7 @@
             const {signal} = request;
             if (localUrl) URL.revokeObjectURL(localUrl);
             panel.querySelector('img')?.remove();
-            const file = upload.files[0];
+            const file = upload?.files[0];
             const word = doc?.files[0];
             const imported = Number(record) || /\.docx$/i.test(word?.name || '');
             const remote = Number(media);
@@ -62,7 +65,7 @@
             }
         }
 
-        upload.addEventListener('change', refresh);
+        upload?.addEventListener('change', refresh);
         doc?.addEventListener('change', () => {
             saved = '';
             refresh();
@@ -78,4 +81,7 @@
             refresh();
         }
     }
+}
+mount(document);
+document.addEventListener('grit:bulk-open', event => mount(event.target));
 })();

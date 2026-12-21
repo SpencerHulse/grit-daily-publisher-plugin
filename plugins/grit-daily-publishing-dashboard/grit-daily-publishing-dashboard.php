@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 1.0.6
+ * Version: 1.0.7
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6

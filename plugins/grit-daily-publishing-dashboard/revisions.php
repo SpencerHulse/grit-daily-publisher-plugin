@@ -228,16 +228,7 @@ function revision_screen(): void {
     printf('<input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s"><input type="hidden" name="version" value="%s">',
         $record, esc_attr($destination), esc_attr($remote['version']));
     printf('<p class="grit-field"><label><span>Title</span><input required name="title" value="%s"></label></p>', esc_attr($remote['title'] ?? ''));
-    if (!empty($remote['supports_author_edits'])) {
-        $group = site_group($site['url']);
-        $name = $remote['author_name'] ?: 'Author #' . (int) $remote['author'];
-        printf('<div data-grit-revision-author><input type="hidden" data-grit-publishing-account value="%s">',
-            esc_attr($destination));
-        outlet_author_picker($group, saved_choices()[$group] ?? [], '', [], true, 'Keep ' . $name);
-        echo '</div>';
-    } else {
-        echo '<p class="description">Update the destination Connector to change the post author.</p>';
-    }
+    revision_author_picker($destination, $site, $remote);
     echo '<p class="grit-editor-label"><label for="grit_revision_content">Destination article body</label></p>';
     inline_image_button('grit_revision_content');
     wp_editor($remote['content'] ?? '', 'grit_revision_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
@@ -480,4 +471,17 @@ function dispatch_queued_revision(int $record, string $destination): void {
     $timings['confirm'] = delivery_elapsed_ms($confirming);
     $revision['timing_ms'] = $timings + ['total' => delivery_elapsed_ms($started)];
     update_post_meta($record, $key, wp_slash($revision), $pending);
+}
+
+function revision_author_picker(string $destination, array $site, array $remote): void {
+    if (!empty($remote['supports_author_edits'])) {
+        $group = site_group($site['url']);
+        $name = $remote['author_name'] ?: 'Author #' . (int) $remote['author'];
+        printf('<div data-grit-revision-author><input type="hidden" data-grit-publishing-account value="%s">',
+            esc_attr($destination));
+        outlet_author_picker($group, saved_choices()[$group] ?? [], '', [], true, 'Keep ' . $name);
+        echo '</div>';
+    } else {
+        echo '<p class="description">Update the destination Connector to change the post author.</p>';
+    }
 }

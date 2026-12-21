@@ -86,7 +86,7 @@
         all.indeterminate = count > 0 && count < choices.length;
         get('count').textContent = count + ' selected';
         publish.disabled = edit.disabled = !count || busy || !review.hidden;
-        for (const el of review.querySelectorAll('input,select,textarea,button')) el.disabled = busy;
+        review.inert = busy;
         save.disabled = busy || !drafts.size;
         const index = [...drafts.values()].indexOf(active);
         get('prev').disabled = busy || index <= 0;
@@ -98,13 +98,29 @@
         if (e.target === all) for (const box of boxes()) box.checked = all.checked;
         if (e.target === all || e.target.matches('[data-edit-post]')) update();
     });
+    let sequence = 0;
+    function syncActive() {
+        active?.card.querySelector('.grit-body-editor').dispatchEvent(new Event('grit:sync'));
+    }
+    function dispose(draft) {
+        window.tinymce?.get(draft.card.querySelector('[data-mirror]').id)?.remove();
+    }
     function show(draft) {
+        syncActive();
         active = draft;
         for (const d of drafts.values()) {
             d.card.hidden = d !== draft;
             d.tab.setAttribute('aria-current', String(d === draft));
         }
         update();
+        if (draft.controls !== null) {
+            draft.card.querySelector('[data-bulk-controls]').innerHTML = draft.controls;
+            draft.controls = null;
+            draft.author = draft.card.querySelector('[data-grit-author-select]');
+            for (const type of ['grit:outlets-loaded', 'grit:bulk-open']) {
+                draft.card.dispatchEvent(new Event(type, {bubbles:true}));
+            }
+        }
         draft.tab.scrollIntoView({block:'nearest',inline:'nearest'});
     }
     function step(delta) {
@@ -115,6 +131,7 @@
     get('next').onclick = () => step(1);
     function close() {
         review.hidden = true;
+        for (const draft of drafts.values()) dispose(draft);
         drafts.clear();
         items.replaceChildren();
         nav.replaceChildren();
@@ -122,12 +139,14 @@
         update();
     }
     get('close').onclick = () => {
-        if (![...drafts.values()].some(d => d.title.value !== d.originalTitle || d.body.value !== d.originalBody || d.action.value || d.date.value)
+        syncActive();
+        if (![...drafts.values()].some(d => d.author?.value || d.title.value !== d.originalTitle || d.body.value !== d.originalBody || d.action.value || d.date.value)
             || confirm('Discard remaining edits?')) close();
     };
     function editor(box, data) {
         const card = document.createElement('section');
         card.hidden = true;
+        card.dataset.bulkCard = '';
         card.innerHTML = `<strong></strong>
             <div class="grit-publication-actions">
                 <label>Status<select data-action><option value="">Keep current status</option>
@@ -136,7 +155,15 @@
                 <button type="button" class="button-link" data-copy>Copy timing to all</button>
             </div>
             <label>Title<input type="text"></label>
-            <label>Article body (HTML)<textarea rows="10"></textarea></label><small role="status"></small>`;
+            <div data-bulk-controls></div>
+            <div class="grit-body-editor">
+                <div class="grit-body-modes" role="group" aria-label="Article body view" hidden>
+                    <button type="button" class="button" aria-pressed="true">Visual</button>
+                    <button type="button" class="button" aria-pressed="false">HTML</button>
+                </div>
+                <textarea aria-label="Article body (HTML)" rows="10"></textarea>
+                <div hidden><textarea aria-label="Visual article body" data-mirror id="grit_bulk_visual_${++sequence}"></textarea></div>
+            </div><small data-item-error role="status"></small>`;
         const title = card.querySelector('[type=text]'), body = card.querySelector('textarea');
         const action = card.querySelector('select'), date = card.querySelector('[type=datetime-local]');
         const tab = document.createElement('button');
@@ -145,7 +172,7 @@
         title.value = data.title;
         body.value = data.content;
         card.querySelector('strong').textContent = box.dataset.outlet;
-        const draft = {card, tab, title, body, action, date, originalTitle:title.value, originalBody:body.value, version:data.version};
+        const draft = {controls:data.controls || "", card, tab, title, body, action, date, originalTitle:title.value, originalBody:body.value, version:data.version};
         drafts.set(box, draft);
         tab.onclick = () => show(draft);
         const refresh = () => {
@@ -171,6 +198,7 @@
     }
     async function run(operation) {
         if (busy) return;
+        syncActive();
         const rows = operation === 'save' ? [...drafts.keys()] : selected();
         if (!rows.length) return;
         const scheduled = [...drafts.values()].filter(d => d.action.value === 'future');
@@ -195,7 +223,7 @@
                     const d = scheduled[result.data.index];
                     if (d) {
                         show(d);
-                        d.card.querySelector('small').textContent = result.data.message;
+                        d.card.querySelector('[data-item-error]').textContent = result.data.message;
                     }
                     throw new Error(result.data.message || 'Check the schedule.');
                 }
@@ -231,6 +259,7 @@
                 expected:bar.dataset.listStatus,account:box.dataset.destination,id:box.dataset.editPost,status,date});
             if (draft) {
                 body.set('version',draft.version);
+                if (draft.author?.value) body.set('author',draft.author.value);
                 if (draft.title.value !== draft.originalTitle) body.set('title',draft.title.value);
                 if (draft.body.value !== draft.originalBody) body.set('content',draft.body.value);
             }
@@ -245,6 +274,8 @@
                 }
                 box.checked = false;
                 if (draft) {
+                    dispose(draft);
+                    if (active === draft) active = null;
                     draft.card.remove();
                     draft.tab.remove();
                     drafts.delete(box);
@@ -268,7 +299,7 @@
                 note.textContent = error.message;
                 if (draft) {
                     draft.tab.lastChild.textContent = box.dataset.outlet + ' · Needs review';
-                    draft.card.querySelector('small').textContent = error.message;
+                    draft.card.querySelector('[data-item-error]').textContent = error.message;
                 }
             }
         }

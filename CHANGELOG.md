@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7
+
+- Review Pending and Drafts with the submission visual editor, HTML switch, featured image preview and searchable author selection per outlet. Load previews and editors as articles open.
+
 ## 1.0.6
 
 - Set a separate status and Eastern schedule per article in Pending and Drafts. Navigate selected articles like the submission review and optionally copy timing to all.

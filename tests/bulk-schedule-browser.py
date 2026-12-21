@@ -1,4 +1,4 @@
-"""Run with the directory of local HTML fixtures rendered by stability.php as argument."""
+"""Run with the directory of local HTML fixtures rendered by stability.php as argument. Optionally pass the local WordPress TinyMCE directory second."""
 from pathlib import Path
 from shutil import which
 import sys
@@ -16,6 +16,11 @@ with sync_playwright() as p:
     for tab,w in [('drafts',360),('pending',1280)]:
         page.set_viewport_size({'width':w,'height':850})
         page.set_content('<meta name="viewport" content="width=device-width, initial-scale=1">' + (renders / (tab + '.html')).read_text())
+        if len(sys.argv)>2:
+            base='https://fixture.test/tinymce/'
+            page.route(base+'**', lambda r:r.fulfill(path=Path(sys.argv[2])/r.request.url[len(base):].split('?')[0]))
+            page.add_script_tag(url=base+'tinymce.min.js')
+            page.evaluate("window.wp={editor:{getDefaultSettings:()=>({tinymce:{skin:false,content_css:false}})}}")
         page.add_style_tag(path=assets / 'dashboard.css')
         page.evaluate("""()=>{
         const dir=document.querySelector('[data-grit-pending-outlets]');
@@ -26,7 +31,13 @@ with sync_playwright() as p:
       const a=body.get('account');
       return {ok:true,json: async()=>({success:true,data:{count:1,html:'<ul><li class="grit-result-row"><div class="grit-result-main"><label><input type="checkbox" hidden data-edit-post="5" data-destination="'+a+'" data-outlet="My Site"> Article</label></div><div class="grit-result-side">Edit</div></li></ul>'}})};
     }
-    if(body.get('operation')==='load')return {json:async()=>({success:true,data:{title:'Article',content:'<p>Body</p>',version:'snapshot'}})};
+    if(body.get('action')==='grit_featured_media')return {json:async()=>({success:true,data:{image:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}})};
+    const controls=`<figure class="grit-featured-preview" data-media="5"><span role="status"></span></figure>
+      <div data-grit-revision-author><input hidden data-grit-publishing-account>
+      <div data-grit-author-search hidden><input type="search" data-grit-author-query><input hidden data-grit-author-label>
+      <div data-grit-author-results hidden><small data-grit-author-status></small><div data-grit-author-options></div></div></div>
+      <div data-grit-author-fallback><select data-grit-author-select><option value="">Keep current</option><option data-name="Jane" value="9">Jane</option></select></div></div>`;
+    if(body.get('operation')==='load')return {json:async()=>({success:true,data:{controls,title:'Article',content:'<p>Body</p>',version:'snapshot'}})};
     if(body.get('operation')==='validate'){
         window.dates=JSON.parse(body.get('dates'));
         return {json:async()=>dates.includes('2030-03-10T02:30') ? {success:false,data:{index:1,message:'Invalid Eastern time'}}:{success:true}};
@@ -35,7 +46,8 @@ with sync_playwright() as p:
     return {json:async()=>calls.length===2?{success:false,data:'Stale edit'}:{success:true,data:{status:body.get('status'),message:'Confirmed'}}};
         }
     }""")
-        page.add_script_tag(path=assets / 'pending.js')
+        for script in ['body-editor.js','author-search.js','featured-preview.js','pending.js']:
+            page.add_script_tag(path=assets / script)
         boxes=page.locator('[data-edit-post]')
         assert boxes.count()==19
         page.locator('[data-all]').check()
@@ -46,8 +58,17 @@ with sync_playwright() as p:
         page.locator('[data-edit]').click()
         card=page.locator('[data-items] section:visible')
         card.locator('[type=text]').fill('A new title')
-        card.locator('textarea').fill('New copy')
-        card.locator('select').select_option('future')
+        card.locator('.grit-featured-preview img').wait_for()
+        card.locator('[data-grit-author-query]').click()
+        card.get_by_role('button',name='Jane').click()
+        if len(sys.argv)>2:
+            card.frame_locator('iframe').locator('body').fill('New copy')
+            card.get_by_role('button',name='HTML').click()
+            assert 'New copy' in card.locator('textarea:visible').input_value()
+            card.get_by_role('button',name='Visual').click()
+        else:
+            card.locator('textarea:visible').fill('New copy')
+        card.locator('[data-action]').select_option('future')
         card.locator('[data-when] input').fill('2099-07-01T18:00')
         card.locator('[data-copy]').click()
         page.locator('[data-next]').click()
@@ -55,17 +76,18 @@ with sync_playwright() as p:
         card.locator('[data-when] input').fill('2030-03-10T02:30')
         page.locator('[data-save]').click()
         assert page.evaluate("calls.length===0")
-        assert card.locator('small').text_content()=='Invalid Eastern time'
+        assert card.locator('[data-item-error]').text_content()=='Invalid Eastern time'
         card.locator('[data-when] input').fill('2099-12-02T09:15')
         page.locator('[data-prev]').click()
         assert card.locator('[data-when] input').input_value()=='2099-07-01T18:00'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.locator('[data-save]').click()
         assert page.locator('[data-items] section').count()==1
-        assert page.evaluate("calls[0].content==='New copy' && calls[0].account!==calls[1].account && calls[0].date==='2099-07-01T18:00' && calls[1].date==='2099-12-02T09:15'")
+        assert page.evaluate("calls[0].content.includes('New copy') && calls[0].author==='9' && !calls[1].author && !calls[1].content && calls[0].account!==calls[1].account && calls[0].date==='2099-07-01T18:00' && calls[1].date==='2099-12-02T09:15'")
         assert card.locator('[data-when] input').input_value()=='2099-12-02T09:15'
         page.locator('[data-save]').click()
         assert page.evaluate("calls.length===3 && calls[2].account===calls[1].account && calls[2].date===calls[1].date")
+        assert page.evaluate('!window.tinymce || !tinymce.editors.length')
         assert not errors,errors
         print('PASS',tab,w)
     browser.close()

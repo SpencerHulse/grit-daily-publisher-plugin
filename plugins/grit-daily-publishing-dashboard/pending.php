@@ -21,6 +21,7 @@ function pending_articles_screen(string $status = 'pending'): void {
         echo '<p>Connect a WordPress destination in Settings to review its posts.</p></section>';
         return;
     }
+    wp_enqueue_editor();
     printf('<form method="get" action="%s"><input type="hidden" name="page" value="%s"><input type="hidden" name="tab" value="%s">',
         esc_url(admin_url('admin.php')), esc_attr(PAGE), $drafts ? 'drafts' : 'pending');
     echo '<p class="grit-field"><label><span>Destination account</span><select name="destination" required><option value="">Choose an outlet</option>';
@@ -40,7 +41,7 @@ function pending_articles_screen(string $status = 'pending'): void {
         <button type="button" class="button button-primary" data-publish disabled>Publish selected</button>
         <span role="status" data-progress></span>
         <div data-review hidden>
-            <p>Choose a status and Eastern time for each article. Only changed titles and bodies will be sent.</p>
+            <p>Review each article’s featured image, author and body. Choose a status and Eastern time for each article.</p>
             <div class="grit-review-workspace">
                 <nav class="grit-review-list" aria-label="Selected articles" data-articles></nav>
                 <div data-items></div>
@@ -192,7 +193,12 @@ function editorial_item(string $account, int $id, string $expected, string $oper
         ($operation === 'save' && !hash_equals($version, input('version')))) {
         return new \WP_Error('grit_changed', 'Post changed. Refresh and review it before continuing.');
     }
-    if ($operation === 'load') return array_intersect_key($remote, array_flip(['title','content','version']));
+    if ($operation === 'load') {
+        ob_start();
+        featured_preview(0, $account, absint($remote['featured_media'] ?? 0));
+        revision_author_picker($account, $site, $remote);
+        return ['controls' => ob_get_clean()] + array_intersect_key($remote, array_flip(['title','content','version']));
+    }
     $status = $operation === 'publish' ? 'publish' : input('status');
     if (!in_array($status, ['', 'publish', 'future'], true) || ($status && empty($remote['supports_status_edits']))) {
         return new \WP_Error('grit_status', 'Check the selected status and update the outlet connector.');
@@ -200,6 +206,14 @@ function editorial_item(string $account, int $id, string $expected, string $oper
     $post = $status ? status_fields($status, input('date')) : [];
     if (is_wp_error($post)) return $post;
     if ($operation === 'save') {
+        $author = input('author');
+        if ($author !== '') {
+            if (empty($remote['supports_author_edits']) ||
+                !filter_var($author, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])) {
+                return new \WP_Error('grit_author', 'Choose an author from this outlet and check its connector version.');
+            }
+            $post['author'] = (int) $author;
+        }
         if (isset($_POST['title'])) {
             $post['title'] = sanitize_text_field(input('title'));
             if ($post['title'] === '') return new \WP_Error('grit_empty', 'Enter a title.');

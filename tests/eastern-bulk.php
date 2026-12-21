@@ -36,17 +36,27 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         $check($job['post']['date_gmt']==='2020-07-01T12:00:00','Eastern backdate');
         $job = delivery_job($site,sheet_timing('2020-07-01',2),'Test','Body',stored_utc:true);
         $check($job['post']['date_gmt']==='2020-07-01T12:00:00','Campaign shifted');
+        $author = wp_insert_user(['user_login'=>uniqid('editorial'), 'user_pass'=>wp_generate_password(), 'role'=>'author']);
+        $check(is_int($author), 'Cannot create test author');
         foreach (['pending','draft'] as $status) {
             foreach (['publish','future',''] as $target) {
                 $ids[] = $id = wp_insert_post(['post_type'=>'post','post_status'=>$status,'post_title'=>'Original','post_content'=>'Original body']);
                 $read = editorial_item('fixture',$id,$status,'load');
                 $check(is_array($read), 'Load failed');
                 $_POST=['version'=>$read['version'],'status'=>$target,'date'=>'2099-07-12T23:30','title'=>'Changed','content'=>'<p>Changed body</p>'];
+                $check(str_contains($read['controls'], 'data-grit-author-select') &&
+                    str_contains($read['controls'], 'grit-featured-preview'), 'Missing review controls');
+                if ($target !== 'publish') {
+                    $_POST['author'] = '-1';
+                    $check(is_wp_error(editorial_item('fixture',$id,$status,'save')), 'Invalid author accepted');
+                    $_POST['author'] = (string) $author;
+                }
                 $result = editorial_item('fixture',$id,$status,$target==='publish'?'publish':'save');
                 $check(!is_wp_error($result),is_wp_error($result)?$result->get_error_message():'');
                 $check(get_post_status($id)===($target?:$status), 'Incorrect delivery status');
                 $check(get_post($id)->post_title===($target==='publish'?'Original':'Changed'),'Title');
                 $check(get_post($id)->post_content===($target==='publish'?'Original body':'<p>Changed body</p>'),'Body');
+                if ($target!=='publish') $check((int) get_post($id)->post_author===$author,'Incorrect author');
                 if ($target==='future') $check(get_post($id)->post_date_gmt==='2099-07-13 03:30:00','Schedule');
                 $check(is_wp_error(editorial_item('fixture',$id,$status,'save')), 'Stale item accepted');
             }
@@ -60,6 +70,10 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
                 wp_delete_post($record,true);
             }
             wp_delete_post($id,true);
+        }
+        if (is_int($author ?? null)) {
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($author);
         }
         remove_filter('pre_http_request',$loop,10);
         remove_filter('pre_option_grit_sites',$accounts);
