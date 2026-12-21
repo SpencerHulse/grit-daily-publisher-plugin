@@ -22,6 +22,7 @@ function pending_articles_screen(string $status = 'pending'): void {
         return;
     }
     wp_enqueue_editor();
+    if ($drafts) echo '<div class="grit-draft-toolbar">';
     printf('<form method="get" action="%s"><input type="hidden" name="page" value="%s"><input type="hidden" name="tab" value="%s">',
         esc_url(admin_url('admin.php')), esc_attr(PAGE), $drafts ? 'drafts' : 'pending');
     echo '<p class="grit-field"><label><span>Destination account</span><select name="destination" required><option value="">Choose an outlet</option>';
@@ -34,6 +35,9 @@ function pending_articles_screen(string $status = 'pending'): void {
         }
     }
     echo '</select></label></p><button type="submit" class="button button-primary">' . ($drafts ? 'Show drafts' : 'Show pending articles') . '</button></form>';
+    if ($drafts) echo '<label hidden data-draft-filter>Search loaded drafts
+        <input type="search" placeholder="Title, author, tag or outlet" autocomplete="off"></label>
+        <small role="status" data-filter-count></small></div>';
     printf('<div class="grit-bulk" data-list-status="%s" data-nonce="%s" hidden>
         <label><input type="checkbox" data-all> Select all shown</label>
         <strong data-count>0 selected</strong>
@@ -85,12 +89,28 @@ function load_pending_outlet(): void {
     wp_send_json_success(['html' => ob_get_clean(), 'count' => $count]);
 }
 
+function draft_details(array $post): string {
+    $author = sanitize_text_field($post['author_name'] ?? '') ?: 'Unknown author';
+    $modified = !empty($post['modified_gmt']) ? strtotime($post['modified_gmt'] . ' UTC') : false;
+    $date = $modified && $modified > 0 ? 'Edited ' . wp_date('M j, Y · g:i a', $modified, eastern_zone()) . ' ET' : 'Date unavailable';
+    $tags = array_map('sanitize_text_field', (array) ($post['tag_names'] ?? []));
+    return $author . ' · ' . $date . ' · ' . ($tags ? 'Tags: ' . implode(', ', $tags) : 'No tags');
+}
+
 function pending_outlet_posts(string $destination, array $site, int $page, bool $all = false, string $status = 'pending'): ?int {
     $size = 20;
-    $posts = request($site, 'posts', query: [
-        'status' => $status, 'context' => 'edit', 'per_page' => $size + 1, 'offset' => ($page - 1) * $size,
-        'orderby' => 'id', 'order' => 'desc', '_fields' => 'id,title,modified_gmt',
-    ], namespace: 'wp/v2', timeout: $all ? 8 : 25);
+    $offset = ($page - 1) * $size;
+    $timeout = $all ? 8 : 25;
+    $posts = $status === 'draft' ? request($site, 'drafts', query: ['offset'=>$offset], timeout: $timeout) : null;
+    if ($posts === null || (is_wp_error($posts) && $posts->get_error_code() === 'rest_no_route')) {
+        $posts = request($site, 'posts', query: [
+            'status' => $status, 'context' => 'edit', 'per_page' => $size + 1, 'offset' => $offset,
+            'orderby' => $status === 'draft' ? 'modified' : 'id', 'order' => 'desc', '_fields' => 'id,title.raw,modified_gmt',
+        ], namespace: 'wp/v2', timeout: $timeout);
+        if ($status === 'draft' && is_array($posts) && $posts) {
+            echo '<p class="description">Update Connector to 0.8.76 for author and tag names.</p>';
+        }
+    }
     if (is_wp_error($posts) || !is_array($posts) || !array_is_list($posts)) {
         echo '<p>' . esc_html(is_wp_error($posts) ? $posts->get_error_message() : 'The destination did not return a list of posts.') . '</p>';
         return null;
@@ -99,7 +119,7 @@ function pending_outlet_posts(string $destination, array $site, int $page, bool 
     if (!$posts) {
         echo '<p>' . ($status === 'draft' ? 'No drafts' : 'No pending articles') . ' on this page.</p>';
     } else {
-        echo '<ul class="grit-result-list">';
+        echo $status === 'draft' ? '<ul class="grit-result-list grit-draft-list">' : '<ul class="grit-result-list">';
         foreach (array_slice($posts, 0, $size) as $post) {
             $id = absint($post['id'] ?? 0);
             if (!$id) {
@@ -107,12 +127,14 @@ function pending_outlet_posts(string $destination, array $site, int $page, bool 
             }
             $title = sanitize_text_field($post['title']['raw'] ?? '') ?: 'Post #' . $id;
             $modified = !empty($post['modified_gmt']) ? strtotime($post['modified_gmt'] . ' UTC') : false;
+            $details = $status === 'draft' && isset($post['tag_names']) ? draft_details($post) :
+                ($modified ? 'Edited ' . wp_date(get_option('date_format'), $modified) : $site['label']);
             $url = add_query_arg(['action' => 'grit_open_pending', 'destination' => $destination, 'post_id' => $id,
                 'list_status' => $status, 'pending_page' => $page, 'pending_scope' => $all ? 'all-outlets' : ''], admin_url('admin-post.php'));
             printf('<li class="grit-result-row"><div class="grit-result-main"><h3><label><input type="checkbox" hidden data-edit-post="%d" data-destination="%s" data-outlet="%s"> %s</label></h3><small>%s</small></div>
                 <div class="grit-result-side"><span class="grit-status" data-state="%s">%s</span>
                 <div class="grit-result-actions"><a class="button" href="%s">%s</a>',
-                $id, esc_attr($destination), esc_attr($site['label']), esc_html($title), esc_html($modified ? 'Edited ' . wp_date(get_option('date_format'), $modified) : $site['label']),
+                $id, esc_attr($destination), esc_attr($site['label']), esc_html($title), esc_html($details),
                 $status === 'draft' ? 'draft' : 'pending-review', $status === 'draft' ? 'Draft' : 'Pending review',
                 esc_url(wp_nonce_url($url, 'grit_open_pending_' . $destination . '_' . $id)),
                 $status === 'draft' ? 'Edit' : 'Edit and resend');
@@ -121,6 +143,7 @@ function pending_outlet_posts(string $destination, array $site, int $page, bool 
         }
         echo '</ul>';
     }
+    if ($page === 1 && count($posts) <= $size) return count($posts);
     echo '<nav class="grit-publication-actions" aria-label="Article pages">';
     if ($page > 1) {
         printf('<a class="button" href="%s">Previous page</a>', esc_url(pending_articles_url($destination, $page - 1, $status)));
@@ -247,6 +270,6 @@ function editorial_item(string $account, int $id, string $expected, string $oper
         'url'=>esc_url_raw($updated['apple_news_url'] ?? '', ['https']),
         'record'=>$record, 'destination'=>$account, 'nonce'=>wp_create_nonce('grit_refresh_publication'),
     ] : null;
-    return ['apple'=>$apple, 'message'=>['publish'=>'Published','future'=>'Scheduled','draft'=>'Saved as draft','pending'=>'Pending review',''=>'Saved'][$status],
+    return ['draft_details'=>$updated['draft_details'] ?? '', 'apple'=>$apple, 'message'=>['publish'=>'Published','future'=>'Scheduled','draft'=>'Saved as draft','pending'=>'Pending review',''=>'Saved'][$status],
         'status'=>$updated['remote_status'], 'link'=>$status === 'publish' ? $updated['link'] : ''];
 }

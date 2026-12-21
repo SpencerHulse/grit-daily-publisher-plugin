@@ -29,7 +29,9 @@ with sync_playwright() as p:
         window.fetch=async(url,{body})=>{
     if(body.get('action')==='grit_pending_outlet'){
       const a=body.get('account');
-      return {ok:true,json: async()=>({success:true,data:{count:1,html:'<ul><li class="grit-result-row"><div class="grit-result-main"><label><input type="checkbox" hidden data-edit-post="5" data-destination="'+a+'" data-outlet="My Site"> Article</label></div><div class="grit-result-side">Edit</div></li></ul>'}})};
+      const author=window.firstDraft?'Sam':'Zoë';
+      window.firstDraft=true;
+      return {ok:true,json: async()=>({success:true,data:{count:1,html:'<ul class="grit-draft-list"><li class="grit-result-row"><div class="grit-result-main"><label><input type="checkbox" hidden data-edit-post="5" data-destination="'+a+'" data-outlet="My Site"> Article</label><small>'+author+' · Edited yesterday · News</small></div><div class="grit-result-side">Edit</div></li></ul>'}})};
     }
     if(body.get('action')==='grit_refresh_publication')return {json:async()=>({success:true,data:{apple_news_url:'https://apple.news/delayed'}})};
     if(body.get('action')==='grit_featured_media')return {json:async()=>({success:true,data:{image:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}})};
@@ -64,6 +66,17 @@ with sync_playwright() as p:
             page.add_script_tag(path=assets / script)
         boxes=page.locator('[data-edit-post]')
         assert boxes.count()==19
+        if tab=='drafts':
+            search=page.locator('[data-draft-filter] input')
+            boxes.nth(1).check()
+            search.fill('zoe')
+            assert page.locator('[data-edit-post]:visible').count()==1
+            assert page.locator('[data-edit-post]:checked').count()==0
+            page.locator('[data-all]').check()
+            assert page.locator('[data-edit-post]:checked').count()==1
+            search.fill('no matches here')
+            assert page.locator('[data-publish]').is_disabled()
+            search.fill('')
         page.locator('[data-all]').check()
         assert page.locator('[data-edit-post]:checked').count()==19
         page.locator('[data-all]').uncheck()

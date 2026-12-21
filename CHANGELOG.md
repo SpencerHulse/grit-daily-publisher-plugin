@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.12
+
+- Compact Drafts rows show the author, last edit in Eastern time and tags. Search loaded drafts locally and select visible matches.
+- Connector 0.8.76 batches author and tag lookups for each draft page and skips totals and rendered content. Older connectors retain the basic list.
+
 ## 1.0.11
 
 - Edit by URL and Edit and resend share metadata, credit, image, preview, saved add-in and timing controls with bulk review. Existing posts retain their inline image uploader and version checks.

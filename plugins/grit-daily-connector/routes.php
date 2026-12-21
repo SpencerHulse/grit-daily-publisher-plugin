@@ -3,6 +3,11 @@ namespace GritDailyConnector;
 
 defined('ABSPATH') || exit;
 
+connector_route('/drafts', [
+    'methods' => 'GET',
+    'permission_callback' => __NAMESPACE__ . '\require_admin',
+    'callback' => __NAMESPACE__ . '\draft_list',
+]);
 connector_route('/authors/directory', [
     'methods' => 'GET',
     'permission_callback' => __NAMESPACE__ . '\can_manage_authors',

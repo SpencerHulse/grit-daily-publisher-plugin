@@ -31,8 +31,8 @@
                 const {html, count} = payload.data;
                 if (count === null || count > 0) {
                     result.innerHTML = html;
-                    result.dispatchEvent(new Event("grit:posts", {bubbles:true}));
                     result.closest('section').hidden = false;
+                    result.dispatchEvent(new Event("grit:posts", {bubbles:true}));
                 }
                 if (count === null) failures++;
                 if (count > 0) withPosts++;
@@ -71,12 +71,38 @@
     const all = get('all'), edit = get('edit'), publish = get('publish'), progress = get('progress');
     const review = get('review'), items = get('items'), save = get('save'), nav = get('articles');
     let active;
-    const boxes = () => [...panel.querySelectorAll('[data-edit-post]')];
+    const filter = panel.querySelector('[data-draft-filter] input');
+    const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+    const boxes = () => [...panel.querySelectorAll('[data-edit-post]')].filter(box => !box.closest('li').hidden);
+    function filterDrafts() {
+        if (!filter) return;
+        const term = normalize(filter.value.trim());
+        const rows = panel.querySelectorAll('.grit-draft-list .grit-result-row');
+        let matches = 0;
+        for (const row of rows) {
+            const box = row.querySelector('[data-edit-post]');
+            if (!box) continue;
+            const hide = !!term && !normalize(box.dataset.outlet + ' ' + row.querySelector('.grit-result-main').textContent).includes(term);
+            row.hidden = hide;
+            if (hide) box.checked = false;
+            else matches++;
+        }
+        for (const list of panel.querySelectorAll('[data-account] .grit-draft-list')) {
+            list.closest('section').hidden = !list.querySelector('li:not([hidden])');
+        }
+        panel.querySelector('[data-filter-count]').textContent = matches + (matches === 1 ? ' draft' : ' drafts') + (term ? ' matched' : ' loaded');
+    }
+    if (filter) {
+        filter.closest('label').hidden = false;
+        filter.addEventListener('input', () => { filterDrafts(); update(); });
+        filterDrafts();
+    }
     const selected = () => boxes().filter(box => box.checked);
     let busy = false;
     const drafts = new Map();
     function update() {
-        const choices = boxes(), count = selected().length;
+        const choices = boxes(), count = choices.filter(box => box.checked).length;
+        if (filter) filter.disabled = busy || !review.hidden;
         for (const box of choices) {
             box.hidden = false;
             box.disabled = busy || !review.hidden;
@@ -93,7 +119,7 @@
         get('next').disabled = busy || index < 0 || index === drafts.size - 1;
         save.textContent = 'Apply changes (' + drafts.size + ')';
     }
-    panel.addEventListener('grit:posts', update);
+    panel.addEventListener('grit:posts', () => { filterDrafts(); update(); });
     panel.addEventListener('change', e => {
         if (e.target === all) for (const box of boxes()) box.checked = all.checked;
         if (e.target === all || e.target.matches('[data-edit-post]')) update();
@@ -312,7 +338,10 @@
                     draft.card.remove();
                     draft.tab.remove();
                     drafts.delete(box);
-                    if (data.status === bar.dataset.listStatus) box.parentElement.lastChild.textContent = ' ' + draft.title.value;
+                    if (data.status === bar.dataset.listStatus) {
+                        box.parentElement.lastChild.textContent = ' ' + draft.title.value;
+                        if (data.status === 'draft' && data.draft_details) row.querySelector('.grit-result-main small').textContent = data.draft_details;
+                    }
                 }
                 note.textContent = data.message + (timed(status) ? ' · ' + date.replace('T',' ') + ' ET' : '');
                 if (data.status !== bar.dataset.listStatus) {
@@ -341,6 +370,7 @@
         review.hidden = !drafts.size;
         progress.dataset.state = errors ? 'attention' : 'current';
         progress.textContent = (done-errors) + (operation === 'load' ? ' loaded' : ' confirmed') + (errors ? ' · ' + errors + ' need review' : '');
+        filterDrafts();
         if (review.hidden) close();
         else show(drafts.values().next().value);
     }

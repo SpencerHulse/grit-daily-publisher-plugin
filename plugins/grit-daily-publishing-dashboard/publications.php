@@ -26,6 +26,9 @@ function record_remote_post(array $job, array $site, array $post): array {
         $job['remote_version'] = $post['version'];
     }
     $job['remote_status'] = sanitize_key($post['status'] ?? '');
+    if ($job['remote_status'] === 'draft' && isset($post['tag_names'], $post['modified_gmt'])) {
+        $job['draft_details'] = draft_details($post);
+    }
     $job['detail'] = 'Post #' . $job['remote_id'] . ' (' . $job['remote_status'] . ')';
     $requested = $job['post']['status'] ?? '';
     unset($job['status_error']);
