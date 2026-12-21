@@ -15,7 +15,7 @@ with sync_playwright() as p:
     page.set_content('<div class="grit-dashboard">'+Path(sys.argv[1]).read_text()+'</div>')
     page.add_style_tag(path=assets/'dashboard.css')
     page.evaluate("window.fetch=async()=>({json:async()=>({success:false})})")
-    for script in ['inline-media.js','featured-preview.js','author-search.js','revision-tools.js']:
+    for script in ['inline-media.js','featured-preview.js','author-search.js','embeds.js','revision-tools.js']:
         page.add_script_tag(path=assets/script)
     def data():
         return page.evaluate("Object.fromEntries(new FormData(document.querySelector('.grit-revision').closest('form')))")

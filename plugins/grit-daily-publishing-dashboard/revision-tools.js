@@ -130,7 +130,7 @@
     function preview(draft) {
         const dialog = document.createElement('dialog');
         dialog.className = 'grit-preview';
-        dialog.innerHTML = '<div class="grit-preview-header"><h2>Article preview</h2><button type="button" class="button">Close preview</button></div><iframe sandbox title="Article preview" referrerpolicy="no-referrer"></iframe>';
+        dialog.innerHTML = '<div class="grit-preview-header"><h2>Article preview</h2><button type="button" class="button">Close preview</button></div><iframe sandbox="allow-same-origin" title="Article preview" referrerpolicy="no-referrer"></iframe>';
         const escape = text => {
             const span = document.createElement('span');
             span.textContent = text;
@@ -140,7 +140,11 @@
         const credit = draft.image.files.length ? escape(draft.caption.value) :
             draft.card.querySelector('[data-meta=featured_credit]')?.value || '';
         const body = draft.body.value.replace(/\[caption\b[^\]]*\]([\s\S]*?)\[\/caption\]/gi, '<figure>$1</figure>');
-        dialog.querySelector('iframe').srcdoc = `<!doctype html><meta charset="utf-8">
+        const frame = dialog.querySelector('iframe');
+        frame.onload = () => {
+            if (dialog.open) window.gritPreviewMedia(frame);
+        };
+        frame.srcdoc = `<!doctype html><meta charset="utf-8">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             <meta name="referrer" content="no-referrer"><style>
             body{margin:24px auto;padding:0 18px;max-width:720px;overflow-wrap:anywhere;color:#172638;font:17px/1.65 Georgia,serif}

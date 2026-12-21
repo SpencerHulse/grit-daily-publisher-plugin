@@ -162,6 +162,7 @@
                         });
                         (picture.closest('a') || picture).after(box);
                     }
+                    window.gritPreviewMedia(frame);
                 };
                 frame.srcdoc = `<!doctype html><html lang="en"><head><meta charset="utf-8">
                     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">

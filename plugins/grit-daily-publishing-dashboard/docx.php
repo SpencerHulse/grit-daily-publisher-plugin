@@ -231,7 +231,7 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
             $previous_image = $paragraph_image + ['parent' => $paragraph->parentNode];
             $paragraph_image = null;
         }
-        if ($capture_captions && $previous_image && !$paragraph_image && $plain !== '' &&
+        if ($capture_captions && $previous_image && !$paragraph_image && $plain !== '' && !media_link($plain) &&
             (!$caption_mode || $previous_image['parent']->isSameNode($paragraph->parentNode))) {
             $explicit = strcasecmp($style, 'Caption') === 0;
             $credit = preg_match('/^(?:(?:image|photo|picture) (?:credit(?:s)?|courtesy|source)|credit(?:s)?|source)\s*:|^courtesy of\b/iu', $plain);

@@ -27,12 +27,29 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
     add_filter('pre_http_request',$loop,10,3);
     add_filter('pre_option_grit_sites',$accounts);
     add_action('add_attachment',$capture);
+    $mock = static fn($result, $url) => $url === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+            ? '<iframe title="fixture video"></iframe>' : $result;
+    add_filter('pre_oembed_result', $mock, 10, 2);
     $token = wp_generate_uuid4();
     $id = $remote = $author = 0;
     try {
         $author = wp_insert_user(['user_login'=>'fixture-'.substr($token,0,8),'user_pass'=>wp_generate_password(36),'role'=>'author']);
         $check(is_int($author),'Author fixture failed');
-        $id = store_google_document(['id'=>$token], file_get_contents(GRIT_TEST_DOCX), false);
+        // Simulate a Google Docs export with a linked URL in a document.
+        $tmp = wp_tempnam('embed.docx');
+        copy(GRIT_TEST_DOCX, $tmp);
+        $zip = new \ZipArchive();
+        $zip->open($tmp);
+        $xml = $zip->getFromName('word/document.xml');
+        $link = 'https://youtu.be/dQw4w9WgXcQ?si=share';
+        $paragraph = '<w:p><w:hyperlink r:id="gritVideo"><w:r><w:t>'.$link.'</w:t></w:r></w:hyperlink></w:p>';
+        $zip->addFromString('word/document.xml', str_replace('</w:body>', $paragraph.'</w:body>', $xml));
+        $rels = 'word/_rels/document.xml.rels';
+        $rel = '<Relationship Id="gritVideo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://www.google.com/url?q='.rawurlencode($link).'" TargetMode="External"/>';
+        $zip->addFromString($rels, str_replace('</Relationships>', $rel.'</Relationships>', $zip->getFromName($rels)));
+        $zip->close();
+        $id = store_google_document(['id'=>$token], file_get_contents($tmp), false);
+        unlink($tmp);
         $check(is_int($id),'Import failed');
         $fields = ['title'=>'Round trip', 'body'=>get_post($id)->post_content,'closing'=>'Subscribe now','publication_log'=>'1',
             'destinations'=>[$group=>['account'=>'fixture','include'=>'1','status'=>'pending']]];
@@ -44,12 +61,24 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
         $remote = $job['remote_id'] ?? 0;
         $check($remote && get_post_status($remote)==='pending', $job['detail']);
         $check(get_post_thumbnail_id($remote) && str_contains(get_post($remote)->post_content,'Subscribe now'), 'Image or closing missing');
+        $embed = '[embed]https://www.youtube.com/watch?v=dQw4w9WgXcQ[/embed]';
+        $check(str_contains(get_post($remote)->post_content, $embed), 'Google Docs batch embed missing');
+        $GLOBALS['wp_embed']->post_ID = $remote;
+        $rendered = $GLOBALS['wp_embed']->run_shortcode(get_post($remote)->post_content);
+        $GLOBALS['wp_embed']->post_ID = 0;
+        $check(str_contains($rendered, 'fixture video'), 'WordPress did not render the player');
+        $keep = '<p>Watch '.$link.'</p><p><a href="'.$link.'">Watch now</a></p><pre><p>'.$link.'</p></pre><p>https://youtube.com.invalid/watch?v=dQw4w9WgXcQ</p>';
+        $check(article_embeds($keep)===$keep && article_embeds($embed)===$embed,'Unexpected conversion');
+        foreach (['https://vimeo.com/123456','https://soundcloud.com/artist/song','https://open.spotify.com/episode/0123456789012345678901'] as $media) {
+            $check(trim(article_embeds(normalize_article($media)))==='[embed]'.$media.'[/embed]', 'Missing embed '.$media);
+        }
         $check(!single_value($id,'_grit_log_row_fixture'),'Pending article leaked');
-        $_POST = ['confirm'=>'1','title'=>'Edited headline','replace_body'=>'1','content'=>'<p>Updated text</p>','author'=>(string)$author,'status'=>'publish'];
+        $_POST = ['confirm'=>'1','title'=>'Edited headline','replace_body'=>'1','content'=>'<p>Updated text</p><p>https://vimeo.com/123456</p>','author'=>(string)$author,'status'=>'publish'];
         $saved = store_revision($id,'fixture',$job['remote_version'],false,false);
         $check(!is_wp_error($saved),is_wp_error($saved)?$saved->get_error_message():'Save failed');
         dispatch_revision($id,'fixture');
         $post = get_post($remote);
+        $check(str_contains($post->post_content,'[embed]https://vimeo.com/123456[/embed]'),'Edit embed missing');
         $check($post->post_status==='publish' && (int)$post->post_author===$author && str_contains($post->post_content,'Updated text'),'Edit or publish failed');
         $check(single_value($id,'_grit_log_row_fixture')[0]==='Edited headline','Wrong log headline');
         $check(count(get_post_meta($id,'_grit_event')) >= 4, 'Missing activity');
@@ -62,7 +91,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
         $check(!single_value($id,'_grit_log_row_fixture'),'Campaign leaked');
         $check(recover_log_rows($cards) === 1 && recover_log_rows($cards) === 0, 'Recovery count');
         $check(single_value($id,'_grit_log_row_fixture')[0] === 'Edited headline','Recovery missing');
-        echo "PASS local WP REST round trip · document, featured image, pending, edit author and body, publish, log\n";
+        echo "PASS local WP REST round trip · document, embeds, featured image, pending, edit author and body, publish, log\n";
     } finally {
         wp_clear_scheduled_hook('grit_dispatch_revision',[$id,'fixture']);
         wp_clear_scheduled_hook(PACED_HOOK,[$token]);
@@ -72,6 +101,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
         if ($remote) wp_delete_post($remote,true);
         if (is_int($id) && $id) wp_delete_post($id,true);
         if (is_int($author) && $author) wp_delete_user($author);
+        remove_filter('pre_oembed_result', $mock, 10);
         remove_filter('pre_http_request',$loop,10);
         remove_filter('pre_option_grit_sites',$accounts);
         remove_action('add_attachment',$capture);

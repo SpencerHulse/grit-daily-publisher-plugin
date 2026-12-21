@@ -62,8 +62,9 @@ add_action('admin_menu', static function () {
             if (($_GET['tab'] ?? '') === 'calendar') {
                 wp_enqueue_script('grit-calendar', plugins_url('calendar.js', PLUGIN_FILE), [], '1.0.5', true);
             }
+            wp_register_script('grit-embeds', plugins_url('embeds.js', PLUGIN_FILE), [], '1.0.16', true);
             if (in_array($tab, ['pending', 'drafts', 'edit'], true)) {
-                wp_enqueue_script('grit-revision-tools', plugins_url('revision-tools.js', PLUGIN_FILE), [], '1.0.11', true);
+                wp_enqueue_script('grit-revision-tools', plugins_url('revision-tools.js', PLUGIN_FILE), ['grit-embeds'], '1.0.16', true);
             }
             if (in_array($_GET['tab'] ?? '', ['pending', 'drafts'], true)) {
                 wp_enqueue_script('grit-pending', plugins_url('pending.js', PLUGIN_FILE), ['grit-revision-tools'], '1.0.15', true);
@@ -76,7 +77,7 @@ add_action('admin_menu', static function () {
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', PLUGIN_FILE), [], '0.8.45', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), [], '1.0.2', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), ['grit-embeds'], '1.0.16', true);
                 wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(saved_add_ins(), JSON_HEX_TAG) . ';', 'before');
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', PLUGIN_FILE), ['grit-destinations', 'grit-author-search'], '1.0.11', true);
             }
@@ -138,6 +139,7 @@ require __DIR__ . '/settings-backup.php';
 require __DIR__ . '/publication-log.php';
 require __DIR__ . '/publication-email.php';
 require __DIR__ . '/image-resize.php';
+require __DIR__ . '/embeds.php';
 require __DIR__ . '/docx.php';
 require __DIR__ . '/docx-structure.php';
 require __DIR__ . '/document-title.php';
@@ -159,6 +161,9 @@ require __DIR__ . '/calendar.php';
 require __DIR__ . '/inline-media.php';
 
 function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1', int $timeout = 25, ?int &$total_pages = null) {
+    if (isset($body['post']['content']) && is_string($body['post']['content'])) {
+        $body['post']['content'] = article_embeds($body['post']['content']);
+    }
     $secret = base64_decode($site['secret'], true);
     if (!function_exists('sodium_crypto_secretbox_open') || !$secret || strlen($secret) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
         return new \WP_Error('grit_credential', 'Save a new destination credential.');
@@ -387,7 +392,7 @@ function submission_screen(): void {
     field('Slug', 'slug');
     field('SEO meta description', 'meta');
     field('Tags, separated by commas', 'tags');
-    echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p>';
+    echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
     inline_image_button('grit_content');
     wp_editor('', 'grit_content', ['default_editor' => 'tinymce', 'textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     add_in_picker('closing');

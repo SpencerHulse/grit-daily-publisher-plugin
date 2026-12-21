@@ -506,7 +506,7 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     echo '<p class="description">Featured images can be up to 20 MB before resizing and 5 MB afterward. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
     add_in_picker($prefix . '[closing]', $saved['closing'] ?? '');
     wp_enqueue_editor();
-    printf('<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary>
+    printf('<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>
         <div class="grit-body-modes" role="group" aria-label="Article body view" hidden>
             <button type="button" class="button" aria-pressed="true">Visual</button>
             <button type="button" class="button" aria-pressed="false">HTML</button>

@@ -62,7 +62,7 @@ with sync_playwright() as p:
     return {json:async()=>calls.length===2?{success:false,data:'Stale edit'}:{success:true,data:{status:body.get('status'),message:'Confirmed'}}};
         }
     }""")
-        for script in ['body-editor.js','author-search.js','featured-preview.js','revision-tools.js','pending.js']:
+        for script in ['body-editor.js','author-search.js','featured-preview.js','embeds.js','revision-tools.js','pending.js']:
             page.add_script_tag(path=assets / script)
         boxes=page.locator('[data-edit-post]')
         assert boxes.count()==19
@@ -114,7 +114,10 @@ with sync_playwright() as p:
         page.get_by_role('button',name='Apply credits').click()
         assert 'https://example.test/">Photographer</a>' in source.input_value()
         assert '<figcaption>Second</figcaption>' in source.input_value()
+        page.route('https://www.youtube-nocookie.com/**',lambda route:route.fulfill(body='Test video'))
+        source.fill(source.input_value()+'<p>https://youtu.be/dQw4w9WgXcQ</p>')
         card.locator('[data-preview]').click()
+        page.locator('iframe[title="YouTube player"]').wait_for()
         page.get_by_role('button',name='Close preview').click()
         card.locator('[data-action]').select_option('backdate')
         assert card.locator('[data-when]').is_visible()

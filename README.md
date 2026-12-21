@@ -53,6 +53,14 @@ Under **Settings → Saved add-ins**, create, edit or delete shared closing text
 
 In **Submit Article(s)**, choose a saved closing and click **Add to end** for a pasted article or an individual document in batch review. Repeat to combine closings. Edit or clear the copy before previewing. Every selected outlet receives that copy. Changes to the library leave queued and published articles alone. Direct spreadsheet releases skip add-ins.
 
+## Video and audio embeds
+
+Paste one public media URL per paragraph in the editor, Google Doc or Word file. Preview the article to check the player. For example, a YouTube share link such as `https://youtu.be/dQw4w9WgXcQ` can be plain text or a hyperlink displaying the same URL. Links in sentences and links labelled “Watch now” remain links.
+
+Supported formats include YouTube videos, Shorts and live URLs, public Vimeo video IDs, Spotify tracks, albums, artists, playlists, episodes and shows, and SoundCloud tracks and sets. Use full provider URLs for audio. The dashboard removes query options such as start times and tracking parameters. Opening a preview loads the corresponding external players. Availability depends on provider privacy, embedding permissions and browser restrictions.
+
+Delivery uses WordPress’s built-in `[embed]` shortcode and oEmbed on each destination. No additional connector update or API key is needed. Pasted iframe and script code is unsupported.
+
 ## Inline images from your computer
 
 In **Submit Article** or **Edit and resend**, use **Insert image from computer** to place JPEG, PNG, GIF, or WebP files in the article body. Select the destinations and queue the article. The browser sends the image files directly to the selected sites over HTTPS. The dashboard keeps references for the queue and does not create a central Media Library copy. The destination connector inserts its own attachment URLs into the article.

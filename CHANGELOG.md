@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.16
+
+- Preview and publish standalone YouTube, Vimeo, Spotify and SoundCloud URLs from the editors, Google Docs and batch uploads. Keep media URLs out of automatically detected image captions. Connector remains at 0.8.79.
+
 ## 1.0.15
 
 - Pending now shares the compact Drafts layout and search. Connector 0.8.79 supplies author, last edit date, categories and tags for pending posts. Bulk selection applies only to visible matches.
