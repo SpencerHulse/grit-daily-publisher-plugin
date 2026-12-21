@@ -42,9 +42,22 @@ function campaign_override(array $pick, array $saved): array {
     return $values;
 }
 
+add_action('wp_ajax_grit_campaign_editor', static function () {
+    if (!current_user_can(CAPABILITY)) wp_send_json_error('Administrator access required.', 403);
+    check_ajax_referer('grit_sheet_row', 'nonce');
+    $sheet = get_user_meta(get_current_user_id(), '_grit_sheet', true);
+    $number = absint(input('row'));
+    if (!isset($sheet['rows'][$number]) || input('sheet') !== $sheet['id']) {
+        wp_send_json_error('The campaign changed. Reload before editing.');
+    }
+    ob_start();
+    campaign_editor($sheet, $number, sites(), saved_choices());
+    wp_send_json_success(ob_get_clean());
+});
+
 function campaign_editor(array $sheet, int $number, array $sites, array $choices): void {
     $row = $sheet['rows'][$number] ?? null;
-    echo '<section class="grit-panel"><a href="' . esc_url(campaign_url()) . '">← Campaign</a>';
+    echo '<section class="grit-panel" data-campaign-editor><a href="' . esc_url(campaign_url()) . '">← Campaign</a>';
     if (!$row) {
         echo '<p>Row unavailable.</p></section>';
         return;
@@ -64,7 +77,7 @@ function campaign_editor(array $sheet, int $number, array $sites, array $choices
     $row['Publication Date'] = $invalid ? '' : $day;
     $values = sheet_mapping($row, $sites, $choices, $sheet['checks'] ?? []);
     echo '<h2>Edit campaign row ' . $number . '</h2><p>' . esc_html($row['Title'] ?: $row['Draft']) . '</p>';
-    echo '<p>' . esc_html(($row['blocked'] ?? '') . ' ' . $values['sheet_warnings']) . '</p>';
+    echo '<p>' . esc_html(($row['blocked'] ?? $row['import_error'] ?? '') . ' ' . $values['sheet_warnings']) . '</p>';
     form('grit_campaign_save');
     printf('<input type="hidden" name="row" value="%d"><input type="hidden" name="sheet" value="%s">', $number, esc_attr($sheet['id']));
     wp_nonce_field('campaign_row_' . $sheet['id'] . '_' . $number . '_' . sheet_signature($sheet['rows'][$number]), 'row_token', false);
@@ -80,6 +93,9 @@ function campaign_editor(array $sheet, int $number, array $sites, array $choices
     echo '<h3>Outlets and bylines</h3><p>Original selection · ' . esc_html($row['Outlet'] ?: 'None') . ' · ' .
         esc_html($row['Author'] ?: 'Connected account') . ' · ' . esc_html($row['Category'] ?: 'No category') . '</p>';
     echo '<p>Choose each outlet, then confirm the account, author and category. Saving replaces the row’s outlet selections. It does not send anything.</p>';
+    echo '<input type="search" data-outlet-filter aria-label="Search outlets" placeholder="Search outlets or accounts">';
+    $active = array_column($values['destinations'] ?? [], 'account');
+    uksort($sites, static fn($a, $b) => in_array($b, $active) <=> in_array($a, $active));
     foreach ($sites as $id => $site) {
         $group = site_group($site['url']);
         $saved = $choices[$group] ?? [];
@@ -99,8 +115,13 @@ function campaign_editor(array $sheet, int $number, array $sites, array $choices
             $current = $index ? ($options['categories'][0] ?? '') : ($options['author'] ?? '');
             printf('<p class="grit-field"><label><span>%s</span><select name="pick[%s][%s]"><option value="">%s</option>',
                 $index ? 'Category' : 'Author', esc_attr($id), $key, $index ? 'No category selected' : 'Use connected account');
+            $original = $row[$index ? 'Category' : 'Author'] ?? '';
+            if ($current === '' && $original !== '' && !isset($row['manual'][$id])) {
+                printf('<option selected disabled value="unresolved">Choose %s</option>', $key);
+            }
             foreach ($items as $value => $label) {
-                printf('<option value="%s"%s>%s</option>', esc_attr($value), selected($current, $value, false),
+                $aliases = $index ? [] : ($saved['library']['aliases'][$value] ?? []);
+                printf('<option data-aliases="%s" value="%s"%s>%s</option>', esc_attr(implode(' ', $aliases)), esc_attr($value), selected($current, $value, false),
                     esc_html($label . (is_numeric($value) ? ' (#' . $value . ')' : '')));
             }
             echo '</select></label></p>';

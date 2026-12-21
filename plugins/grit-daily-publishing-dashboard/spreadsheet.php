@@ -187,7 +187,7 @@ function sheet_timing(string $date, int $number): array {
 function sheet_author(string $name, array $saved): array {
     if ($name === '') return [];
     $library = $saved['library'] ?? [];
-    if (!empty($library['truncated'])) return ['warning' => 'Incomplete author list. Verify the byline in review'];
+    if (!empty($library['truncated'])) return ['warning' => 'Refresh the outlet directory or select the author manually.'];
     $authors = ($library['authors'] ?? []) + ($saved['authors'] ?? []);
     $normalize = static function (string $text): string {
         $text = trim(preg_replace('/\s+/u', ' ', $text));
@@ -287,7 +287,7 @@ add_action('admin_post_grit_sheet_upload', static function () {
     $sheet = ['id' => wp_generate_uuid4(), 'name' => $file['name'], 'rows' => $rows, 'ignored' => $ignored];
     $sites = sites();
     foreach ($rows as $row) {
-        if (empty($row['blocked']) && $row['Author'] !== '') {
+        if (empty($row['blocked']) && ($row['Author'] !== '' || $row['Category'] !== '')) {
             $labels = array_map('trim', explode(',', $row['Outlet']));
             foreach ($sites as $id => $site) {
                 if (in_array($site['label'], $labels, true)) {
@@ -312,12 +312,12 @@ add_action('wp_ajax_grit_sheet_names', static function () {
     if (!$site || $sheet['id'] !== input('sheet') || site_group($site['url']) !== $group) {
         wp_send_json_error('Spreadsheet or outlet changed. Reload the page.');
     }
-    $library = fetch_outlet_library($site, ['authors']);
-    if (is_wp_error($library) || empty($library['profile_names'])) {
-        wp_send_json_error($site['label'] . ' · Check the connection and update Connector to 0.8.57 or later.');
+    $library = fetch_outlet_library($site, ['authors', 'categories']);
+    if (is_wp_error($library)) wp_send_json_error($site['label'] . ' · ' . $library->get_error_message());
+    if (empty($library['profile_names'])) {
+        wp_send_json_error($site['label'] . ' · Check the connection and update Connector to 0.8.59 or later.');
     }
     $all = saved_choices();
-    $library['categories'] = $all[$group]['library']['categories'] ?? [];
     $all[$group]['library'] = $library;
     update_option('grit_destination_choices', $all, false);
     if ((saved_choices()[$group]['library'] ?? null) !== $library) wp_send_json_error('Could not save author names.');
@@ -383,10 +383,24 @@ function campaign_screen(): void {
     echo '<p><input type="file" required name="sheet[0]" accept=".xlsx,.csv"> <button class="button">Load and check spreadsheet</button></p>
         <small>Up to 500 articles · 2 MB. Loading a file replaces your current list. Imported drafts and deliveries stay in place.</small></form></section>';
     if (!$sheet) return;
+    // Recheck directories left incomplete by earlier versions, without a new upload.
+    $pending = $sheet;
+    foreach ($sites as $id => $site) {
+        $group = site_group($site['url']);
+        if (empty($choices[$group]['library']['truncated'])) continue;
+        foreach ($sheet['rows'] as $row) {
+            if (!empty($row['Author']) && !isset($row['manual']) && in_array($site['label'], array_map('trim', explode(',', $row['Outlet'])), true)) {
+                $pending['checks'][$group] = (string) $id;
+                break;
+            }
+        }
+    }
+    if ($pending !== $sheet && update_user_meta(get_current_user_id(), '_grit_sheet', wp_slash($pending), $sheet)) $sheet = $pending;
     if (!empty($sheet['checks'])) {
-        printf('<section class="grit-panel" data-check-names="%s" data-sheet="%s" data-nonce="%s"><p role="status">Checking author names…</p><ul></ul></section>',
+        printf('<section class="grit-panel" data-check-names="%s" data-sheet="%s" data-nonce="%s"><p role="status">Checking authors and categories…</p><ul></ul></section>',
             esc_attr(wp_json_encode(array_keys($sheet['checks']))), esc_attr($sheet['id']), esc_attr(wp_create_nonce('grit_sheet_row')));
     }
+    echo '<dialog class="grit-fix-dialog" aria-label="Resolve campaign row"><button type="button" class="button" data-close-fix>Close</button><div data-fix-body></div></dialog>';
     $known = sheet_known_documents();
     $deliveries = campaign_deliveries($sheet, $known);
     $slots = BATCH_LIMIT - count(batch_drafts());
@@ -404,7 +418,7 @@ function campaign_screen(): void {
         $record = campaign_record($row, $known);
         $actions = '';
         if (!$record || ($record->post_status === 'draft' && (int) $record->post_author === get_current_user_id())) {
-            $actions = sprintf('<a class="button button-small" href="%s">Edit row</a>', esc_url(campaign_url($number)));
+            $actions = sprintf('<a class="button button-small" data-fix aria-haspopup="dialog" href="%s">Edit row</a>', esc_url(campaign_url($number)));
         }
         if (isset($row['blocked'])) {
             $kind = 'blocked';
@@ -439,10 +453,16 @@ function campaign_screen(): void {
             $kind = 'failed';
             $notice = $row['import_error'] . ' · Select to retry import.';
         }
+        if (in_array($kind, ['blocked', 'review', 'failed'], true) && str_contains($actions, 'data-fix')) {
+            $actions = str_replace('>Edit row<', '>Resolve<', $actions);
+            $notice = sprintf('<button type="button" class="button-link grit-fix-message" data-fix aria-haspopup="dialog">%s</button>', esc_html($notice));
+        } else {
+            $notice = esc_html($notice);
+        }
         ++$counts[$kind];
         $table .= sprintf('<tr id="campaign-row-%d" data-row="%d" data-kind="%s"><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td data-result>%s %s</td></tr>',
             $number, $number, $kind, $box, $number, $title, esc_html($row['Outlet'] ?: 'None'), esc_html($author ?: 'Connected account'),
-            esc_html($date), esc_html($row['Category'] ?: 'None'), esc_html($notice), $actions);
+            esc_html($date), esc_html($row['Category'] ?: 'None'), $notice, $actions);
     }
     echo '<div class="grit-sheet-summary">';
     foreach (['ready' => 'Ready to import', 'review' => 'Needs review', 'blocked' => 'Blocked', 'existing' => 'In progress / imported', 'failed' => 'Needs attention', 'live' => 'Live on all outlets'] as $key => $label) {

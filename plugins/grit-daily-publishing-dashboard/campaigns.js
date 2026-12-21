@@ -12,7 +12,7 @@
         const previous = sessionStorage.getItem(key);
         if (previous) {
             sessionStorage.removeItem(key);
-            message.textContent = 'Some author checks failed. Reload to retry or import those rows for manual review.';
+            message.textContent = 'Some directory checks failed. Reload to retry or import those rows for manual review.';
             for (const reason of JSON.parse(previous)) {
                 const item = document.createElement('li');
                 item.textContent = reason;
@@ -23,13 +23,13 @@
             (async () => {
                 const failures = [];
                 for (const [index, group] of groups.entries()) {
-                    message.textContent = 'Checking author names · outlet ' + (index + 1) + ' of ' + groups.length + '…';
+                    message.textContent = 'Checking authors and categories · outlet ' + (index + 1) + ' of ' + groups.length + '…';
                     try {
                         const response = await fetch(window.ajaxurl, {method: 'POST', body: new URLSearchParams({
                             action: 'grit_sheet_names', sheet: check.dataset.sheet, nonce: check.dataset.nonce, group,
                         })});
                         const data = await response.json();
-                        if (!data.success) failures.push(typeof data.data === 'string' ? data.data : 'Unable to refresh names.');
+                        if (!data.success) failures.push(typeof data.data === 'string' ? data.data : 'Unable to refresh choices.');
                     } catch {
                         failures.push('Unable to reach the outlet.');
                     }
@@ -68,6 +68,30 @@
             if (row.hidden && row.querySelector('input')) row.querySelector('input').checked = false;
         }
     });
+    // Keep the issues-only workflow on the next unresolved row after a save.
+    const filterKey = 'grit-issues-' + panel.dataset.gritSheet;
+    document.querySelector('.grit-fix-dialog')?.addEventListener('submit', () => {
+        if (issues.checked) {
+            try { sessionStorage.setItem(filterKey, '1'); } catch { /* Storage is optional. */ }
+        }
+    });
+    let restoreFilter = false;
+    try {
+        restoreFilter = sessionStorage.getItem(filterKey);
+        sessionStorage.removeItem(filterKey);
+    } catch { /* Storage is optional. */ }
+    if (restoreFilter) {
+        issues.checked = true;
+        issues.dispatchEvent(new Event('change'));
+        const rows = [...panel.querySelectorAll('tr[data-row]:not([hidden])')];
+        const number = Number(location.hash.split('-').pop());
+        const next = rows.find(row => Number(row.dataset.row) >= number) || rows[0];
+        if (next) requestAnimationFrame(() => next.scrollIntoView({block: 'center'}));
+        else {
+            issues.checked = false;
+            issues.dispatchEvent(new Event('change'));
+        }
+    }
     panel.addEventListener('change', update);
     stop.onclick = () => { stopped = true; };
     panel.querySelector('[data-reload]').onclick = () => location.reload();

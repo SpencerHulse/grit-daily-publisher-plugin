@@ -55,10 +55,13 @@ function search_destination_authors(): void {
 
 function fetch_outlet_library(array $account, array $kinds) {
     $library = [];
-    $truncated = false;
     foreach ($kinds as $kind) {
-        for ($page = 1; $page <= 10; $page++) {
-            $result = request($account, 'choices/' . $kind . '/' . $page);
+        for ($page = 1; ; $page++) {
+            $result = request($account, 'choices/' . $kind . '/' . $page, query: ['per_page' => 500]);
+            if (is_wp_error($result) && $result->get_error_code() === 'grit_page') {
+                return new \WP_Error('grit_library', 'Update this outlet’s Connector to 0.8.59 to load the complete directory.');
+            }
+            $before = count($library[$kind] ?? []);
             if (is_wp_error($result) || !isset($result['items'])) {
                 return new \WP_Error('grit_library', 'Could not refresh choices. Check the connection and try again.');
             }
@@ -77,11 +80,12 @@ function fetch_outlet_library(array $account, array $kinds) {
             if (!$more) {
                 break;
             }
-            $truncated = $truncated || ($kind === 'authors' && $page === 10);
-
+            if (count($library[$kind] ?? []) === $before) {
+                return new \WP_Error('grit_library', 'The outlet repeated a directory page. Refresh its Connector and retry.');
+            }
         }
     }
-    $library['truncated'] = $truncated;
+    $library['truncated'] = false;
     return $library;
 }
 
@@ -101,12 +105,8 @@ function save_choices(array $sites): void {
         }
         $library = fetch_outlet_library($account, ['categories', 'authors']);
         if (is_wp_error($library)) finish('settings', $library->get_error_message());
-        $truncated = $library['truncated'];
         $choices['library'] = $library;
         $message = 'WordPress categories and authors refreshed.';
-        if ($truncated) {
-            $message .= ' This outlet has more choices than the saved list can display. Use live author search in Batch Upload.';
-        }
     } else {
         $authors = [];
         foreach (preg_split('/\R/', trim(input('authors'))) as $line) {

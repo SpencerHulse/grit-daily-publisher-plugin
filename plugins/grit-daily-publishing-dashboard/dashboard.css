@@ -1255,3 +1255,24 @@
 .grit-campaign-delivery[data-issue="1"] strong { color: #a32836; }
 .grit-dashboard [data-grit-sheet] .grit-sheet-summary { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
 .grit-dashboard [id^="campaign-row-"]:target td { background: #eef2ff; }
+
+.grit-fix-dialog {
+    width: min(820px, 92vw);
+    max-height: 86vh;
+    padding: 20px;
+    border: 1px solid #cad6ef;
+    border-radius: 16px;
+    box-shadow: 0 20px 70px #10234840;
+    color: inherit;
+}
+.grit-fix-dialog::backdrop { background: #11234966; }
+.grit-fix-dialog [data-close-fix] { float: right; position: sticky; top: 0; z-index: 2; }
+.grit-fix-dialog [data-campaign-editor] > a:first-child,
+.grit-dashboard [data-campaign-editor] [hidden] { display: none; }
+.grit-dashboard .grit-fix-message { text-align: left; white-space: normal; }
+.grit-dashboard [data-outlet-filter] { width: 100%; margin-bottom: 10px; }
+.grit-dashboard [data-campaign-editor] { overflow-wrap: anywhere; }
+.grit-dashboard [data-campaign-editor] input:invalid { border-color: #bc572b; }
+.grit-picks { max-height: 200px; overflow: auto; background: white; border: 1px solid #cad6ef; border-radius: 8px; }
+.grit-picks > div { padding: 9px; cursor: pointer; }
+.grit-picks > div:hover, .grit-picks [aria-selected] { background: #e7efff; color: #183cd7; }

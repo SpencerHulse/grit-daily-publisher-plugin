@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.59
+
+- Resolve editable campaign issues in a modal with searchable outlets, bylines and categories.
+- Refresh categories alongside authors and load directories beyond 1,000 authors with the updated Connector.
+
 ## 0.8.58
 
 - Correct campaign rows, including per-outlet authors, categories and Eastern dates, before submission.

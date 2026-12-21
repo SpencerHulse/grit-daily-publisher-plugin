@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.8.57
+ * Version: 0.8.59
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -154,20 +154,22 @@ function resolve_post_url(\WP_REST_Request $request) {
 
 function choices(\WP_REST_Request $request) {
     $page = (int) $request['page'];
-    if ($page > 10) {
-        return new \WP_Error('grit_page', 'This page exceeds the lookup limit.', ['status' => 400]);
+    $size = (int) $request->get_param('per_page') === 500 ? 500 : 100;
+    if ($page < 1 || $page > intdiv(PHP_INT_MAX, $size)) {
+        return new \WP_Error('grit_page', 'Invalid lookup page.', ['status' => 400]);
     }
     if ($request['kind'] === 'categories') {
         $terms = get_terms([
-            'taxonomy' => 'category', 'hide_empty' => false, 'number' => 100, 'offset' => ($page - 1) * 100,
+            'taxonomy' => 'category', 'hide_empty' => false, 'number' => $size + 1, 'offset' => ($page - 1) * $size,
             'orderby' => 'name',
         ]);
         if (is_wp_error($terms)) {
             return $terms;
         }
-        return ['items' => array_map(static fn($term) => ['id' => $term->term_id, 'name' => $term->name], $terms)];
+        return ['items' => array_map(static fn($term) => ['id' => $term->term_id, 'name' => $term->name], array_slice($terms, 0, $size)),
+            'next_page' => count($terms) > $size ? $page + 1 : null];
     }
-    $result = author_choices($page);
+    $result = author_choices($page, count: $size);
     $result['profile_names'] = true;
     update_meta_cache('user', array_column($result['items'], 'id'));
     foreach ($result['items'] as &$item) {
