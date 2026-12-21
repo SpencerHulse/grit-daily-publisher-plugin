@@ -36,7 +36,7 @@ function pending_articles_screen(string $status = 'pending'): void {
     }
     echo '</select></label></p><button type="submit" class="button button-primary">' . ($drafts ? 'Show drafts' : 'Show pending articles') . '</button></form>';
     if ($drafts) echo '<label hidden data-draft-filter>Search loaded drafts
-        <input type="search" placeholder="Title, author, tag or outlet" autocomplete="off"></label>
+        <input type="search" placeholder="Title, author, category, tag or outlet" autocomplete="off"></label>
         <small role="status" data-filter-count></small></div>';
     printf('<div class="grit-bulk" data-list-status="%s" data-nonce="%s" hidden>
         <label><input type="checkbox" data-all> Select all shown</label>
@@ -94,7 +94,9 @@ function draft_details(array $post): string {
     $modified = !empty($post['modified_gmt']) ? strtotime($post['modified_gmt'] . ' UTC') : false;
     $date = $modified && $modified > 0 ? 'Edited ' . wp_date('M j, Y · g:i a', $modified, eastern_zone()) . ' ET' : 'Date unavailable';
     $tags = array_map('sanitize_text_field', (array) ($post['tag_names'] ?? []));
-    return $author . ' · ' . $date . ' · ' . ($tags ? 'Tags: ' . implode(', ', $tags) : 'No tags');
+    $categories = array_map('sanitize_text_field', (array) ($post['category_names'] ?? []));
+    $label = $categories ? 'Categories: ' . implode(', ', $categories) : 'No categories';
+    return $author . ' · ' . $date . (isset($post['category_names']) ? ' · ' . $label : '') . ' · ' . ($tags ? 'Tags: ' . implode(', ', $tags) : 'No tags');
 }
 
 function pending_outlet_posts(string $destination, array $site, int $page, bool $all = false, string $status = 'pending'): ?int {
@@ -108,7 +110,7 @@ function pending_outlet_posts(string $destination, array $site, int $page, bool 
             'orderby' => $status === 'draft' ? 'modified' : 'id', 'order' => 'desc', '_fields' => 'id,title.raw,modified_gmt',
         ], namespace: 'wp/v2', timeout: $timeout);
         if ($status === 'draft' && is_array($posts) && $posts) {
-            echo '<p class="description">Update Connector to 0.8.76 for author and tag names.</p>';
+            echo '<p class="description">Update Connector to 0.8.78 for author, category and tag names.</p>';
         }
     }
     if (is_wp_error($posts) || !is_array($posts) || !array_is_list($posts)) {

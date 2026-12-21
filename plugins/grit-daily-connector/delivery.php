@@ -84,18 +84,27 @@ function draft_list(\WP_REST_Request $request) {
         $post->post_type === 'post' && $post->post_status === 'draft' && current_user_can('edit_post', $post->ID));
     if (!$posts) return [];
     update_post_author_caches($posts);
-    $terms = wp_get_object_terms(wp_list_pluck($posts, 'ID'), 'post_tag',
-        ['fields'=>'all_with_object_id', 'update_term_meta_cache'=>false]);
-    if (is_wp_error($terms)) return $terms;
-    $tags = [];
-    foreach ($terms as $term) $tags[$term->object_id][] = $term->name;
+    $names = draft_term_names(wp_list_pluck($posts, 'ID'));
+    if (is_wp_error($names)) return $names;
     $rows = [];
     foreach ($posts as $post) {
         $rows[] = ['id'=>$post->ID, 'title'=>['raw'=>$post->post_title],
             'modified_gmt'=>draft_modified_gmt($post), 'author_name'=>get_the_author_meta('display_name', $post->post_author),
-            'tag_names'=>$tags[$post->ID] ?? []];
+        ] + $names[$post->ID];
     }
     return $rows;
+}
+
+function draft_term_names(array $ids) {
+    $terms = wp_get_object_terms($ids, ['category','post_tag'],
+        ['fields'=>'all_with_object_id', 'update_term_meta_cache'=>false]);
+    if (is_wp_error($terms)) return $terms;
+    $names = array_fill_keys($ids, ['category_names'=>[], 'tag_names'=>[]]);
+    foreach ($terms as $term) {
+        $field = $term->taxonomy === 'category' ? 'category_names' : 'tag_names';
+        $names[$term->object_id][$field][] = $term->name;
+    }
+    return $names;
 }
 
 function delivery_result(int $id): array {
@@ -103,8 +112,8 @@ function delivery_result(int $id): array {
         apple_news_publication($id);
     if ($result['status'] === 'draft') {
         $result['modified_gmt'] = draft_modified_gmt(get_post($id));
-        $names = wp_get_post_tags($id, ['fields'=>'names']);
-        if (!is_wp_error($names)) $result['tag_names'] = $names;
+        $names = draft_term_names([$id]);
+        if (!is_wp_error($names)) $result += $names[$id];
     }
     return $result;
 }

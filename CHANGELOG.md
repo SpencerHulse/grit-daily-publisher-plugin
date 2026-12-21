@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.14
+
+- Draft rows and local search include category names. Connector 0.8.78 retrieves categories and tags together and returns both after edits.
+
 ## 1.0.13
 
 - Both Grit Update All buttons show the current target and waiting items. Each run installs one update at a time.

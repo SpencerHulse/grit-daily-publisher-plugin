@@ -46,6 +46,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $ids[] = $listIds[] = wp_insert_post(['post_title'=>'Draft row '.$n,'post_status'=>'draft',
                 'post_author'=>$author,'post_content'=>'Private body']);
         }
+        wp_set_post_categories($listIds[20], [$category, (int) get_option('default_category')]);
         wp_set_post_tags($listIds[20],[$tag]);
         $requests = 0;
         $counter = static function ($value) use (&$requests) { $requests++; return $value; };
@@ -55,6 +56,9 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         $list = ob_get_clean();
         remove_filter('pre_http_request',$counter,9);
         $check($requests===1 && $count===20 && str_contains($list,'More from this outlet'), 'Draft page request or pagination');
+        $firstRow = explode('</li>', $list)[0];
+        $check(str_contains($firstRow,'Categories: ') && str_contains($firstRow,get_cat_name($category)) &&
+            str_contains($firstRow,get_cat_name(get_option('default_category'))) && str_contains($firstRow,'Tags: '.$tag), 'Draft taxonomy names');
         $check(str_contains($list,'Draft row 20') && str_contains($list,get_userdata($author)->display_name) &&
             str_contains($list,' ET') && str_contains($list,'Tags: '.$tag) && str_contains($list,'No tags') &&
             !str_contains($list,'Private body'), 'Draft details');
@@ -63,7 +67,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         wp_set_current_user($author);
         $check(is_wp_error(request($site,'drafts')), 'Non-admin draft listing');
         wp_set_current_user($viewer);
-        echo "PASS 20 drafts with author, tags and Eastern dates in one outlet request, pagination and role check\n";
+        echo "PASS 20 drafts with author, categories, tags and Eastern dates in one outlet request, pagination and role check\n";
         if (!class_exists('Apple_News', false)) class_alias(\WP_Post::class, 'Apple_News');
         $media = wp_insert_attachment(['post_title'=>'Credit test','post_mime_type'=>'image/jpeg','post_excerpt'=>'Old credit']);
         update_post_meta($media, '_wp_attached_file','fixture-'.wp_generate_uuid4().'.jpg');
