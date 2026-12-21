@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.68
+ * Version: 0.8.69
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -39,7 +39,7 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             if (($_GET['tab'] ?? '') === 'campaigns') {
                 wp_enqueue_script('grit-campaign-editor', plugins_url('campaign-editor.js', __FILE__), [], '0.8.62', true);
-                wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', __FILE__), [], '0.8.67', true);
+                wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', __FILE__), [], '0.8.69', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste', 'edit'], true)) {
                 wp_enqueue_script('grit-featured-preview', plugins_url('featured-preview.js', __FILE__), [], '0.8.55', true);
@@ -136,6 +136,7 @@ require __DIR__ . '/batch.php';
 require __DIR__ . '/preview.php';
 require __DIR__ . '/spreadsheet.php';
 require __DIR__ . '/campaign-tools.php';
+require __DIR__ . '/campaign-history.php';
 require __DIR__ . '/google-docs.php';
 require __DIR__ . '/revisions.php';
 require __DIR__ . '/failed-deliveries.php';

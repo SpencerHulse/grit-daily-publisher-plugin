@@ -3,6 +3,23 @@
         document.getElementById('grit-sheet-guide').showModal();
     });
     const panel = document.querySelector('[data-grit-sheet]');
+    const historyPanel = document.querySelector('[data-history]');
+    historyPanel?.addEventListener('click', async event => {
+        const button = event.target.closest('[data-archive]');
+        if (!button) return;
+        button.disabled = true;
+        button.textContent = 'Preparing PDF…';
+        try {
+            const data = await request('grit_campaign_history', {archive: button.dataset.archive});
+            const pdf = await import(historyPanel.dataset.history);
+            await pdf.download(data);
+        } catch (error) {
+            window.alert(error.message);
+        } finally {
+            button.disabled = false;
+            button.textContent = 'Download PDF';
+        }
+    });
     if (!panel) return;
     const check = document.querySelector('[data-check-names]');
     if (check) {
@@ -143,7 +160,7 @@
     }
     async function request(action, fields) {
         const response = await fetch(window.ajaxurl, {method: 'POST', body: new URLSearchParams({
-            action, nonce: panel.dataset.nonce, sheet: panel.dataset.gritSheet, ...fields,
+            action, nonce: (panel || historyPanel).dataset.nonce, sheet: panel?.dataset.gritSheet || '', ...fields,
         })});
         const result = await response.json();
         if (!result.success) {
@@ -269,6 +286,10 @@
                 if (ok) completed++;
                 else errors++;
                 recount();
+            }
+            if (historyPanel && mode !== 'review') {
+                const html = await request('grit_campaign_history', {});
+                if (html !== historyPanel.innerHTML) historyPanel.innerHTML = html;
             }
         } catch (error) {
             stopped = true;

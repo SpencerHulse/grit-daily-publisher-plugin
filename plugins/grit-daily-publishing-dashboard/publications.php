@@ -28,6 +28,9 @@ function record_remote_post(array $job, array $site, array $post): array {
         $job['apple_news_enabled'] = (bool) $post['apple_news_enabled'];
         $job['apple_news_url'] = esc_url_raw($post['apple_news_url'] ?? '', ['https']);
     }
+    if ($job['remote_status'] === 'future' && !empty($post['date_gmt'])) {
+        $job['scheduled_at'] = strtotime($post['date_gmt'] . ' UTC');
+    }
     if ($job['remote_status'] === 'publish') {
         if (!$job['link'] && !empty($post['slug'])) {
             $slug = sanitize_title($post['slug']);

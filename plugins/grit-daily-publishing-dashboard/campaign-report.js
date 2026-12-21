@@ -10,14 +10,14 @@ const metric = (value, title) => ({
 });
 
 export function download(data) {
-    const rows = data.placements.map(({title, outlet, url, date}, i) => [
+    const rows = data.placements.map(({title, outlet, url, date, scheduled}, i) => [
         {text: String(i + 1), color: muted},
         {stack: [
-            {text: title, link: url, bold: true, fontSize: 11},
-            {text: url.replace(/.{48}(?=.)/gu, "$&\u200b"), link: url, color: blue, fontSize: 8, margin: [0, 4, 0, 0]},
+            {text: title, link: url || undefined, bold: true, fontSize: 11},
+            scheduled ? {...label("Scheduled"), color: blue, margin: [0, 4, 0, 0]} : {text: url.replace(/.{48}(?=.)/gu, "$&\u200b"), link: url, color: blue, fontSize: 8, margin: [0, 4, 0, 0]},
         ]},
         {text: outlet},
-        {text: date, color: muted},
+        {text: date.replace(' · ', '\n'), color: muted},
     ]);
     const doc = {
         info: {title: data.name + ' | Publication report'},
@@ -34,14 +34,16 @@ export function download(data) {
         content: [
             {text: data.name, bold: true, fontSize: 21},
             {columns: [
-                metric(data.articles, 'Articles published'),
-                metric(rows.length, 'Live placements'),
+                metric(data.articles, 'Total articles'),
+                metric(data.published, 'Articles published'),
+                metric(rows.length - data.scheduled, 'Live placements'),
+                metric(data.scheduled, 'Scheduled placements'),
                 metric(data.outlets, 'Outlets'),
             ]},
-            ...(data.partial ? [{text: 'Interim report · Only confirmed live placements are included.', margin: [0, 0, 0, 12]}] : []),
+            ...(data.partial ? [{text: 'Interim report · Only confirmed published and scheduled placements are included.', margin: [0, 0, 0, 12]}] : []),
             {table: {
-                headerRows: 1, dontBreakRows: true, widths: [25, '*', 105, 70],
-                body: [['#', 'ARTICLE  /  LIVE LINK', 'OUTLET', 'PUBLISHED'].map(label), ...rows],
+                headerRows: 1, dontBreakRows: true, widths: [25, '*', 98, 82],
+                body: [['#', 'ARTICLE  /  LIVE LINK', 'OUTLET', 'DATE (ET)'].map(label), ...rows],
             }, layout: {
                 vLineWidth: () => 0, hLineWidth: i => i === 1 ? 1.5 : 0.5,
                 hLineColor: i => i === 1 ? blue : '#d5deed',

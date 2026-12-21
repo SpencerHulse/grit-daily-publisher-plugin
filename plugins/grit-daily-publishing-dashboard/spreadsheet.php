@@ -302,7 +302,9 @@ add_action('admin_post_grit_sheet_upload', static function () {
             }
         }
     }
-    if (!update_user_meta(get_current_user_id(), '_grit_sheet', wp_slash($sheet))) {
+    $previous = get_user_meta(get_current_user_id(), '_grit_sheet', true);
+    if ($previous && !archive_campaign($previous)) finish('campaigns', 'Could not save the previous report. Your current spreadsheet is unchanged.');
+    if (!update_user_meta(get_current_user_id(), '_grit_sheet', wp_slash($sheet), $previous)) {
         finish('campaigns', 'Could not save the spreadsheet.');
     }
     finish('campaigns', count($rows) . ' rows loaded. Nothing has been submitted.');
@@ -465,6 +467,12 @@ function campaign_screen(): void {
     form('grit_sheet_upload');
     echo '<p><input type="file" required name="sheet[0]" accept=".xlsx,.csv"> <button class="button">Load and check spreadsheet</button></p>
         <small>Up to 500 articles · 2 MB. Loading a file replaces your current list. Imported drafts and deliveries stay in place.</small></form></section>';
+    $known = sheet_known_documents();
+    $deliveries = $sheet ? campaign_deliveries($sheet, $known) : [];
+    if ($sheet && !archive_campaign($sheet, $known, $deliveries)) echo '<p role="alert">Could not save campaign report. Reload to retry.</p>';
+    printf('<div data-history="%s" data-nonce="%s">', esc_url(plugins_url('campaign-report.js?ver=0.8.69', __FILE__)), esc_attr(wp_create_nonce('grit_sheet_row')));
+    campaign_history_panel();
+    echo '</div>';
     if (!$sheet) return;
     // Recheck directories left incomplete by earlier versions, without a new upload.
     $pending = $sheet;
@@ -484,8 +492,6 @@ function campaign_screen(): void {
             esc_attr(wp_json_encode(array_keys($sheet['checks']))), esc_attr($sheet['id']), esc_attr(wp_create_nonce('grit_sheet_row')));
     }
     echo '<dialog class="grit-fix-dialog" aria-label="Resolve campaign row"><button type="button" class="button" data-close-fix>Close</button><strong data-fix-progress role="status"></strong><p data-fix-error role="alert" hidden></p><div data-fix-body></div></dialog>';
-    $known = sheet_known_documents();
-    $deliveries = campaign_deliveries($sheet, $known);
     $slots = BATCH_LIMIT - count(batch_drafts());
     printf('<section class="grit-panel" data-grit-sheet="%s" data-nonce="%s" data-slots="%d"><h2>%s · %d articles</h2>',
         esc_attr($sheet['id']), esc_attr(wp_create_nonce('grit_sheet_row')), $slots, esc_html($sheet['name']), count($sheet['rows']));
@@ -499,12 +505,12 @@ function campaign_screen(): void {
     if (!empty($sheet['ignored'])) {
         echo '<p><strong>Ignored columns</strong> · ' . esc_html(implode(', ', $sheet['ignored'])) . '</p>';
     }
-    echo '<p>Use Edit row to correct settings without reuploading. Reload after queueing, then refresh outlet statuses before exporting. The CSV lists each destination separately and leaves unconfirmed links blank. The PDF includes only confirmed live placements.</p>';
+    echo '<p>Use Edit row to correct settings without reuploading. Reload after queueing, then refresh outlet statuses before exporting. The CSV lists each destination separately and leaves unconfirmed links blank. The PDF includes confirmed published and scheduled placements. Completed campaigns are saved automatically.</p>';
     echo '<p>Import for review opens drafts in Submit Article(s). Submit selected waits for each outlet to confirm publication or scheduling. Keep this tab open. Resume waiting sends prepared outlets only. Retry failed deliveries skips submitted posts.</p>';
     echo '<div class="grit-sheet-actions">';
     form('grit_campaign_csv');
     printf('<input type="hidden" name="sheet" value="%s"><button class="button">Download results CSV</button></form>', esc_attr($sheet['id']));
-    printf('<button type="button" class="button" data-report="%s">Download PDF report</button>', esc_url(plugins_url("campaign-report.js?ver=0.8.67", __FILE__)));
+    printf('<button type="button" class="button" data-report="%s">Download PDF report</button>', esc_url(plugins_url("campaign-report.js?ver=0.8.69", __FILE__)));
     echo '<button type="button" class="button button-primary" data-guide-fixes hidden>Resolve issues</button>
         <button class="button" data-reload>Reload campaign</button>
         <button class="button" data-run="refresh">Refresh outlet statuses</button>

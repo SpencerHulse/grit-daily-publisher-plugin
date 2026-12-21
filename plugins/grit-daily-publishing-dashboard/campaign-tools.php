@@ -336,6 +336,7 @@ function campaign_result(array $job, array $revision = []): array {
     $retry = !$delivered && empty($job['remote_id']) && !empty($job['key']) && $failed && !in_array($active['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict', 'grit_remote_changed'], true);
     return [
         'title' => $job['post']['title'] ?? '', 'label' => $job['label'] ?? '', 'status' => $status,
+        'scheduled_at' => $job['scheduled_at'] ?? (!empty($job['post']['date_gmt']) ? strtotime($job['post']['date_gmt'] . ' UTC') : 0),
         'published_at' => (int) ($job['published_at'] ?? 0),
         'detail' => $detail, 'link' => $link, 'issue' => $failed || $detail !== '' || ($delivered && !$link && $remote !== 'future'),
         'release' => $job['state'] === 'Waiting' && !empty($job['campaign']) && empty($job['remote_id']) && !empty($job['key']),
@@ -457,35 +458,44 @@ add_action('admin_post_grit_campaign_csv', static function () {
 });
 
 function campaign_report(array $sheet, array $known, array $deliveries): array {
-    $articles = $outlets = $links = [];
+    $articles = $published = $outlets = $links = [];
+    $sites = sites();
+    $scheduled = 0;
     $partial = false;
     $zone = new \DateTimeZone('America/New_York');
     foreach ($sheet['rows'] as $row) {
         $record = campaign_record($row, $known);
         $items = $deliveries[$record->ID ?? 0] ?? [];
         if (!$items) $partial = true;
-        foreach ($items as $item) {
-            $url = $item['link'];
+        foreach ($items as $account => $item) {
+            $future = $item['status'] === 'Scheduled';
+            $url = $future ? '' : $item['link'];
             $host = wp_parse_url($url, PHP_URL_HOST);
-            if (!$item['confirmed'] || !$host || !preg_match('~^https?://~i', $url)) {
+            if (!$item['confirmed'] || (!$future && (!$host || !preg_match('~^https?://~i', $url)))) {
                 $partial = true;
                 continue;
             }
-            $key = untrailingslashit($url);
+            if ($future) $host = wp_parse_url($sites[$account]['url'] ?? '', PHP_URL_HOST) ?: $item['label'];
+            $key = $future ? "future:$record->ID:$account" : untrailingslashit($url);
             if (isset($links[$key])) continue;
             $articles[$record->ID] = true;
+            if ($future) $scheduled++;
+            else $published[$record->ID] = true;
+            $timestamp = $future ? $item['scheduled_at'] : $item['published_at'];
             $outlets[strtolower($host)] = true;
             $links[$key] = [
                 'title' => html_entity_decode(wp_strip_all_tags($item['title'] ?: $row['Title']), ENT_QUOTES | ENT_HTML5, 'UTF-8') ?: $host,
                 'outlet' => $item['label'] ?: $host,
                 'url' => $url,
-                'date' => $item['published_at'] ? wp_date('M j, Y', $item['published_at'], $zone) : '',
+                'scheduled' => $future,
+                'date' => $timestamp ? wp_date($future ? 'M j, Y · g:i a' : 'M j, Y', $timestamp, $zone) : '',
             ];
         }
     }
     return [
         'name' => pathinfo($sheet['name'], PATHINFO_FILENAME),
         'generated' => wp_date('M j, Y', time(), $zone),
+        'published' => count($published), 'scheduled' => $scheduled,
         'articles' => count($articles), 'outlets' => count($outlets),
         'partial' => $partial, 'placements' => array_values($links),
     ];
@@ -498,6 +508,7 @@ add_action('wp_ajax_grit_campaign_report', static function () {
     if (!$sheet || $sheet['id'] !== input('sheet')) wp_send_json_error('Campaign changed. Reload before exporting.', 409);
     $known = sheet_known_documents();
     $report = campaign_report($sheet, $known, campaign_deliveries($sheet, $known));
-    if (!$report['placements']) wp_send_json_error('No confirmed live articles yet. Refresh outlet statuses before exporting.');
+    if (!$report['placements']) wp_send_json_error('No confirmed published or scheduled articles yet. Refresh outlet statuses before exporting.');
+    $report['name'] = campaign_history()[$sheet['id']]['name'] ?? $report['name'];
     wp_send_json_success($report);
 });

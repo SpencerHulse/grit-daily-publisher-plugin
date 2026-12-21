@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.69
+
+- Include confirmed scheduled placements and Eastern scheduling times in PDF reports. Save completed campaigns with editable titles, completion dates, article counts and private PDF downloads.
+
 ## 0.8.68
 
 - Save shared disclaimers and calls to action in Settings. Add, combine, edit and preview optional closings per pasted article or batch document.
