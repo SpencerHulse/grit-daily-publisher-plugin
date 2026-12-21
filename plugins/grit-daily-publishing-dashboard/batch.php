@@ -111,7 +111,7 @@ function save_batch_document(array $file, string $google_id = '', bool $caption_
             $fields['title'] = $fields['title'] ?: $document['title'];
             $fields['slug'] = $fields['slug'] ?: sanitize_title($fields['title']);
             $meta['_grit_batch_review'] = wp_slash($fields);
-            $meta['_grit_sheet_defaults'] = wp_slash($fields['sheet_timing'] + ['category' => $fields['sheet_category']]);
+            $meta['_grit_sheet_defaults'] = wp_slash($fields['sheet_timing'] + ['category' => $fields['sheet_category'], 'sheet_author' => $fields['sheet_author']]);
         }
         if ($google_id !== '') {
             $hash = hash('sha256', $google_id);

@@ -28,7 +28,27 @@ try {
     $check(!sheet_mapping($row, $sites, [])['destinations'], 'Unexpected default outlet');
     file_put_contents($path, $header . "$doc,A,News,2026-02-30,");
     $check(isset(sheet_rows($path, 'csv')[2]['blocked']), 'Invalid date allowed');
-    foreach (["Draft,Unexpected\n$doc,foo", "Draft\nhttps://example.org/doc", "Draft\n$doc\n$doc"] as $invalid) {
+    file_put_contents($path, "Notes,Draft,Outlet,Author,Other\nignored,$doc,\"A,B\",Alex Jones,skip\nnotes only,,,,");
+    $rows = sheet_rows($path, 'csv', $ignored);
+    $check($ignored === ['Notes', 'Other'] && count($rows) === 1, 'Ignored columns');
+    $choices[$a]['library']['authors'] = [8 => 'Alex Jones'];
+    $choices[$b]['authors'] = [37 => 'Alex Jones'];
+    $fields = sheet_mapping($rows[2], $sites, $choices);
+    $check($fields['destinations'][$a]['author'] === '8' && $fields['destinations'][$b]['author'] === '37', 'Per-outlet authors');
+    $choices[$a]['library']['aliases'][8] = ['Alex Jones', 'AJ'];
+    $choices[$a]['authors'] = [52 => 'Someone Else'];
+    $check(sheet_author(' aj ', $choices[$a])['author'] === '8', 'Nickname');
+    $check(sheet_author('Alex Jones', $choices[$a])['author'] === '8', 'Same user with multiple matching fields');
+    $choices[$a]['library']['aliases'][52] = ['ALEX  JONES'];
+    $fields = sheet_mapping($rows[2], $sites, $choices);
+    $check($fields['selected'] === '0' && !isset($fields['destinations'][$a]['author']), 'Ambiguous name');
+    $check(sheet_mapping($rows[2], $sites, [])['selected'] === '0', 'Missing name');
+    $rows[2]['Author'] = '';
+    $fields = sheet_mapping($rows[2], $sites, []);
+    $check(!isset($fields['destinations'][$b]['author']) && $fields['selected'] === '1', 'Connected account');
+    file_put_contents($path, "Draft\nhttps://example.org/doc\n$doc\n$doc");
+    $check(count(array_column(sheet_rows($path, 'csv'), 'blocked')) === 3, 'Blocked duplicates and invalid links');
+    foreach (["Notes\nfoo", "Draft,Draft\n$doc,$doc"] as $invalid) {
         file_put_contents($path, $invalid);
         try {
             sheet_rows($path, 'csv');

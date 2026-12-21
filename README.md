@@ -86,12 +86,13 @@ Open **Pending** and choose a destination account to browse posts awaiting revie
 
 ## Campaign spreadsheets
 
-Update both plugins to 0.8.56 or later. Refresh category lists in Settings. In **Campaigns**, download the [CSV template](plugins/grit-daily-publishing-dashboard/campaign-template.csv) or use one standard Excel worksheet. Use row 1 for exact labels in any order. Only Draft is mandatory. Use plain values, no formulas, up to 500 rows and 2 MB. XLSX needs PHP Zip and DOM. CSV must be UTF-8 with comma delimiters and quoted fields containing commas.
+Update both plugins to 0.8.57 or later. Refresh category lists in Settings. In **Campaigns**, download the [CSV template](plugins/grit-daily-publishing-dashboard/campaign-template.csv) or use one standard Excel worksheet. Use row 1 for exact labels in any order. Only Draft is mandatory. Extra columns are ignored and listed. Use plain values in recognized columns, no formulas, up to 500 rows and 2 MB. XLSX needs PHP Zip and DOM. CSV must be UTF-8 with comma delimiters and quoted fields containing commas.
 
 | Label | Behavior |
 |---|---|
 | Draft | A downloadable Google Docs URL as the cell value. One row per unique Google Doc. The normal importer reads its headline, body, first image and recognized captions. |
 | Outlet | Exact connected account labels separated by commas. Missing, unknown, ambiguous or conflicting accounts require review. |
+| Author | Nickname, full first and last name, or display name. One name is matched independently on each outlet. Leave blank to use the connected account. |
 | Title | Overrides the imported headline. |
 | Publication Date | YYYY-MM-DD or a standard Excel date. Blank or today publishes now. Past and future dates use 8 a.m. America/New_York, converted to UTC with daylight saving. Correct blocked dates and reload the sheet. |
 | Slug | Optional WordPress slug, otherwise derived from the title. |
@@ -100,6 +101,10 @@ Update both plugins to 0.8.56 or later. Refresh category lists in Settings. In *
 | Category | One exact name matched independently against each outlet’s saved categories. An unmatched name stays unselected and requires review. |
 | Photo Credit | Plain-text default caption for images without an existing credit. Hyperlink targets, licensing and editorial notes are not imported from separate columns. |
 
+The column guide lists configured outlet labels, URLs and usernames. After upload the dashboard refreshes the author directory for each selected outlet with a named byline. It compares whole names without regard to case or repeated spaces and includes saved author shortcuts. IDs are local to each site. Missing, ambiguous, incomplete or unavailable matches need review. The directory supports up to 1,000 authors per outlet. After changing a profile, reload the spreadsheet to refresh matches.
+
+The report counts ready rows, rows needing review, blocked rows and previous imports. Filter to issues to locate exceptions. Fix duplicate documents, malformed Google Docs links and invalid dates in the sheet and reload it. This check does not download the documents or verify their images.
+
 Loading a file replaces the current administrator’s list in user metadata. It does not send articles. Check labels, dates, credits and approvals before choosing rows. Use **Import for review** to fill available slots in Submit Article(s) (ten total), adjust bylines, images and overrides there, then submit. Rows with warnings start excluded. Refresh Campaigns to see updated availability.
 
-**Queue selected** skips individual editor review. It uses the connected account byline. Keep the page open while it downloads one document at a time. Stop after the current row or reopen Campaigns to resume. Already imported Google Doc IDs in draft or private submissions are skipped across accounts. Combine all intended outlets on one row. The existing WP-Cron delivery queue continues independently. Check Recent Publications for actual results and retries. A missing image prevents direct submission. Backdating requires an updated Connector, otherwise delivery stops for review.
+**Queue selected** skips individual editor review. It uses each outlet’s matched author or the connected account when Author is empty. Keep the page open while it downloads one document at a time. Stop after the current row or reopen Campaigns to resume. Already imported Google Doc IDs in draft or private submissions are skipped across accounts. Combine all intended outlets on one row. The existing WP-Cron delivery queue continues independently. Check Recent Publications for actual results and retries. A missing image prevents direct submission. Backdating requires an updated Connector, otherwise delivery stops for review.

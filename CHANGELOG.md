@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.57
+
+- Resolve campaign bylines per outlet using nicknames, full names and display names. Update the Dashboard and Connector for automatic author lookup.
+- Ignore unknown columns, show per-row validation results and counts, filter issues, and list labels and connected outlets in the campaign guide.
+
 ## 0.8.56
 
 - Add Campaigns for XLSX and CSV imports of up to 500 Google Docs with outlet, category, metadata and publication date mapping. Review small groups or explicitly queue selected matches.

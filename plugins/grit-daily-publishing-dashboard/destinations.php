@@ -53,6 +53,38 @@ function search_destination_authors(): void {
     wp_send_json_success($response);
 }
 
+function fetch_outlet_library(array $account, array $kinds) {
+    $library = [];
+    $truncated = false;
+    foreach ($kinds as $kind) {
+        for ($page = 1; $page <= 10; $page++) {
+            $result = request($account, 'choices/' . $kind . '/' . $page);
+            if (is_wp_error($result) || !isset($result['items'])) {
+                return new \WP_Error('grit_library', 'Could not refresh choices. Check the connection and try again.');
+            }
+            if ($kind === 'authors' && !empty($result['profile_names'])) $library['profile_names'] = true;
+            foreach ((array) $result['items'] as $item) {
+                if (isset($item['id'], $item['name'])) {
+                    $id = absint($item['id']);
+                    $library[$kind][$id] = sanitize_text_field($item['name']);
+                    if ($kind === 'authors' && !empty($item['aliases'])) {
+                        $library['aliases'][$id] = array_map('sanitize_text_field', (array) $item['aliases']);
+                    }
+                }
+            }
+            $more = array_key_exists('next_page', $result) ?
+                (int) $result['next_page'] === $page + 1 : count($result['items']) === 100;
+            if (!$more) {
+                break;
+            }
+            $truncated = $truncated || ($kind === 'authors' && $page === 10);
+
+        }
+    }
+    $library['truncated'] = $truncated;
+    return $library;
+}
+
 function save_choices(array $sites): void {
     $group = input('group');
     $accounts = destination_groups($sites)[$group] ?? [];
@@ -67,28 +99,9 @@ function save_choices(array $sites): void {
         if (!$account) {
             finish('settings', 'Choose a connected account.');
         }
-        $library = [];
-        $truncated = false;
-        foreach (['categories', 'authors'] as $kind) {
-            for ($page = 1; $page <= 10; $page++) {
-                $result = request($account, 'choices/' . $kind . '/' . $page);
-                if (is_wp_error($result) || !isset($result['items'])) {
-                    finish('settings', 'Could not refresh choices. Update the destination connector and check the account permissions. Manual choices are available below.');
-                }
-                foreach ((array) $result['items'] as $item) {
-                    if (isset($item['id'], $item['name'])) {
-                        $library[$kind][absint($item['id'])] = sanitize_text_field($item['name']);
-                    }
-                }
-                $more = array_key_exists('next_page', $result) ?
-                    (int) $result['next_page'] === $page + 1 : count($result['items']) === 100;
-                if (!$more) {
-                    break;
-                }
-                $truncated = $truncated || ($kind === 'authors' && $page === 10);
-
-            }
-        }
+        $library = fetch_outlet_library($account, ['categories', 'authors']);
+        if (is_wp_error($library)) finish('settings', $library->get_error_message());
+        $truncated = $library['truncated'];
         $choices['library'] = $library;
         $message = 'WordPress categories and authors refreshed.';
         if ($truncated) {
@@ -258,6 +271,14 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
         if ($seo) {
             field('SEO meta description override', $prefix . '[meta]', value: $current('meta'));
             article_search_controls($prefix . '[indexing]', $prefix . '[canonical_url]', $value);
+        }
+        if (!empty($value['sheet_author'])) {
+            $match = sheet_author($value['sheet_author'], $saved);
+            if (isset($match['warning'])) {
+                echo '<p class="description">' . esc_html($match['warning']) . ' · Choose the byline below.</p>';
+            } else {
+                $value += $match;
+            }
         }
         outlet_author_picker($group, $saved, $prefix, $value, $seo);
         $categories = $saved['library']['categories'] ?? [];

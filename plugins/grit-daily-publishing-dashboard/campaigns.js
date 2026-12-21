@@ -1,6 +1,45 @@
 (() => {
+    document.querySelector('[data-sheet-guide]')?.addEventListener('click', () => {
+        document.getElementById('grit-sheet-guide').showModal();
+    });
     const panel = document.querySelector('[data-grit-sheet]');
     if (!panel) return;
+    const check = document.querySelector('[data-check-names]');
+    if (check) {
+        const groups = JSON.parse(check.dataset.checkNames);
+        const key = 'grit-checked-' + check.dataset.sheet;
+        const message = check.querySelector('[role=status]');
+        const previous = sessionStorage.getItem(key);
+        if (previous) {
+            sessionStorage.removeItem(key);
+            message.textContent = 'Some author checks failed. Reload to retry or import those rows for manual review.';
+            for (const reason of JSON.parse(previous)) {
+                const item = document.createElement('li');
+                item.textContent = reason;
+                check.querySelector('ul').append(item);
+            }
+        } else {
+            panel.hidden = true;
+            (async () => {
+                const failures = [];
+                for (const [index, group] of groups.entries()) {
+                    message.textContent = 'Checking author names · outlet ' + (index + 1) + ' of ' + groups.length + '…';
+                    try {
+                        const response = await fetch(window.ajaxurl, {method: 'POST', body: new URLSearchParams({
+                            action: 'grit_sheet_names', sheet: check.dataset.sheet, nonce: check.dataset.nonce, group,
+                        })});
+                        const data = await response.json();
+                        if (!data.success) failures.push(typeof data.data === 'string' ? data.data : 'Unable to refresh names.');
+                    } catch {
+                        failures.push('Unable to reach the outlet.');
+                    }
+                }
+                if (failures.length) sessionStorage.setItem(key, JSON.stringify(failures));
+                location.reload();
+            })();
+            return;
+        }
+    }
     const all = panel.querySelector('[data-all]');
     const boxes = [...panel.querySelectorAll('tbody input')];
     const review = panel.querySelector('[data-review]');
@@ -21,6 +60,14 @@
     all.onchange = () => {
         for (const box of boxes) if (!box.disabled) box.checked = all.checked && box.dataset.ready === '1';
     };
+    const issues = panel.querySelector('[data-issues]');
+    issues.addEventListener('change', () => {
+        all.disabled = issues.checked;
+        for (const row of panel.querySelectorAll('tr[data-kind]')) {
+            row.hidden = issues.checked && ['ready', 'existing'].includes(row.dataset.kind);
+            if (row.hidden && row.querySelector('input')) row.querySelector('input').checked = false;
+        }
+    });
     panel.addEventListener('change', update);
     stop.onclick = () => { stopped = true; };
     async function run(mode) {

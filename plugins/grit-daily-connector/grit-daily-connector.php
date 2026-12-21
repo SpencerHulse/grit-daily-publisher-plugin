@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.8.56
+ * Version: 0.8.57
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -167,7 +167,17 @@ function choices(\WP_REST_Request $request) {
         }
         return ['items' => array_map(static fn($term) => ['id' => $term->term_id, 'name' => $term->name], $terms)];
     }
-    return author_choices($page);
+    $result = author_choices($page);
+    $result['profile_names'] = true;
+    update_meta_cache('user', array_column($result['items'], 'id'));
+    foreach ($result['items'] as &$item) {
+        $nickname = trim((string) get_user_meta($item['id'], 'nickname', true));
+        $first = trim((string) get_user_meta($item['id'], 'first_name', true));
+        $last = trim((string) get_user_meta($item['id'], 'last_name', true));
+        $item['aliases'] = array_values(array_filter([$nickname, $first !== '' && $last !== '' ? "$first $last" : ''], 'strlen'));
+    }
+    unset($item);
+    return $result;
 }
 
 function search_authors(\WP_REST_Request $request): array {
