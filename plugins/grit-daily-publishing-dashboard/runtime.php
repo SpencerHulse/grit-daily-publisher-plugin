@@ -16,7 +16,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.5');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.6');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '0.8.64', true);
@@ -60,7 +60,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-calendar', plugins_url('calendar.js', PLUGIN_FILE), [], '1.0.5', true);
             }
             if (in_array($_GET['tab'] ?? '', ['pending', 'drafts'], true)) {
-                wp_enqueue_script('grit-pending', plugins_url('pending.js', PLUGIN_FILE), [], '1.0.5', true);
+                wp_enqueue_script('grit-pending', plugins_url('pending.js', PLUGIN_FILE), [], '1.0.6', true);
             }
             if (($_GET['tab'] ?? '') === 'publications') {
                 wp_enqueue_script('grit-publications', plugins_url('publications.js', PLUGIN_FILE), [], '0.8.34', true);

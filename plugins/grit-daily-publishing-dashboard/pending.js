@@ -69,8 +69,8 @@
     const panel = bar.parentElement;
     const get = key => bar.querySelector('[data-' + key + ']');
     const all = get('all'), edit = get('edit'), publish = get('publish'), progress = get('progress');
-    const review = get('review'), items = get('items'), save = get('save'), action = get('action');
-    const date = get('when').querySelector('input');
+    const review = get('review'), items = get('items'), save = get('save'), nav = get('articles');
+    let active;
     const boxes = () => [...panel.querySelectorAll('[data-edit-post]')];
     const selected = () => boxes().filter(box => box.checked);
     let busy = false;
@@ -88,44 +88,129 @@
         publish.disabled = edit.disabled = !count || busy || !review.hidden;
         for (const el of review.querySelectorAll('input,select,textarea,button')) el.disabled = busy;
         save.disabled = busy || !drafts.size;
+        const index = [...drafts.values()].indexOf(active);
+        get('prev').disabled = busy || index <= 0;
+        get('next').disabled = busy || index < 0 || index === drafts.size - 1;
+        save.textContent = 'Apply changes (' + drafts.size + ')';
     }
     panel.addEventListener('grit:posts', update);
     panel.addEventListener('change', e => {
         if (e.target === all) for (const box of boxes()) box.checked = all.checked;
         if (e.target === all || e.target.matches('[data-edit-post]')) update();
     });
-    action.onchange = () => { get('when').hidden = action.value !== 'future'; };
+    function show(draft) {
+        active = draft;
+        for (const d of drafts.values()) {
+            d.card.hidden = d !== draft;
+            d.tab.setAttribute('aria-current', String(d === draft));
+        }
+        update();
+        draft.tab.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+    function step(delta) {
+        const list = [...drafts.values()];
+        show(list[list.indexOf(active) + delta]);
+    }
+    get('prev').onclick = () => step(-1);
+    get('next').onclick = () => step(1);
     function close() {
         review.hidden = true;
         drafts.clear();
         items.replaceChildren();
-        action.value = date.value = '';
-        action.onchange();
+        nav.replaceChildren();
+        active = null;
         update();
     }
     get('close').onclick = () => {
-        if (![...drafts.values()].some(d => d.title.value !== d.originalTitle || d.body.value !== d.originalBody)
+        if (![...drafts.values()].some(d => d.title.value !== d.originalTitle || d.body.value !== d.originalBody || d.action.value || d.date.value)
             || confirm('Discard remaining edits?')) close();
     };
     function editor(box, data) {
-        const card = document.createElement('details');
-        card.open = !drafts.size;
-        card.innerHTML = '<summary></summary><label>Title<input type="text"></label><label>Article body (HTML)<textarea rows="10"></textarea></label><small role="status"></small>';
-        const title = card.querySelector('input'), body = card.querySelector('textarea');
+        const card = document.createElement('section');
+        card.hidden = true;
+        card.innerHTML = `<strong></strong>
+            <div class="grit-publication-actions">
+                <label>Status<select data-action><option value="">Keep current status</option>
+                    <option value="future">Schedule</option><option value="publish">Publish now</option></select></label>
+                <label hidden data-when>Eastern time<input type="datetime-local" required></label>
+                <button type="button" class="button-link" data-copy>Copy timing to all</button>
+            </div>
+            <label>Title<input type="text"></label>
+            <label>Article body (HTML)<textarea rows="10"></textarea></label><small role="status"></small>`;
+        const title = card.querySelector('[type=text]'), body = card.querySelector('textarea');
+        const action = card.querySelector('select'), date = card.querySelector('[type=datetime-local]');
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.innerHTML = '<span></span><small></small>';
         title.value = data.title;
         body.value = data.content;
-        card.querySelector('summary').textContent = box.dataset.outlet + ' · ' + data.title;
-        drafts.set(box, {card, title, body, originalTitle:title.value, originalBody:body.value, version:data.version});
+        card.querySelector('strong').textContent = box.dataset.outlet;
+        const draft = {card, tab, title, body, action, date, originalTitle:title.value, originalBody:body.value, version:data.version};
+        drafts.set(box, draft);
+        tab.onclick = () => show(draft);
+        const refresh = () => {
+            date.parentElement.hidden = action.value !== 'future';
+            tab.firstChild.textContent = title.value || 'Untitled';
+            tab.lastChild.textContent = box.dataset.outlet + ' · ' + (action.value === 'future'
+                ? (date.value ? date.value.replace('T',' ') + ' ET' : 'Choose time')
+                : action.value === 'publish' ? 'Publish now' : 'Keep status');
+        };
+        action.onchange = date.oninput = title.oninput = refresh;
+        card.querySelector('[data-copy]').onclick = () => {
+            if (action.value === 'future' && !date.reportValidity()) return;
+            if (!confirm('Replace the status and timing of all loaded articles with this selection?')) return;
+            for (const d of drafts.values()) {
+                d.action.value = action.value;
+                d.date.value = action.value === 'future' ? date.value : '';
+                d.action.onchange();
+            }
+        };
+        refresh();
+        nav.append(tab);
         items.append(card);
     }
     async function run(operation) {
         if (busy) return;
         const rows = operation === 'save' ? [...drafts.keys()] : selected();
-        const status = operation === 'publish' ? 'publish' : action.value;
         if (!rows.length) return;
-        if (status === 'future' && !date.value) { date.focus(); return; }
-        if (status && !confirm((status === 'publish' ? 'Publish now' : 'Schedule for ' + date.value.replace('T',' ') + ' Eastern') +
-            ' — ' + rows.length + ' article(s) across ' + new Set(rows.map(b => b.dataset.destination)).size + ' account(s)?')) return;
+        const scheduled = [...drafts.values()].filter(d => d.action.value === 'future');
+        const publishCount = operation === 'publish' ? rows.length : [...drafts.values()].filter(d => d.action.value === 'publish').length;
+        if (scheduled.length) {
+            const missing = scheduled.find(d => !d.date.validity.valid);
+            if (missing) {
+                show(missing);
+                missing.date.reportValidity();
+                return;
+            }
+            busy = true;
+            update();
+            progress.textContent = 'Checking Eastern times…';
+            try {
+                const response = await fetch(window.ajaxurl, {method:'POST', body:new URLSearchParams({
+                    action:'grit_bulk_editorial', nonce:bar.dataset.nonce, operation:'validate',
+                    dates:JSON.stringify(scheduled.map(d => d.date.value))
+                })});
+                const result = await response.json();
+                if (!result.success) {
+                    const d = scheduled[result.data.index];
+                    if (d) {
+                        show(d);
+                        d.card.querySelector('small').textContent = result.data.message;
+                    }
+                    throw new Error(result.data.message || 'Check the schedule.');
+                }
+                progress.textContent = '';
+            } catch (error) {
+                progress.textContent = error.message;
+                return;
+            } finally {
+                busy = false;
+                update();
+            }
+        }
+        if ((publishCount || scheduled.length) && !confirm('Apply changes to ' + rows.length + ' article(s)?' +
+            '\nPublish now: ' + publishCount + '\nSchedule: ' + scheduled.length +
+            '\nKeep status: ' + (rows.length - publishCount - scheduled.length))) return;
         busy = true;
         update();
         let done = 0, errors = 0;
@@ -140,8 +225,10 @@
                 row.querySelector('.grit-result-main').append(note);
             }
             progress.textContent = (operation === 'load' ? 'Loading ' : 'Processing ') + (++done) + ' of ' + rows.length + ' · ' + box.dataset.outlet;
+            const status = draft ? draft.action.value : operation === 'publish' ? 'publish' : '';
+            const date = status === 'future' ? draft.date.value : '';
             const body = new URLSearchParams({action:'grit_bulk_editorial',nonce:bar.dataset.nonce,operation,
-                expected:bar.dataset.listStatus,account:box.dataset.destination,id:box.dataset.editPost,status,date:date.value});
+                expected:bar.dataset.listStatus,account:box.dataset.destination,id:box.dataset.editPost,status,date});
             if (draft) {
                 body.set('version',draft.version);
                 if (draft.title.value !== draft.originalTitle) body.set('title',draft.title.value);
@@ -159,10 +246,11 @@
                 box.checked = false;
                 if (draft) {
                     draft.card.remove();
+                    draft.tab.remove();
                     drafts.delete(box);
                     if (data.status === bar.dataset.listStatus) box.parentElement.lastChild.textContent = ' ' + draft.title.value;
                 }
-                note.textContent = data.message;
+                note.textContent = data.message + (data.status === 'future' ? ' · ' + date.replace('T',' ') + ' ET' : '');
                 if (data.status !== bar.dataset.listStatus) {
                     row.querySelector('.grit-result-side').remove();
                     box.remove();
@@ -179,7 +267,7 @@
                 errors++;
                 note.textContent = error.message;
                 if (draft) {
-                    draft.card.open = true;
+                    draft.tab.lastChild.textContent = box.dataset.outlet + ' · Needs review';
                     draft.card.querySelector('small').textContent = error.message;
                 }
             }
@@ -189,7 +277,7 @@
         progress.dataset.state = errors ? 'attention' : 'current';
         progress.textContent = (done-errors) + (operation === 'load' ? ' loaded' : ' confirmed') + (errors ? ' · ' + errors + ' need review' : '');
         if (review.hidden) close();
-        else update();
+        else show(drafts.values().next().value);
     }
     edit.onclick = () => run('load');
     publish.onclick = () => run('publish');

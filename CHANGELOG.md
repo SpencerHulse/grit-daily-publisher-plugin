@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6
+
+- Set a separate status and Eastern schedule per article in Pending and Drafts. Navigate selected articles like the submission review and optionally copy timing to all.
+- Validate the full set of schedules before sending. Keep failed articles and their chosen times available for retry.
+
 ## 1.0.5
 
 - Use Eastern time for manual scheduling, backdating, edits, retries and calendar boundaries. Preserve existing UTC delivery timestamps and campaign timing. Reject ambiguous and nonexistent local times.

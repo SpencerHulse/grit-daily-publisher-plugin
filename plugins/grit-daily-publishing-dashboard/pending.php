@@ -40,11 +40,14 @@ function pending_articles_screen(string $status = 'pending'): void {
         <button type="button" class="button button-primary" data-publish disabled>Publish selected</button>
         <span role="status" data-progress></span>
         <div data-review hidden>
-            <p>Edit individual titles and article HTML below. Unchanged bodies will be preserved.</p>
-            <div data-items></div>
+            <p>Choose a status and Eastern time for each article. Only changed titles and bodies will be sent.</p>
+            <div class="grit-review-workspace">
+                <nav class="grit-review-list" aria-label="Selected articles" data-articles></nav>
+                <div data-items></div>
+            </div>
             <div class="grit-publication-actions">
-                <label>After editing <select data-action><option value="">Keep current status</option><option value="publish">Publish now</option><option value="future">Schedule</option></select></label>
-                <label hidden data-when>Eastern time <input type="datetime-local"></label>
+                <button type="button" class="button" data-prev>Previous</button>
+                <button type="button" class="button" data-next>Next</button>
                 <button type="button" class="button button-primary" data-save>Apply changes</button>
                 <button type="button" class="button" data-close>Close</button>
             </div>
@@ -160,6 +163,15 @@ function open_pending_article(): void {
 add_action('wp_ajax_grit_bulk_editorial', static function () {
     if (!current_user_can(CAPABILITY)) wp_send_json_error('Administrator access required.', 403);
     check_ajax_referer('grit_bulk_editorial', 'nonce');
+    if (input('operation') === 'validate') {
+        $dates = json_decode(input('dates'), true);
+        if (!is_array($dates)) wp_send_json_error('Invalid schedule.');
+        foreach ($dates as $index=>$date) {
+            $check = status_fields('future', $date);
+            if (is_wp_error($check)) wp_send_json_error(['index'=>$index, 'message'=>$check->get_error_message()]);
+        }
+        wp_send_json_success();
+    }
     $result = editorial_item(sanitize_key(input('account')), absint(input('id')), input('expected'), input('operation'));
     if (is_wp_error($result)) wp_send_json_error($result->get_error_message());
     wp_send_json_success($result);
