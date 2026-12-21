@@ -1231,3 +1231,27 @@
 .grit-dashboard [data-grit-sheet] tr[hidden] { display: none; }
 .grit-dashboard [data-kind="blocked"] [data-result] { color: #a32836; }
 .grit-dashboard [data-kind="review"] [data-result] { color: #885000; }
+
+.grit-dashboard .grit-campaign-outlet {
+    padding: 12px;
+    margin: 8px 0;
+    border: 1px solid var(--grit-rule);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+.grit-campaign-outlet:not(:has(input:checked)) .grit-batch-fields { display: none; }
+.grit-dashboard .grit-campaign-outlet:has(input:checked) { border-color: var(--grit-accent); }
+.grit-dashboard .grit-campaign-delivery {
+    min-width: 190px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 8px 0;
+}
+.grit-campaign-delivery :is(strong,small) { flex-basis: 100%; }
+.grit-campaign-delivery + .grit-campaign-delivery { border-top: 1px solid var(--grit-rule); }
+.grit-campaign-delivery[data-live="1"] strong { color: #126447; }
+.grit-campaign-delivery[data-issue="1"] strong { color: #a32836; }
+.grit-dashboard [data-grit-sheet] .grit-sheet-summary { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+.grit-dashboard [id^="campaign-row-"]:target td { background: #eef2ff; }

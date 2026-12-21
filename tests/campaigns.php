@@ -56,6 +56,32 @@ try {
         } catch (\InvalidArgumentException $expected) {
         }
     }
+    $duplicate = validate_campaign_rows([2 => $row, 3 => $row]);
+    $check(isset($duplicate[2]['blocked'], $duplicate[3]['blocked']), 'Both duplicates must be blocked');
+    $duplicate[3]['Draft'] = 'https://docs.google.com/document/d/differentDoc123/edit';
+    $check(!array_column(validate_campaign_rows($duplicate), 'blocked'), 'Stale duplicate warning');
+    $choices[$a]['library']['categories'] = [17 => 'News'];
+    $edited = campaign_change($row, ['one', 'two'], [
+        'one' => ['author' => '8', 'category' => '17'],
+        'two' => ['author' => '', 'category' => ''],
+    ], $sites, $choices);
+    $fields = sheet_mapping($edited, $sites, $choices);
+    $check($fields['destinations'][$a]['author'] === '8' && $fields['destinations'][$a]['categories'] === ['17']
+        && !isset($fields['destinations'][$b]['author']), 'Row overrides must stay on their own outlet');
+    $job = ['state' => 'Delivered', 'remote_status' => 'publish', 'link' => 'https://example.test/live/', 'post' => ['title' => '=Test']];
+    $live = campaign_result($job);
+    $job['remote_status'] = 'future';
+    $scheduled = campaign_result($job);
+    $check(!$live['retry'] && !$scheduled['link'], 'Only a live destination gets a URL');
+    $check(campaign_result(['state' => 'Failed'])['retry'], 'Retryable failure');
+    $check(!campaign_result(['state' => 'Failed', 'error' => 'grit_uncertain'])['retry'], 'Uncertain writes require verification');
+    $stream = fopen('php://temp', 'w+');
+    campaign_csv($stream, ['rows' => [2 => $row]], [hash('sha256', google_doc_share($row['Draft'])['id']) => (object) ['ID' => 1]],
+        [1 => [$live, $scheduled]]);
+    rewind($stream);
+    $csv = stream_get_contents($stream);
+    fclose($stream);
+    $check(substr_count($csv, 'https://example.test/live/') === 1 && str_contains($csv, "'=Test"), 'CSV links and formula escaping');
     echo "Campaign checks passed\n";
 } finally {
     unlink($path);

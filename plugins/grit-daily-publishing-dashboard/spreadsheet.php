@@ -128,7 +128,6 @@ function sheet_rows(string $path, string $extension, ?array &$ignored = null): a
     if (!$rows || count($rows) > 500) {
         throw new \InvalidArgumentException('Include 1–500 articles.');
     }
-    $seen = [];
     foreach ($rows as $number => $cells) {
         $row = array_fill_keys(SHEET_COLUMNS, '');
         $issues = [];
@@ -139,6 +138,17 @@ function sheet_rows(string $path, string $extension, ?array &$ignored = null): a
             }
             $row[$headers[$col]] = $value;
         }
+        if ($issues) $row['cell_errors'] = $issues;
+        $rows[$number] = $row;
+    }
+    return validate_campaign_rows($rows);
+}
+
+function validate_campaign_rows(array $rows): array {
+    $seen = [];
+    foreach ($rows as $number => &$row) {
+        $issues = $row['cell_errors'] ?? [];
+        unset($row['blocked']);
         $share = google_doc_share($row['Draft']);
         if (!$share || strtolower(wp_parse_url($row['Draft'], PHP_URL_HOST)) !== 'docs.google.com') {
             $issues[] = 'Missing or invalid Google Docs URL';
@@ -155,8 +165,8 @@ function sheet_rows(string $path, string $extension, ?array &$ignored = null): a
             $issues[] = $error->getMessage();
         }
         if ($issues) $row['blocked'] = implode(' · ', $issues);
-        $rows[$number] = $row;
     }
+    unset($row);
     return $rows;
 }
 
@@ -227,6 +237,13 @@ function sheet_mapping(array $row, array $sites, array $choices, array $checks =
         }
         $options = $timing + ['account' => (string) $account, 'include' => '1'];
         $saved = $choices[$group] ?? [];
+        if (isset($row['manual'][$account])) {
+            $override = campaign_override($row['manual'][$account], $saved);
+            if (isset($override['warning'])) $warnings[] = $label . ' · ' . $override['warning'];
+            else $options += $override;
+            $fields['destinations'][$group] = $options;
+            continue;
+        }
         $author = ($row['Author'] ?? '') !== '' && isset($checks[$group])
             ? ['warning' => 'Author lookup pending for ' . $row['Author']]
             : sheet_author($row['Author'] ?? '', $saved);
@@ -250,8 +267,9 @@ function sheet_mapping(array $row, array $sites, array $choices, array $checks =
         $fields['destinations'][$group] = $options;
     }
     $fields['sheet_timing'] = $timing;
-    $fields['sheet_author'] = $row['Author'] ?? '';
-    $fields['sheet_category'] = $category;
+    $fields['sheet_doc'] = hash('sha256', $row['Draft']);
+    $fields['sheet_author'] = isset($row['manual']) ? '' : ($row['Author'] ?? '');
+    $fields['sheet_category'] = isset($row['manual']) ? '' : $category;
     $fields['sheet_warnings'] = implode(' · ', $warnings);
     $fields['selected'] = $warnings ? '0' : '1';
     return $fields;
@@ -311,7 +329,7 @@ add_action('wp_ajax_grit_sheet_names', static function () {
 
 function sheet_known_documents(): array {
     global $wpdb;
-    return $wpdb->get_results("SELECT m.meta_value, p.post_status FROM {$wpdb->postmeta} m
+    return $wpdb->get_results("SELECT m.meta_value, p.ID, p.post_author, p.post_status FROM {$wpdb->postmeta} m
         INNER JOIN {$wpdb->posts} p ON p.ID=m.post_id WHERE m.meta_key='_grit_google_document'
         AND p.post_type='grit_submission' AND p.post_status IN ('draft','private')", OBJECT_K);
 }
@@ -352,6 +370,10 @@ function campaign_screen(): void {
     $sites = sites();
     $choices = saved_choices();
     $sheet = get_user_meta(get_current_user_id(), '_grit_sheet', true);
+    if ($sheet && !empty($_GET['fix'])) {
+        campaign_editor($sheet, absint($_GET['fix']), $sites, $choices);
+        return;
+    }
     echo '<section class="grit-panel"><div class="grit-sheet-actions"><h2>Import a spreadsheet</h2>
         <button type="button" class="button" data-sheet-guide aria-haspopup="dialog">Column guide &amp; connected outlets</button>';
     printf('<a href="%s" download>Download CSV template</a></div>', esc_url(plugins_url('campaign-template.csv', __FILE__)));
@@ -366,10 +388,11 @@ function campaign_screen(): void {
             esc_attr(wp_json_encode(array_keys($sheet['checks']))), esc_attr($sheet['id']), esc_attr(wp_create_nonce('grit_sheet_row')));
     }
     $known = sheet_known_documents();
+    $deliveries = campaign_deliveries($sheet, $known);
     $slots = BATCH_LIMIT - count(batch_drafts());
     printf('<section class="grit-panel" data-grit-sheet="%s" data-nonce="%s" data-slots="%d"><h2>%s · %d articles</h2>',
         esc_attr($sheet['id']), esc_attr(wp_create_nonce('grit_sheet_row')), $slots, esc_html($sheet['name']), count($sheet['rows']));
-    $counts = ['ready' => 0, 'review' => 0, 'blocked' => 0, 'existing' => 0];
+    $counts = ['ready' => 0, 'review' => 0, 'blocked' => 0, 'existing' => 0, 'failed' => 0, 'live' => 0];
     $blank = 0;
     $table = '';
     foreach ($sheet['rows'] as $number => $row) {
@@ -377,13 +400,18 @@ function campaign_screen(): void {
         $date = $row['Publication Date'];
         $title = esc_html($row['Title'] ?: 'Google Doc');
         $box = '—';
+        $fields = [];
+        $record = campaign_record($row, $known);
+        $actions = '';
+        if (!$record || ($record->post_status === 'draft' && (int) $record->post_author === get_current_user_id())) {
+            $actions = sprintf('<a class="button button-small" href="%s">Edit row</a>', esc_url(campaign_url($number)));
+        }
         if (isset($row['blocked'])) {
             $kind = 'blocked';
             $notice = $row['blocked'];
         } else {
             $fields = sheet_mapping($row, $sites, $choices, $sheet['checks'] ?? []);
-            $hash = hash('sha256', google_doc_share($row['Draft'])['id']);
-            $state = $known[$hash]->post_status ?? '';
+            $state = $record->post_status ?? '';
             $kind = $state ? 'existing' : ($fields['sheet_warnings'] ? 'review' : 'ready');
             if (!$state && $date === '') ++$blank;
             $timing = $fields['sheet_timing']['status'];
@@ -393,21 +421,46 @@ function campaign_screen(): void {
             $box = sprintf('<input type="checkbox" aria-label="Select row %d" value="%d" data-signature="%s" data-ready="%d"%s>',
                 $number, $number, esc_attr(sheet_signature($fields)), $kind === 'ready', disabled((bool) $state, true, false));
         }
+        if (!empty($deliveries[$record->ID ?? 0])) {
+            $items = $deliveries[$record->ID];
+            $notice = '';
+            $actions = '';
+            $kind = 'live';
+            foreach ($items as $account => $result) {
+                $actions .= campaign_result_html($record->ID, $account, $result);
+                if ($result['issue']) $kind = 'failed';
+                elseif (!$result['link'] && $kind !== 'failed') $kind = 'existing';
+            }
+            $title = esc_html(reset($items)['title'] ?: $row['Title']);
+        } elseif ($record && $record->post_status === 'draft' && (!empty($row['import_error']) || !empty($fields['sheet_warnings']))) {
+            $kind = 'review';
+            $notice = $row['import_error'] ?? $fields['sheet_warnings'];
+        } elseif (!$record && !empty($row['import_error'])) {
+            $kind = 'failed';
+            $notice = $row['import_error'] . ' · Select to retry import.';
+        }
         ++$counts[$kind];
-        $table .= sprintf('<tr data-kind="%s"><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td data-result>%s</td></tr>',
-            $kind, $box, $number, $title, esc_html($row['Outlet'] ?: 'None'), esc_html($author ?: 'Connected account'),
-            esc_html($date), esc_html($row['Category'] ?: 'None'), esc_html($notice));
+        $table .= sprintf('<tr id="campaign-row-%d" data-row="%d" data-kind="%s"><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td data-result>%s %s</td></tr>',
+            $number, $number, $kind, $box, $number, $title, esc_html($row['Outlet'] ?: 'None'), esc_html($author ?: 'Connected account'),
+            esc_html($date), esc_html($row['Category'] ?: 'None'), esc_html($notice), $actions);
     }
     echo '<div class="grit-sheet-summary">';
-    foreach (['ready' => 'Ready to import', 'review' => 'Needs review', 'blocked' => 'Blocked', 'existing' => 'Already imported'] as $key => $label) {
-        printf('<div><strong>%d</strong>%s</div>', $counts[$key], $label);
+    foreach (['ready' => 'Ready to import', 'review' => 'Needs review', 'blocked' => 'Blocked', 'existing' => 'In progress / imported', 'failed' => 'Needs attention', 'live' => 'Live on all outlets'] as $key => $label) {
+        printf('<div><strong data-total="%s">%d</strong>%s</div>', $key, $counts[$key], $label);
     }
     echo '</div>';
-    printf('<p><strong>%d rows with issues</strong> · %d blank dates will publish immediately if queued. Checks use saved outlet data. Google Docs access and images are checked during import.</p>', $counts['review'] + $counts['blocked'], $blank);
+    printf('<p><strong><span data-problems>%d</span> rows with issues</strong> · %d blank dates will publish immediately if queued. Checks use saved outlet data. Google Docs access and images are checked during import.</p>', $counts['review'] + $counts['blocked'] + $counts['failed'], $blank);
     if (!empty($sheet['ignored'])) {
         echo '<p><strong>Ignored columns</strong> · ' . esc_html(implode(', ', $sheet['ignored'])) . '</p>';
     }
+    echo '<p>Use Edit row to correct settings without reuploading. Reload after queueing, then refresh outlet statuses before exporting. The CSV lists each destination separately and leaves unconfirmed links blank.</p>';
     echo '<p>Import for review opens drafts in Submit Article(s). Queue selected sends ready rows directly using the listed bylines. Keep this page open during import. Return here to resume.</p>';
+    echo '<div class="grit-sheet-actions">';
+    form('grit_campaign_csv');
+    printf('<input type="hidden" name="sheet" value="%s"><button class="button">Download results CSV</button></form>', esc_attr($sheet['id']));
+    echo '<button class="button" data-reload>Reload campaign</button>
+        <button class="button" data-run="refresh">Refresh outlet statuses</button>
+        <button class="button" data-run="retry">Retry failed deliveries</button></div>';
     echo '<div class="grit-sheet-actions"><button class="button" data-review>Import for review (' . $slots . ' spaces)</button>
         <button class="button button-primary" data-queue>Queue selected</button> <button class="button" data-stop hidden>Stop after this row</button>
         <a href="' . esc_url(admin_url('admin.php?page=' . PAGE)) . '">Open review</a><span role="status"></span>
@@ -431,9 +484,15 @@ add_action('wp_ajax_grit_sheet_row', static function () {
     $share = google_doc_share($row['Draft']);
     if (!$queue && count(batch_drafts()) >= BATCH_LIMIT) wp_send_json_error('Finish the current review batch first.');
     $bytes = download_google_doc($share);
-    if (is_wp_error($bytes)) wp_send_json_error($bytes->get_error_message());
+    $fail = static function (string $message) use ($sheet) {
+        $updated = $sheet;
+        $updated['rows'][absint(input('row'))]['import_error'] = sanitize_text_field($message);
+        update_user_meta(get_current_user_id(), '_grit_sheet', wp_slash($updated), $sheet);
+        wp_send_json_error($message);
+    };
+    if (is_wp_error($bytes)) $fail($bytes->get_error_message());
     $id = store_google_document($share, $bytes, false, $fields, $queue);
-    if (is_wp_error($id) || !$id) wp_send_json_error(is_wp_error($id) ? $id->get_error_message() : 'Could not import.');
+    if (is_wp_error($id) || !$id) $fail(is_wp_error($id) ? $id->get_error_message() : 'Could not import.');
     if (!$queue) wp_send_json_success('In review');
     $record = get_post($id);
     $fields = get_post_meta($id, '_grit_batch_review', true);
@@ -441,6 +500,6 @@ add_action('wp_ajax_grit_sheet_row', static function () {
     $fields['body'] = $record->post_content;
     unset($_FILES['images']);
     $result = batch_queue_article($record, $fields, $sites);
-    if (is_wp_error($result)) wp_send_json_error('Saved in review · ' . $result->get_error_message());
-    wp_send_json_success($result['failed'] ? 'Submitted · check Recent Publications for failures' : 'Queued · ' . $result['queued']);
+    if (is_wp_error($result)) $fail('Saved in review · ' . $result->get_error_message());
+    wp_send_json_success($result['failed'] ? 'Submitted · reload campaign to check failures' : 'Queued · ' . $result['queued']);
 });

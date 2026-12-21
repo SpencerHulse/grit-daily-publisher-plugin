@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.58
+
+- Correct campaign rows, including per-outlet authors, categories and Eastern dates, before submission.
+- Show status and recovery actions per delivery. Retry eligible failures together and export a CSV with article titles and live links.
+- Keep import failures visible and revalidate duplicate document links after edits. No database migration required.
+
 ## 0.8.57
 
 - Resolve campaign bylines per outlet using nicknames, full names and display names. Update the Dashboard and Connector for automatic author lookup.

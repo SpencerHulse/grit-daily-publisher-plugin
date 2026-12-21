@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.57
+ * Version: 0.8.58
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,11 +31,11 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.57');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.58');
         }
         if ($hook === $screen) {
             if (($_GET['tab'] ?? '') === 'campaigns') {
-                wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', __FILE__), [], '0.8.57', true);
+                wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', __FILE__), [], '0.8.58', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste', 'edit'], true)) {
                 wp_enqueue_script('grit-featured-preview', plugins_url('featured-preview.js', __FILE__), [], '0.8.55', true);
@@ -130,6 +130,7 @@ require __DIR__ . '/docx-links.php';
 require __DIR__ . '/batch.php';
 require __DIR__ . '/preview.php';
 require __DIR__ . '/spreadsheet.php';
+require __DIR__ . '/campaign-tools.php';
 require __DIR__ . '/google-docs.php';
 require __DIR__ . '/revisions.php';
 require __DIR__ . '/failed-deliveries.php';

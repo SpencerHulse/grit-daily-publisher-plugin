@@ -86,7 +86,7 @@ Open **Pending** and choose a destination account to browse posts awaiting revie
 
 ## Campaign spreadsheets
 
-Update both plugins to 0.8.57 or later. Refresh category lists in Settings. In **Campaigns**, download the [CSV template](plugins/grit-daily-publishing-dashboard/campaign-template.csv) or use one standard Excel worksheet. Use row 1 for exact labels in any order. Only Draft is mandatory. Extra columns are ignored and listed. Use plain values in recognized columns, no formulas, up to 500 rows and 2 MB. XLSX needs PHP Zip and DOM. CSV must be UTF-8 with comma delimiters and quoted fields containing commas.
+Use Dashboard 0.8.58 or later with Connector 0.8.57 or later. Refresh category lists in Settings. In **Campaigns**, download the [CSV template](plugins/grit-daily-publishing-dashboard/campaign-template.csv) or use one standard Excel worksheet. Use row 1 for exact labels in any order. Only Draft is mandatory. Extra columns are ignored and listed. Use plain values in recognized columns, no formulas, up to 500 rows and 2 MB. XLSX needs PHP Zip and DOM. CSV must be UTF-8 with comma delimiters and quoted fields containing commas.
 
 | Label | Behavior |
 |---|---|
@@ -103,8 +103,17 @@ Update both plugins to 0.8.57 or later. Refresh category lists in Settings. In *
 
 The column guide lists configured outlet labels, URLs and usernames. After upload the dashboard refreshes the author directory for each selected outlet with a named byline. It compares whole names without regard to case or repeated spaces and includes saved author shortcuts. IDs are local to each site. Missing, ambiguous, incomplete or unavailable matches need review. The directory supports up to 1,000 authors per outlet. After changing a profile, reload the spreadsheet to refresh matches.
 
-The report counts ready rows, rows needing review, blocked rows and previous imports. Filter to issues to locate exceptions. Fix duplicate documents, malformed Google Docs links and invalid dates in the sheet and reload it. This check does not download the documents or verify their images.
+The report counts ready rows, rows needing review, blocked rows and previous imports. Filter to issues to locate exceptions. Use Edit row to fix duplicate document links, malformed Google Docs links and invalid dates. This check does not download the documents or verify their images.
 
 Loading a file replaces the current administrator’s list in user metadata. It does not send articles. Check labels, dates, credits and approvals before choosing rows. Use **Import for review** to fill available slots in Submit Article(s) (ten total), adjust bylines, images and overrides there, then submit. Rows with warnings start excluded. Refresh Campaigns to see updated availability.
 
 **Queue selected** skips individual editor review. It uses each outlet’s matched author or the connected account when Author is empty. Keep the page open while it downloads one document at a time. Stop after the current row or reopen Campaigns to resume. Already imported Google Doc IDs in draft or private submissions are skipped across accounts. Combine all intended outlets on one row. The existing WP-Cron delivery queue continues independently. Check Recent Publications for actual results and retries. A missing image prevents direct submission. Backdating requires an updated Connector, otherwise delivery stops for review.
+
+
+### Working through a campaign
+
+Use **Edit row** before sending to choose a date and set authors and categories separately for each outlet. Saving rechecks the row without publishing. For a document already in review, the changes apply to the saved draft. Reload any open review page before submitting. Once submitted, use the controls for the affected delivery.
+
+**Reload campaign** reads the saved queue. **Refresh outlet statuses** checks current WordPress post statuses, including scheduled posts. **Only rows with issues** includes failed deliveries. **Retry failed deliveries** processes eligible failures one at a time and skips confirmed successes and uncertain writes. Use Edit delivery to investigate or correct a failed submission. A post returned as a draft can be published directly. For an import error, correct the row or document permissions and select it again.
+
+**Download results CSV** exports the active campaign with the source row, article title, outlet, status, live URL and Google Doc. Each tracked destination has its own line. URLs use the last confirmed publication status, so refresh statuses first. Export before loading a different spreadsheet. Edits do not change the uploaded file.

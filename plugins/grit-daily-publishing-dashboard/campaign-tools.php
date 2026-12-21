@@ -1,0 +1,317 @@
+<?php
+namespace GritDailyDashboard;
+
+defined('ABSPATH') || exit;
+
+function campaign_url(int $row = 0): string {
+    return admin_url('admin.php?page=' . PAGE . '&tab=campaigns' . ($row ? '&fix=' . $row : ''));
+}
+
+function campaign_record(array $row, array $known): ?object {
+    $share = google_doc_share($row['Draft']);
+    return $share ? ($known[hash('sha256', $share['id'])] ?? null) : null;
+}
+
+function campaign_text_columns(): array {
+    return ['headline' => 'Title', 'slug' => 'Slug', 'meta' => 'Meta Description', 'tags' => 'Tags', 'credit' => 'Photo Credit'];
+}
+
+function campaign_choices(array $saved): array {
+    $authors = ($saved['library']['authors'] ?? []) + ($saved['authors'] ?? []);
+    $categories = $saved['library']['categories'] ?? [];
+    foreach ($saved['categories'] ?? [] as $name) {
+        if (!in_array($name, $categories, true)) $categories['name:' . $name] = $name;
+    }
+    asort($authors, SORT_NATURAL | SORT_FLAG_CASE);
+    asort($categories, SORT_NATURAL | SORT_FLAG_CASE);
+    return [$authors, $categories];
+}
+
+// A manual choice is scoped to an account. Never reuse another outlet's numeric IDs.
+function campaign_override(array $pick, array $saved): array {
+    [$authors, $categories] = campaign_choices($saved);
+    $author = $pick['author'] ?? '';
+    $category = $pick['category'] ?? '';
+    if (($author !== '' && (!is_string($author) || !isset($authors[$author]) || (int) $author < 1)) ||
+        ($category !== '' && (!is_string($category) || !isset($categories[$category])))) {
+        return ['warning' => 'Saved author or category is unavailable. Edit this row.'];
+    }
+    $values = [];
+    if ($author !== '') $values += ['author' => $author, 'author_label' => $authors[$author]];
+    if ($category !== '') $values['categories'] = [$category];
+    return $values;
+}
+
+function campaign_editor(array $sheet, int $number, array $sites, array $choices): void {
+    $row = $sheet['rows'][$number] ?? null;
+    echo '<section class="grit-panel"><a href="' . esc_url(campaign_url()) . '">← Campaign</a>';
+    if (!$row) {
+        echo '<p>Row unavailable.</p></section>';
+        return;
+    }
+    $record = campaign_record($row, sheet_known_documents());
+    if ($record && ($record->post_status !== 'draft' || (int) $record->post_author !== get_current_user_id())) {
+        echo '<p>This document has already been imported. Use the delivery controls on the campaign.</p></section>';
+        return;
+    }
+    $day = $row['Publication Date'];
+    $invalid = false;
+    try {
+        sheet_timing($day, $number);
+    } catch (\InvalidArgumentException $e) {
+        $invalid = true;
+    }
+    $row['Publication Date'] = $invalid ? '' : $day;
+    $values = sheet_mapping($row, $sites, $choices, $sheet['checks'] ?? []);
+    echo '<h2>Edit campaign row ' . $number . '</h2><p>' . esc_html($row['Title'] ?: $row['Draft']) . '</p>';
+    echo '<p>' . esc_html(($row['blocked'] ?? '') . ' ' . $values['sheet_warnings']) . '</p>';
+    form('grit_campaign_save');
+    printf('<input type="hidden" name="row" value="%d"><input type="hidden" name="sheet" value="%s">', $number, esc_attr($sheet['id']));
+    wp_nonce_field('campaign_row_' . $sheet['id'] . '_' . $number . '_' . sheet_signature($sheet['rows'][$number]), 'row_token', false);
+    if (!$record) {
+        field('Google Docs URL', 'draft', 'url', true, $row['Draft']);
+        echo '<details><summary>Title, slug, SEO and credit</summary>';
+        foreach (campaign_text_columns() as $name => $label) field($label, $name, 'text', false, $row[$label]);
+        echo '</details>';
+    }
+    field('Publication date (Eastern)', 'day', 'date', $invalid, $row['Publication Date']);
+    if ($invalid) echo '<p>Original value · ' . esc_html($day) . '. Choose one date.</p>';
+    echo '<p>Today or blank publishes now when queued. Other dates use 8 a.m. Eastern.</p>';
+    echo '<h3>Outlets and bylines</h3><p>Original selection · ' . esc_html($row['Outlet'] ?: 'None') . ' · ' .
+        esc_html($row['Author'] ?: 'Connected account') . ' · ' . esc_html($row['Category'] ?: 'No category') . '</p>';
+    echo '<p>Choose each outlet, then confirm the account, author and category. Saving replaces the row’s outlet selections. It does not send anything.</p>';
+    foreach ($sites as $id => $site) {
+        $group = site_group($site['url']);
+        $saved = $choices[$group] ?? [];
+        $options = $values['destinations'][$group] ?? [];
+        $checked = ($options['account'] ?? '') === (string) $id;
+        if (!$checked) {
+            $options = isset($row['manual']) ? [] : sheet_author($row['Author'] ?? '', $saved);
+            [, $categories] = campaign_choices($saved);
+            $matches = array_keys($categories, $row['Category'], true);
+            if (!isset($row['manual']) && count($matches) === 1) $options['categories'] = [(string) $matches[0]];
+        }
+        printf('<div class="grit-campaign-outlet"><label><input type="checkbox" name="outlets[]" value="%s" %s> <strong>%s</strong> · %s</label>',
+            esc_attr($id), checked($checked, true, false), esc_html($site['label']), esc_html($site['user']));
+        echo '<div class="grit-batch-fields">';
+        foreach (campaign_choices($saved) as $index => $items) {
+            $key = $index ? 'category' : 'author';
+            $current = $index ? ($options['categories'][0] ?? '') : ($options['author'] ?? '');
+            printf('<p class="grit-field"><label><span>%s</span><select name="pick[%s][%s]"><option value="">%s</option>',
+                $index ? 'Category' : 'Author', esc_attr($id), $key, $index ? 'No category selected' : 'Use connected account');
+            foreach ($items as $value => $label) {
+                printf('<option value="%s"%s>%s</option>', esc_attr($value), selected($current, $value, false),
+                    esc_html($label . (is_numeric($value) ? ' (#' . $value . ')' : '')));
+            }
+            echo '</select></label></p>';
+        }
+        echo '</div></div>';
+    }
+    submit_button('Save and recheck row');
+    echo '</form></section>';
+}
+
+function campaign_change(array $row, array $accounts, array $picks, array $sites, array $choices): array {
+    $labels = $authors = $categories = $manual = $groups = [];
+    foreach ($accounts as $id) {
+        if (!is_string($id) || !isset($sites[$id]) || !isset($picks[$id]['author'], $picks[$id]['category'])) {
+            throw new \InvalidArgumentException('Reload and select an available account.');
+        }
+        $site = $sites[$id];
+        $group = site_group($site['url']);
+        if (isset($groups[$group]) || in_array($site['label'], $labels, true)) {
+            throw new \InvalidArgumentException('Choose only one account per outlet and use unique outlet labels.');
+        }
+        $groups[$group] = true;
+        $saved = $choices[$group] ?? [];
+        $options = campaign_override($picks[$id], $saved);
+        if (isset($options['warning'])) throw new \InvalidArgumentException($options['warning']);
+        [, $terms] = campaign_choices($saved);
+        $labels[] = $site['label'];
+        $authors[] = $options['author_label'] ?? 'Connected account';
+        $categories[] = $terms[$picks[$id]['category']] ?? 'None';
+        $manual[$id] = ['author' => $picks[$id]['author'], 'category' => $picks[$id]['category']];
+    }
+    $row['Outlet'] = implode(', ', $labels);
+    $row['Author'] = implode(' / ', array_unique($authors));
+    $row['Category'] = implode(' / ', array_unique($categories));
+    $row['manual'] = $manual;
+    return $row;
+}
+
+add_action('admin_post_grit_campaign_save', static function () {
+    authorize('grit_campaign_save');
+    $user = get_current_user_id();
+    $sheet = get_user_meta($user, '_grit_sheet', true);
+    $number = absint(input('row'));
+    $row = $sheet['rows'][$number] ?? null;
+    if (!$row || input('sheet') !== $sheet['id']) finish('campaigns', 'The campaign changed.');
+    check_admin_referer('campaign_row_' . $sheet['id'] . '_' . $number . '_' . sheet_signature($row), 'row_token');
+    $known = sheet_known_documents();
+    $record = campaign_record($row, $known);
+    if ($record && ($record->post_status !== 'draft' || (int) $record->post_author !== $user)) {
+        finish('campaigns', 'Already submitted. Check the delivery status.');
+    }
+    $updated = $sheet;
+    $sites = sites();
+    $choices = saved_choices();
+    try {
+        $row['Publication Date'] = trim(input('day'));
+        sheet_timing($row['Publication Date'], $number);
+        if (!$record) {
+            foreach (campaign_text_columns() as $name => $label) {
+                $row[$label] = sanitize_text_field(input($name));
+                if (strlen($row[$label]) > 4096) throw new \InvalidArgumentException("Shorten $label to 4096 bytes or fewer.");
+            }
+            $row['Draft'] = trim(input('draft'));
+            $share = google_doc_share($row['Draft']);
+            if (!$share || strtolower(wp_parse_url($row['Draft'], PHP_URL_HOST)) !== 'docs.google.com' || campaign_record($row, $known)) {
+                throw new \InvalidArgumentException('Enter a valid Google Docs link that has not already been imported.');
+            }
+            foreach ($sheet['rows'] as $other => $candidate) {
+                if ($other !== $number && (google_doc_share($candidate['Draft'])['id'] ?? '') === $share['id']) {
+                    throw new \InvalidArgumentException("This document is also on row $other.");
+                }
+            }
+        }
+        $row = campaign_change($row, (array) wp_unslash($_POST['outlets'] ?? []), (array) wp_unslash($_POST['pick'] ?? []), $sites, $choices);
+    } catch (\InvalidArgumentException $e) {
+        finish('campaigns&fix=' . $number, $e->getMessage());
+    }
+    unset($row['blocked'], $row['cell_errors'], $row['import_error']);
+    $updated['rows'][$number] = $row;
+    $updated['rows'] = validate_campaign_rows($updated['rows']);
+    if ($sheet !== $updated && !update_user_meta($user, '_grit_sheet', wp_slash($updated), $sheet)) {
+        finish('campaigns', 'The campaign changed. Reload before editing.');
+    }
+    if ($record && get_post_status($record->ID) === 'draft') {
+        $fields = sheet_mapping($row, $sites, $choices);
+        $saved = (array) get_post_meta($record->ID, '_grit_batch_review', true);
+        foreach (['destinations','sheet_warnings','sheet_timing','selected'] as $key) $saved[$key] = $fields[$key];
+        update_post_meta($record->ID, '_grit_batch_review', wp_slash($saved));
+        update_post_meta($record->ID, '_grit_sheet_defaults', $fields['sheet_timing']);
+    }
+    finish('campaigns#campaign-row-' . $number, "Row $number saved. Nothing was sent.");
+});
+
+// Loading WordPress post meta for hundreds of records would also load all original DOCX files.
+function campaign_deliveries(array $sheet, array $known): array {
+    global $wpdb;
+    $ids = [];
+    foreach ($sheet['rows'] as $row) {
+        $record = campaign_record($row, $known);
+        if ($record && $record->post_status === 'private' && (int) $record->post_author === get_current_user_id()) {
+            $ids[(int) $record->ID] = true;
+        }
+    }
+    $results = [];
+    foreach (array_chunk(array_keys($ids), 10) as $chunk) {
+        $in = implode(',', array_map('intval', $chunk));
+        $meta = [];
+        $records = $wpdb->get_results($wpdb->prepare("SELECT post_id,meta_key,meta_value FROM {$wpdb->postmeta}
+            WHERE post_id IN ($in) AND (meta_key='_grit_deliveries' OR meta_key LIKE %s OR meta_key LIKE %s)",
+            $wpdb->esc_like('_grit_job_') . '%', $wpdb->esc_like('_grit_revision_') . '%'));
+        foreach ($records as $entry) $meta[$entry->post_id][$entry->meta_key] = maybe_unserialize($entry->meta_value);
+        foreach ($meta as $id => $values) {
+            foreach ($values['_grit_deliveries'] ?? [] as $account) {
+                if (empty($values['_grit_job_' . $account])) continue;
+                $results[$id][$account] = campaign_result($values['_grit_job_' . $account], $values['_grit_revision_' . $account] ?? []);
+            }
+        }
+    }
+    return $results;
+}
+
+function campaign_result(array $job, array $revision = []): array {
+    $job = publication_job($job);
+    $delivered = $job['state'] === 'Delivered';
+    $remote = $job['remote_status'] ?? '';
+    $active = $delivered && isset($revision['state']) && $revision['state'] !== 'Delivered' ? $revision : $job;
+    $failed = failed_delivery($active);
+    $queued = $active['state'] === 'Queued';
+    $status = $delivered && !$failed && !$queued ? ([
+        'publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending', 'future' => 'Scheduled', 'trash' => 'Trashed',
+    ][$remote] ?? 'Check status') : $active['state'];
+    $detail = $failed ? ($active['detail'] ?? '') : ($job['publication_error'] ?? $job['status_error'] ?? '');
+    $link = $delivered && empty($job['publication_error']) && is_live_publication($job) ? $job['link'] : '';
+    $retry = $failed && !in_array($active['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict', 'grit_remote_changed'], true);
+    return [
+        'title' => $job['post']['title'] ?? '', 'label' => $job['label'] ?? '', 'status' => $status,
+        'detail' => $detail, 'link' => $link, 'issue' => $failed || $detail !== '' || ($delivered && !$link && $remote !== 'future'),
+        'retry' => $retry, 'send' => $queued, 'refresh' => $delivered && !$queued && !empty($job['remote_id']),
+        'publish' => $delivered && !$failed && !$queued && $remote === 'draft',
+    ];
+}
+
+function campaign_result_html(int $id, string $account, array $result): string {
+    $html = sprintf('<div class="grit-campaign-delivery" data-record="%d" data-account="%s" data-live="%d" data-issue="%d"><strong>%s · %s</strong>',
+        $id, esc_attr($account), (bool) $result['link'], $result['issue'], esc_html($result['label']), esc_html($result['status']));
+    if ($result['detail']) $html .= '<small>' . esc_html($result['detail']) . '</small>';
+    if ($result['link']) $html .= sprintf('<a target="_blank" rel="noopener noreferrer" href="%s">Live article ↗</a>', esc_url($result['link']));
+    foreach (['retry' => 'Retry', 'send' => 'Send now', 'publish' => 'Publish now', 'refresh' => 'Refresh'] as $action => $text) {
+        if ($result[$action]) $html .= sprintf('<button type="button" class="button button-small" data-operation="%s">%s</button>', $action, $text);
+    }
+    if ($result['issue']) $html .= sprintf('<a href="%s" target="_blank" rel="noopener">Edit delivery ↗</a>', esc_url(revision_url($id, $account)));
+    return $html . '</div>';
+}
+
+add_action('wp_ajax_grit_campaign_delivery', static function () {
+    if (!current_user_can(CAPABILITY)) wp_send_json_error('Administrator access required.', 403);
+    check_ajax_referer('grit_sheet_row', 'nonce');
+    $sheet = get_user_meta(get_current_user_id(), '_grit_sheet', true);
+    $row = $sheet['rows'][absint(input('row'))] ?? null;
+    $id = absint(input('record'));
+    $account = sanitize_key(input('account'));
+    $operation = input('operation');
+    $record = $row ? campaign_record($row, sheet_known_documents()) : null;
+    if (!$record || $sheet['id'] !== input('sheet') || (int) $record->ID !== $id ||
+        (int) $record->post_author !== get_current_user_id() || !isset(sites()[$account]) ||
+        !($job = delivery_job_for($id, $account))) wp_send_json_error('Delivery unavailable. Reload the campaign.', 409);
+    $state = campaign_result($job, (array) get_post_meta($id, '_grit_revision_' . $account, true));
+    if (!in_array($operation, ['retry','send','refresh','publish'], true) || !$state[$operation]) {
+        wp_send_json_error('The delivery changed. Reload the campaign.');
+    }
+    if ($operation === 'retry') {
+        $queued = queue_delivery_retry($id, $account);
+        if (is_wp_error($queued)) wp_send_json_error($queued->get_error_message());
+    }
+    if ($operation === 'refresh') {
+        refresh_publication($id, $account, true);
+    } elseif ($operation === 'publish') {
+        $result = publish_destination_draft($id, $account);
+    } else {
+        $result = send_queued_delivery($id, $account);
+    }
+    $job = delivery_job_for($id, $account);
+    if (!$job) wp_send_json_error('Delivery no longer available.');
+    $state = campaign_result($job, (array) get_post_meta($id, '_grit_revision_' . $account, true));
+    wp_send_json_success(['html' => campaign_result_html($id, $account, $state), 'issue' => $state['issue'], 'message' => $result['message'] ?? $state['status']]);
+});
+
+function campaign_csv($stream, array $sheet, array $known, array $deliveries): void {
+    fwrite($stream, "\xEF\xBB\xBF");
+    fputcsv($stream, ['Row','Title','Outlet','Status','Live URL','Google Doc'], ',', '"', '');
+    foreach ($sheet['rows'] as $number => $row) {
+        $record = campaign_record($row, $known);
+        $items = $deliveries[$record->ID ?? 0] ?? [];
+        if (!$items) $items[] = ['title' => $row['Title'], 'label' => $row['Outlet'], 'link' => '',
+            'status' => $record ? 'Imported' : (isset($row['blocked']) ? 'Blocked' : 'Not submitted')];
+        foreach ($items as $result) {
+            $fields = [$number, $result['title'] ?: $row['Title'], $result['label'], $result['status'], $result['link'], $row['Draft']];
+            fputcsv($stream, array_map(static fn($value) => preg_match('/^\s*[=+@-]/u', $value) ? "'" . $value : $value, $fields), ',', '"', '');
+        }
+    }
+}
+
+add_action('admin_post_grit_campaign_csv', static function () {
+    authorize('grit_campaign_csv');
+    $sheet = get_user_meta(get_current_user_id(), '_grit_sheet', true);
+    if (!$sheet || $sheet['id'] !== input('sheet')) finish('campaigns', 'Campaign changed. Reload before exporting.');
+    $known = sheet_known_documents();
+    $deliveries = campaign_deliveries($sheet, $known);
+    nocache_headers();
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="campaign-links-' . gmdate('Y-m-d') . '.csv"');
+    campaign_csv(fopen('php://output', 'w'), $sheet, $known, $deliveries);
+    exit;
+});
