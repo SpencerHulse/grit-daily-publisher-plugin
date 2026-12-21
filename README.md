@@ -1,5 +1,7 @@
 # Grit Daily Publishing Dashboard
 
+See the [operations guide](docs/operations.md) for the 1.0 upgrade, spreadsheet recovery, presets, health checks and backups.
+
 Install the dashboard ZIP on the central WordPress site and the connector ZIP on each independent destination. Both require WordPress 6.6 or later and PHP 8.1 or later. The central site also needs PHP Sodium and working WP-Cron. For reliable processing on low-traffic sites, configure the host to run `wp cron event run --due-now` regularly.
 
 1. Activate both plugins on their respective installations.

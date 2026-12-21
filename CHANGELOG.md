@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0
+
+- Add Overview, publishing activity, outlet checks and live page verification.
+- Add same-tab draft recovery, presets, reusable routing, duplicate warnings and responsive layouts.
+- Reduce document and image reads, index delivery summaries in batches and clean up temporary files.
+- Add settings export and merge restore without credentials.
+- Fix regular paced deliveries being classified as campaigns. Recover missed spreadsheet entries without republishing. Review waiting notifications before recovery.
+- Connector remains at 0.8.70. See [operations](docs/operations.md) for migration and testing.
+
 ## 0.8.71
 
 - Optionally email one recipient per regular submission set after Google Sheets confirms all logged placements. Include an editable subject, message and spreadsheet link. Cancel pending notifications or retry rejected mail from Submit Article(s).
