@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.65
+ * Version: 0.8.66
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -31,7 +31,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.65');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', __FILE__), [], '0.8.66');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', __FILE__), [], '0.8.64', true);
@@ -72,7 +72,7 @@ add_action('admin_menu', static function () {
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', __FILE__), [], '0.8.45', true);
                 wp_enqueue_script('grit-preview', plugins_url('preview.js', __FILE__), [], '0.8.53', true);
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.53', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', __FILE__), ['grit-destinations', 'grit-author-search'], '0.8.66', true);
             }
         }
     });
@@ -139,6 +139,7 @@ require __DIR__ . '/google-docs.php';
 require __DIR__ . '/revisions.php';
 require __DIR__ . '/failed-deliveries.php';
 require __DIR__ . '/send-now.php';
+require __DIR__ . '/paced.php';
 require __DIR__ . '/edit-by-url.php';
 require __DIR__ . '/pending.php';
 require __DIR__ . '/post-actions.php';
@@ -626,30 +627,24 @@ function submit(): void {
         !add_post_meta($record, '_grit_deliveries', array_keys($jobs), true)) {
         finish('paste', 'The submission could not be stored. No destinations were queued.');
     }
+    $token = wp_generate_uuid4();
     foreach ($jobs as $id => $job) {
+        $job = paced_job($job, $token);
         if (!add_post_meta($record, '_grit_job_' . $id, wp_slash($job), true)) {
             finish('paste', 'A delivery record could not be saved. No destinations were queued.');
         }
     }
-    $failed = 0;
     $sending = [];
     foreach ($jobs as $id => $job) {
         $sending[] = ['record' => $record, 'destination' => $id];
-        if (wp_schedule_single_event(time(), 'grit_dispatch', [$record, $id], true) !== true) {
-            $job['state'] = 'Failed';
-            $job['detail'] = 'WordPress could not schedule this delivery.';
-            update_post_meta($record, '_grit_job_' . $id, wp_slash($job));
-            $failed++;
-        } else {
-            $group = site_group($sites[$id]['url']);
-            remember_outlet_author($group, $selection[$group]);
-        }
+        $group = site_group($sites[$id]['url']);
+        remember_outlet_author($group, $selection[$group]);
     }
-    $notice = sprintf('Submission saved. %d waiting to send, %d scheduling failures. Follow the results in Submission progress.', count($jobs) - $failed, $failed);
+    $notice = sprintf('Submission saved. Sending %d deliveries one at a time. Follow the results in Submission progress.', count($jobs));
     if ($image_count) {
         $notice .= sprintf(' Found %d embedded Word image(s).', $image_count);
     }
-    finish(auto_send_tab('submit', $sending), $notice);
+    finish(start_submission($sending, $token), $notice);
 }
 
 function dispatch(int $record, string $id): bool {
@@ -667,7 +662,8 @@ function dispatch_queued_post(int $record, string $id, bool $controlled = false)
     if ($controlled) {
         // The site lock is held. Never expose a campaign retry to cron or Send all.
         $state = campaign_result($job);
-        if (!$state['release'] && !$state['retry']) return;
+        $waiting = !empty($job['progress_token']) && $job['state'] === 'Waiting' && empty($job['remote_id']) && !empty($job['key']);
+        if (!$waiting && !$state['release'] && !$state['retry']) return;
         unset($job['error'], $job['failure_step'], $job['timing_ms']);
         $job['campaign'] = true;
     } elseif ($job['state'] !== 'Queued') {

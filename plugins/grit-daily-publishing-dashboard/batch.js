@@ -152,8 +152,10 @@
     const jobs = new Map();
     const keyOf = row => row.record + ':' + row.destination;
     const busy = new Set();
-    const activeSites = new Set();
-    const siteOf = row => row.site || row.destination;
+    const decision = dialog.querySelector('[data-paced-decision]');
+    const again = decision.querySelector('[data-again]');
+    const skip = decision.querySelector('[data-skip]');
+    let next = null;
     let sending = true;
 
     const node = (tag, text, className = '') => {
@@ -213,7 +215,7 @@
             if (!enabled) continue;
             const button = node('button', label, 'button');
             button.type = 'button';
-            button.disabled = busy.has(key);
+            button.disabled = busy.has(key) || Boolean(next);
             button.addEventListener('click', () => perform(row, operation));
             controls.append(button);
         }
@@ -222,7 +224,7 @@
 
     async function request(row = {}, operation = '') {
         const body = new URLSearchParams({
-            action: 'grit_current_delivery', nonce: dialog.dataset.nonce, token: dialog.dataset.token, operation,
+            action: 'grit_current_delivery', paced: '1', nonce: dialog.dataset.nonce, token: dialog.dataset.token, operation,
         });
         if (row.record) {
             body.set('record', row.record);
@@ -231,25 +233,20 @@
         const response = await fetch(window.ajaxurl, {method: 'POST', body});
         const result = await response.json();
         if (!result.success) throw new Error(typeof result.data === 'string' ? result.data : 'Could not load submission progress.');
-        return result.data;
+        next = result.data.next;
+        return result.data.rows;
     }
 
     function summarize() {
         const rows = [...jobs.values()].map(job => job.row);
         const count = value => rows.filter(row => row.status === value).length;
         status.textContent = rows.length + ' deliveries · ' + count('Published') + ' published · ' +
-            count('Draft') + ' drafts · ' + count('Queued') + ' queued · ' + count('Needs review') + ' need review';
+            count('Scheduled') + ' scheduled · ' + count('Draft') + ' drafts · ' + count('Pending review') + ' pending · ' + (count('Waiting') + count('Queued')) + ' waiting · ' + count('Needs review') + ' need review';
     }
 
     async function perform(row, operation) {
         const key = keyOf(row);
-        const site = siteOf(row);
-        if (busy.has(key)) return;
-        if (operation !== 'refresh' && activeSites.has(site)) {
-            render({...row, detail: 'Another delivery is sending to this site. Try again when it finishes.'});
-            return;
-        }
-        if (operation !== 'refresh') activeSites.add(site);
+        if (busy.size || next) return;
         busy.add(key);
         render(row);
         try {
@@ -260,7 +257,6 @@
             busy.delete(key);
             render({...row, detail: error.message});
         }
-        if (operation !== 'refresh') activeSites.delete(site);
         summarize();
     }
 
@@ -278,29 +274,64 @@
     document.querySelector('[data-grit-progress-open]').addEventListener('click', () => dialog.showModal());
     dialog.showModal();
     status.textContent = 'Loading delivery status…';
-    try {
-        const rows = await readProgress();
-        const queues = new Map();
-        for (const row of rows) {
-            if (row.status !== 'Queued') continue;
-            const site = siteOf(row);
-            if (!queues.has(site)) queues.set(site, []);
-            queues.get(site).push(row);
-        }
-        const pending = [...queues.values()];
-        await Promise.all(Array.from({length: Math.min(3, pending.length)}, async () => {
-            while (pending.length) {
-                for (const row of pending.shift()) await perform(row, 'send');
+    async function drive(operation = 'step') {
+        sending = true;
+        decision.hidden = true;
+        try {
+            if (!jobs.size || operation === 'reload') {
+                await readProgress();
+                operation = 'step';
             }
-        }));
-    } catch (error) {
-        status.textContent = error.message;
-    } finally {
-        sending = false;
+            while (next) {
+                const key = keyOf(next);
+                const {row, card} = jobs.get(key);
+                if (next.paused && operation === 'step') {
+                    decision.hidden = false;
+                    decision.querySelector('p').textContent = 'Paused · ' + row.outlet + ' · ' + row.title + ' — ' +
+                        (row.detail || 'The requested status was not confirmed.') + ' Move on leaves this item for review.';
+                    again.hidden = !(row.retry || row.repair || row.status === 'Waiting');
+                    again.textContent = row.repair ? 'Retry status' : 'Retry';
+                    if (dialog.open) card.scrollIntoView({block: 'nearest'});
+                    return;
+                }
+                status.textContent = (next.index + 1) + ' of ' + jobs.size + ' · ' + row.outlet +
+                    (next.retry ? ' · Retrying…' : ' · Sending…');
+                if (next.delay) await new Promise(resolve => setTimeout(resolve, next.delay));
+                busy.add(key);
+                render(row);
+                const [updated] = await request(row, operation);
+                busy.delete(key);
+                render(updated);
+                operation = 'step';
+                if (next && keyOf(next) === key && !next.paused && !next.delay) {
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+            }
+            // A background tick may have completed other deliveries while this tab slept.
+            await readProgress();
+            for (const {row} of jobs.values()) render(row);
+        } catch (error) {
+            busy.clear();
+            decision.hidden = false;
+            decision.querySelector('p').textContent = 'Unable to confirm progress. ' + error.message;
+            again.hidden = false;
+            again.textContent = 'Check progress';
+            skip.hidden = true;
+        } finally {
+            sending = false;
+        }
     }
+    again.onclick = () => {
+        if (sending) return;
+        const action = skip.hidden ? 'reload' : 'again';
+        skip.hidden = false;
+        drive(action);
+    };
+    skip.onclick = () => { if (!sending) drive('skip'); };
+    await drive();
     let ticks = 0;
     setInterval(async () => {
-        if (sending || !dialog.open || busy.size || document.hidden) return;
+        if (sending || next || !dialog.open || busy.size || document.hidden) return;
         const rows = [...jobs.values()].map(job => job.row);
         if (!rows.some(row => row.status === 'Queued' || row.refresh)) return;
         sending = true;

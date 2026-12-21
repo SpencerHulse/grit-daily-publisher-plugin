@@ -192,7 +192,7 @@ function article_destination_defaults(array $outlet, array $article): array {
     return $outlet;
 }
 
-function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool $controlled = false) {
+function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool $controlled = false, string $token = '') {
     $id = $record->ID;
     $title = sanitize_text_field($fields['title'] ?? '');
     $body = $fields['body'] ?? '';
@@ -222,6 +222,8 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
             $job['state'] = 'Waiting';
             $job['campaign'] = true;
             $job['detail'] = 'Waiting for release in Campaigns.';
+        } elseif ($token !== '') {
+            $job = paced_job($job, $token);
         }
         $jobs[$account] = $job;
     }
@@ -292,7 +294,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
         $sending = [];
         foreach ($jobs as $account => $job) {
             $sending[] = ['record' => $id, 'destination' => $account];
-            if (!$controlled && wp_schedule_single_event(time(), 'grit_dispatch', [$id, $account], true) !== true &&
+            if (!$controlled && !$token && wp_schedule_single_event(time(), 'grit_dispatch', [$id, $account], true) !== true &&
                 !wp_next_scheduled('grit_dispatch', [$id, $account])) {
                 $job['state'] = 'Failed';
                 $job['detail'] = 'WordPress could not schedule this delivery.';
@@ -330,6 +332,7 @@ function queue_batch(): void {
     $deliveries = 0;
     $errors = [];
     $sending = [];
+    $token = wp_generate_uuid4();
     foreach ($records as $record) {
         $article = $fields[$record->ID] ?? [];
         if (!is_array($article)) {
@@ -356,7 +359,7 @@ function queue_batch(): void {
         if (($article['selected'] ?? '') !== '1') {
             continue;
         }
-        $result = batch_queue_article($record, $article, $sites);
+        $result = batch_queue_article($record, $article, $sites, token: $token);
         if (is_wp_error($result)) {
             $errors[] = $record->post_title . ': ' . $result->get_error_message();
         } else {
@@ -368,13 +371,14 @@ function queue_batch(): void {
             }
         }
     }
-    finish(auto_send_tab('submit', $sending), sprintf('%d article(s) submitted for %d destination delivery(s). ', $queued, $deliveries) . implode(' ', $errors));
+    finish(start_submission($sending, $token), sprintf('%d article(s) submitted for %d destination delivery(s). ', $queued, $deliveries) . implode(' ', $errors));
 }
 
 function batch_screen(): void {
     $drafts = batch_drafts();
     $sites = sites();
     auto_send_panel();
+    submission_run_links();
     echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=campaigns')) . '">Import a spreadsheet</a></p>';
     echo '<section class="grit-panel grit-batch"><h2>Upload articles</h2>';
     echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=paste')) . '">Paste an article instead</a></p>';

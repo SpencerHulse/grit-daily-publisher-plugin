@@ -1319,3 +1319,11 @@
     box-shadow: none !important;
     cursor: not-allowed;
 }
+
+.grit-progress [data-paced-decision] {
+    padding: 14px 20px;
+    background: #fff5e5;
+    border-bottom: 1px solid #edce9d;
+    overflow-wrap: anywhere;
+}
+.grit-progress [data-paced-decision] p { margin: 0 0 10px; }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.66
+
+- Send regular pasted and reviewed articles one outlet at a time with confirmation, paced retry and automatic status correction for unexpected drafts.
+- Share progress between the browser and WP-Cron. Pause on unresolved failures and reopen the run from Submit Article(s) or Recent Publications.
+
 ## 0.8.65
 
 - Keep campaign author and category replacement checkboxes compact and align wrapped instructions beside each checkbox.

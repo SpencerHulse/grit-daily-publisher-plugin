@@ -142,28 +142,22 @@ function send_queued_delivery(int $record, string $destination): array {
     return ['state' => 'waiting', 'message' => 'Check Recent Publications for the latest delivery status.'];
 }
 
-function auto_send_tab(string $tab, array $deliveries): string {
-    if (!$deliveries) {
-        return $tab;
-    }
-    $token = wp_generate_uuid4();
-    set_transient('grit_auto_send_' . get_current_user_id() . '_' . $token, $deliveries, HOUR_IN_SECONDS);
-    return $tab . '&send_submission=' . $token;
-}
-
 function auto_send_panel(): void {
     $token = $_GET['send_submission'] ?? '';
     if (!is_string($token) || !wp_is_uuid($token, 4)) {
         return;
     }
-    $deliveries = get_transient('grit_auto_send_' . get_current_user_id() . '_' . $token);
+    $deliveries = submission_items($token);
     if (!$deliveries) {
         return;
     }
     printf('<button type="button" class="button" data-grit-progress-open>View current submissions</button>
         <dialog class="grit-preview grit-progress" aria-labelledby="grit-progress-title" data-grit-progress data-token="%s" data-nonce="%s">
         <div class="grit-preview-header"><div><h2 id="grit-progress-title">Submission progress</h2><p role="status"></p></div>
-        <button class="button" type="button" data-grit-progress-close autofocus>Close</button></div><div data-grit-progress-list></div></dialog>',
+        <button class="button" type="button" data-grit-progress-close autofocus>Close</button></div>
+        <div data-paced-decision hidden><p role="alert"></p>
+        <button type="button" class="button button-primary" data-again>Retry</button>
+        <button type="button" class="button" data-skip>Move on</button></div><div data-grit-progress-list></div></dialog>',
         esc_attr($token), esc_attr(wp_create_nonce('grit_send_all')));
 }
 
@@ -172,7 +166,7 @@ add_action('wp_ajax_grit_current_delivery', __NAMESPACE__ . '\current_delivery_a
 function current_delivery_ajax(): void {
     authorize_bulk_send();
     $token = input('token');
-    $deliveries = wp_is_uuid($token, 4) ? get_transient('grit_auto_send_' . get_current_user_id() . '_' . $token) : false;
+    $deliveries = submission_items($token);
     if (!is_array($deliveries)) {
         wp_send_json_error('This submission session expired. Open Recent Publications to manage these deliveries.', 404);
     }
@@ -183,6 +177,11 @@ function current_delivery_ajax(): void {
     if ($action !== '') {
         if (!in_array(['record' => $record, 'destination' => $destination], $deliveries, true)) {
             wp_send_json_error('This delivery is outside the current submission.', 403);
+        }
+        if (in_array($action, ['step', 'again', 'skip'], true)) {
+            paced_step($token, $action, compact('record', 'destination'));
+        } elseif (paced_run($token) && $action !== 'refresh') {
+            wp_send_json_error('Finish the current submission sequence first.');
         }
         if ($action === 'retry') {
             $queued = queue_delivery_retry($record, $destination);
@@ -206,6 +205,8 @@ function current_delivery_ajax(): void {
         $destination = $delivery['destination'];
         $job = delivery_job_for($record, $destination);
         if (!$job) {
+            $rows[] = $delivery + ['title' => 'Submission unavailable', 'outlet' => $destination,
+                'status' => 'Needs review', 'detail' => 'The delivery record is missing.'];
             continue;
         }
         $revision = get_post_meta($record, '_grit_revision_' . $destination, true);
@@ -214,7 +215,9 @@ function current_delivery_ajax(): void {
         $status = $job['state'] === 'Delivered' ? ([
             'publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'trash' => 'Trashed',
         ][$job['remote_status'] ?? ''] ?? 'Delivered') : $job['state'];
+        $state = campaign_result($job, (array) $revision);
         $rows[] = $delivery + [
+            'repair' => $state['repair'],
             'title' => get_the_title($record), 'outlet' => $job['label'],
             'site' => isset($sites[$destination]) ? site_group($sites[$destination]['url']) : $destination,
             'step' => delivery_step_label($failed ?? $job),
@@ -237,5 +240,11 @@ function current_delivery_ajax(): void {
                 && ($job['remote_status'] ?? '') === 'draft',
         ];
     }
-    wp_send_json_success($rows);
+    if (input('paced') !== '1') wp_send_json_success($rows);
+    $run = paced_run($token);
+    $next = $run ? $run['items'][$run['index']] + [
+        'paused' => $run['paused'], 'retry' => $run['retry'], 'index' => $run['index'],
+        'delay' => max(0, (int) ceil(($run['due'] - microtime(true)) * 1000)),
+    ] : null;
+    wp_send_json_success(compact('rows', 'next'));
 }

@@ -425,6 +425,12 @@ function publication_row(array $entry, bool $live, array $filters): void {
         publication_status_form($entry, $filters);
         echo '<button type="submit" class="button button-primary" name="publish_now" value="1">Publish now</button></form>';
     }
+    $token = $job['progress_token'] ?? '';
+    if ($token && ($run = paced_run($token)) && $run['owner'] === get_current_user_id()) {
+        printf('<a class="button" href="%s">Submission progress</a>', esc_url(add_query_arg([
+            'page' => PAGE, 'tab' => 'submit', 'send_submission' => $token,
+        ], admin_url('admin.php'))));
+    }
     delivery_actions($entry['record'], $entry['destination'], $job, 'publications', $filters);
     if ($entry['can_check'] && in_array($job['remote_status'] ?? '', ['publish', 'draft', 'pending', 'future', 'private'], true)) {
         post_actions_link($entry['destination'], (int) $job['remote_id']);
