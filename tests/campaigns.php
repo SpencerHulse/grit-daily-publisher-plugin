@@ -73,8 +73,17 @@ try {
     $job['remote_status'] = 'future';
     $scheduled = campaign_result($job);
     $check(!$live['retry'] && !$scheduled['link'], 'Only a live destination gets a URL');
-    $check(campaign_result(['state' => 'Failed'])['retry'], 'Retryable failure');
-    $check(!campaign_result(['state' => 'Failed', 'error' => 'grit_uncertain'])['retry'], 'Uncertain writes require verification');
+    $failure = ['state' => 'Failed', 'key' => wp_generate_uuid4()];
+    $check(campaign_result($failure)['retry'], 'Retryable failure');
+    $check(!campaign_result(['state' => 'Failed'])['retry'], 'Missing delivery key');
+    $check(!campaign_result($failure + ['remote_id' => 42])['retry'], 'Do not retry an existing destination post');
+    $check(!campaign_result($job, $failure)['retry'], 'Do not bulk retry edits to a submitted post');
+    $job['remote_id'] = 42;
+    $job['post']['status'] = 'future';
+    $check(campaign_result($job)['confirmed'], 'A schedule is a valid confirmation');
+    $job['remote_status'] = 'draft';
+    $check(!campaign_result($job)['confirmed'], 'An unexpected draft cannot advance the campaign');
+    $check(!campaign_result($failure + ['error' => 'grit_uncertain'])['retry'], 'Uncertain writes require verification');
     $stream = fopen('php://temp', 'w+');
     campaign_csv($stream, ['rows' => [2 => $row]], [hash('sha256', google_doc_share($row['Draft'])['id']) => (object) ['ID' => 1]],
         [1 => [$live, $scheduled]]);

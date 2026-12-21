@@ -474,17 +474,21 @@ function campaign_screen(): void {
         echo '<p><strong>Ignored columns</strong> · ' . esc_html(implode(', ', $sheet['ignored'])) . '</p>';
     }
     echo '<p>Use Edit row to correct settings without reuploading. Reload after queueing, then refresh outlet statuses before exporting. The CSV lists each destination separately and leaves unconfirmed links blank.</p>';
-    echo '<p>Import for review opens drafts in Submit Article(s). Queue selected sends ready rows directly using the listed bylines. Keep this page open during import. Return here to resume.</p>';
+    echo '<p>Import for review opens drafts in Submit Article(s). Submit selected waits for each outlet to confirm publication or scheduling. Keep this tab open. Resume waiting sends prepared outlets only. Retry failed deliveries skips submitted posts.</p>';
     echo '<div class="grit-sheet-actions">';
     form('grit_campaign_csv');
     printf('<input type="hidden" name="sheet" value="%s"><button class="button">Download results CSV</button></form>', esc_attr($sheet['id']));
     echo '<button class="button" data-reload>Reload campaign</button>
         <button class="button" data-run="refresh">Refresh outlet statuses</button>
+        <button class="button" data-run="release">Resume waiting</button>
         <button class="button" data-run="retry">Retry failed deliveries</button></div>';
     echo '<div class="grit-sheet-actions"><button class="button" data-review>Import for review (' . $slots . ' spaces)</button>
-        <button class="button button-primary" data-queue>Queue selected</button> <button class="button" data-stop hidden>Stop after this row</button>
+        <button class="button button-primary" data-queue>Submit selected</button> <button class="button" data-stop hidden>Stop after current step</button>
         <a href="' . esc_url(admin_url('admin.php?page=' . PAGE)) . '">Open review</a><span role="status"></span>
         <label><input type="checkbox" data-issues> Only rows with issues</label></div>';
+    echo '<dialog data-decision aria-label="Campaign paused" class="grit-fix-dialog"><h2>Campaign paused</h2>
+        <p data-reason></p><form method="dialog"><button value="stop" class="button">Stop</button>
+        <button value="skip" class="button">Move on</button> <button value="retry" class="button button-primary">Retry</button></form></dialog>';
     echo '<div style="overflow:auto;max-height:62vh"><table class="widefat striped"><thead><tr>
         <th><input type="checkbox" data-all aria-label="Select all ready rows"></th><th>Row</th><th>Article</th><th>Outlet</th><th>Author</th><th>Publication (ET)</th><th>Category</th><th>Import status</th></tr></thead><tbody>' . $table . '</tbody></table></div></section>';
 }
@@ -503,14 +507,15 @@ add_action('wp_ajax_grit_sheet_row', static function () {
     if ($queue && $fields['sheet_warnings']) wp_send_json_error('Import this row for review first.');
     $share = google_doc_share($row['Draft']);
     if (!$queue && count(batch_drafts()) >= BATCH_LIMIT) wp_send_json_error('Finish the current review batch first.');
+    if (campaign_record($row, sheet_known_documents())) wp_send_json_error('Already imported. Reload to see existing deliveries.');
     $bytes = download_google_doc($share);
-    $fail = static function (string $message) use ($sheet) {
+    $fail = static function (string $message, bool $transient = false) use ($sheet) {
         $updated = $sheet;
         $updated['rows'][absint(input('row'))]['import_error'] = sanitize_text_field($message);
         update_user_meta(get_current_user_id(), '_grit_sheet', wp_slash($updated), $sheet);
-        wp_send_json_error($message);
+        wp_send_json_error($transient ? ['retry' => true, 'message' => $message] : $message);
     };
-    if (is_wp_error($bytes)) $fail($bytes->get_error_message());
+    if (is_wp_error($bytes)) $fail($bytes->get_error_message(), $bytes->get_error_code() === 'grit_google_network');
     $id = store_google_document($share, $bytes, false, $fields, $queue);
     if (is_wp_error($id) || !$id) $fail(is_wp_error($id) ? $id->get_error_message() : 'Could not import.');
     if (!$queue) wp_send_json_success('In review');
@@ -519,7 +524,14 @@ add_action('wp_ajax_grit_sheet_row', static function () {
     if (!$record || !is_array($fields)) wp_send_json_error('Could not verify this article. Reload and check review.');
     $fields['body'] = $record->post_content;
     unset($_FILES['images']);
-    $result = batch_queue_article($record, $fields, $sites);
+    $result = batch_queue_article($record, $fields, $sites, true);
     if (is_wp_error($result)) $fail('Saved in review · ' . $result->get_error_message());
-    wp_send_json_success($result['failed'] ? 'Submitted · reload campaign to check failures' : 'Queued · ' . $result['queued']);
+    $html = '';
+    foreach ($result['sending'] as $target) {
+        $account = $target['destination'];
+        $job = delivery_job_for($id, $account);
+        if (!$job) wp_send_json_error('Reload to verify saved deliveries.');
+        $html .= campaign_result_html($id, $account, campaign_result($job));
+    }
+    wp_send_json_success(['html' => $html]);
 });

@@ -96,59 +96,6 @@
     stop.onclick = () => { stopped = true; };
     panel.querySelector('[data-reload]').onclick = () => location.reload();
     let working = false;
-    panel.addEventListener('click', async event => {
-        const button = event.target.closest('[data-operation], [data-run]');
-        if (!button || working) return;
-        const action = button.dataset.operation || button.dataset.run;
-        const targets = button.dataset.run ? [...panel.querySelectorAll('[data-operation="' + action + '"]')] : [button];
-        if (!targets.length) {
-            status.textContent = 'No eligible deliveries. Reload to see the latest queue status.';
-            return;
-        }
-        if (action === 'retry' && !confirm('Retry ' + targets.length + ' failed delivery attempts? Successful outlets are skipped.')) return;
-        if (action === 'publish' && !confirm('Publish this destination draft now?')) return;
-        working = true;
-        stopped = false;
-        const controls = [...panel.querySelectorAll('input:enabled, button:enabled')].filter(el => el !== stop);
-        controls.forEach(el => el.disabled = true);
-        stop.hidden = targets.length === 1;
-        let errors = 0;
-        let count = 0;
-        for (const target of targets) {
-            if (stopped) break;
-            const delivery = target.closest('[data-record]');
-            const row = target.closest('tr');
-            const label = target.textContent;
-            target.textContent = 'Working…';
-            status.textContent = 'Checking delivery ' + (++count) + ' of ' + targets.length + '…';
-            try {
-                const response = await fetch(window.ajaxurl, {method: 'POST', body: new URLSearchParams({
-                    action: 'grit_campaign_delivery', nonce: panel.dataset.nonce, sheet: panel.dataset.gritSheet,
-                    operation: action, row: row.dataset.row, record: delivery.dataset.record, account: delivery.dataset.account,
-                })});
-                const result = await response.json();
-                if (!result.success) throw new Error(typeof result.data === 'string' ? result.data : 'Reload and check the delivery.');
-                delivery.outerHTML = result.data.html;
-                if (result.data.issue) errors++;
-                if (targets.length === 1) status.textContent = result.data.message;
-                const cards = [...row.querySelectorAll('[data-record]')];
-                row.dataset.kind = cards.some(card => card.dataset.issue === '1') ? 'failed' :
-                    cards.every(card => card.dataset.live === '1') ? 'live' : 'existing';
-            } catch (error) {
-                errors++;
-                target.textContent = label;
-                const message = document.createElement('small');
-                message.textContent = error.message;
-                delivery.append(message);
-                status.textContent = error.message;
-            }
-        }
-        if (targets.length > 1) status.textContent = count + ' checked · ' + errors + ' need attention';
-        controls.forEach(el => el.disabled = false);
-        stop.hidden = true;
-        working = false;
-        recount();
-    });
     function recount() {
         for (const field of panel.querySelectorAll('[data-total]')) {
             field.textContent = panel.querySelectorAll('tr[data-kind="' + field.dataset.total + '"]').length;
@@ -156,51 +103,192 @@
         panel.querySelector('[data-problems]').textContent = panel.querySelectorAll('tr:is([data-kind=failed],[data-kind=blocked],[data-kind=review])').length;
         issues.dispatchEvent(new Event('change'));
     }
-    async function run(mode) {
+    const decision = panel.querySelector('[data-decision]');
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function decide(message, retryLabel = 'Retry') {
+        if (stopped) return false;
+        decision.querySelector('[data-reason]').textContent = message;
+        const retry = decision.querySelector('[value=retry]');
+        retry.hidden = !retryLabel;
+        retry.textContent = retryLabel;
+        decision.returnValue = 'stop';
+        const choice = new Promise(resolve => decision.onclose = () => resolve(decision.returnValue));
+        decision.showModal();
+        const value = await choice;
+        if (value === 'stop') stopped = true;
+        return value === 'retry';
+    }
+    async function request(action, fields) {
+        const response = await fetch(window.ajaxurl, {method: 'POST', body: new URLSearchParams({
+            action, nonce: panel.dataset.nonce, sheet: panel.dataset.gritSheet, ...fields,
+        })});
+        const result = await response.json();
+        if (!result.success) {
+            const error = new Error(typeof result.data === 'string' ? result.data : result.data?.message || 'Reload and check status.');
+            error.transient = result.data?.retry === true;
+            throw error;
+        }
+        return result.data;
+    }
+    function classify(row) {
+        const cards = [...row.querySelectorAll('[data-record]')];
+        row.dataset.kind = cards.some(card => card.dataset.issue === '1') ? 'failed' :
+            cards.every(card => card.dataset.live === '1') ? 'live' : 'existing';
+    }
+    async function deliver(target, progress) {
+        const row = target.closest('tr');
+        let card = target.closest('[data-record]');
+        const {record, account} = card.dataset;
+        const label = 'Row ' + row.dataset.row + ' · ' + card.querySelector('strong').textContent.split(' · ')[0];
+        let operation = target.dataset.operation;
+        const controlled = ['retry', 'release', 'repair'].includes(operation);
+        let retried = false;
+        while (!stopped) {
+            status.textContent = progress + ' · ' + label + (retried ? ' · Retrying…' : ' · Working…');
+            let data;
+            try {
+                data = await request('grit_campaign_delivery', {operation, row: row.dataset.row, record, account});
+            } catch (error) {
+                status.textContent = error.message;
+                if (controlled && !retried && operation !== 'repair') {
+                    retried = true;
+                    await wait(3000);
+                    continue;
+                }
+                if (controlled && await decide(label + ' · ' + error.message + ' The dashboard will check the saved state before retrying.')) continue;
+                return false;
+            }
+            const next = document.createElement('template');
+            next.innerHTML = data.html;
+            card.replaceWith(next.content.firstElementChild);
+            card = [...row.querySelectorAll('[data-record]')].find(el => el.dataset.account === account);
+            classify(row);
+            status.textContent = data.message;
+            if (!controlled) return !data.issue;
+            if (data.confirmed) {
+                await wait(1500);
+                return true;
+            }
+            const canRepair = card?.querySelector('[data-operation=repair]');
+            const canCheck = card?.querySelector('[data-operation=refresh]');
+            if (data.retry && !retried) {
+                retried = true;
+                operation = 'retry';
+                status.textContent = label + ' · Retrying in 3 seconds…';
+                await wait(3000);
+                continue;
+            }
+            operation = data.retry ? 'retry' : canRepair ? 'repair' : 'refresh';
+            const retryLabel = data.retry ? 'Retry' : canRepair ? 'Retry status' : canCheck ? 'Recheck status' : '';
+            if (!await decide(label + ' · ' + data.message + ' Move on leaves this delivery for review.', retryLabel)) return false;
+        }
+        return false;
+    }
+    async function importRow(box, mode, progress) {
+        const row = box.closest('tr');
+        const result = row.querySelector('[data-result]');
+        const edit = result.querySelector('a');
+        let data;
+        let retried = false;
+        while (!stopped) {
+            status.textContent = progress + ' · Importing row ' + box.value + '…';
+            result.textContent = 'Importing…';
+            try {
+                data = await request('grit_sheet_row', {mode, row: box.value, signature: box.dataset.signature});
+                break;
+            } catch (error) {
+                if (mode === 'queue' && error.transient && !retried) {
+                    retried = true;
+                    status.textContent = progress + ' · Retrying Google Docs in 3 seconds…';
+                    await wait(3000);
+                    continue;
+                }
+                result.textContent = error.message + ' ';
+                if (edit) result.append(edit);
+                row.dataset.kind = 'failed';
+                if (mode === 'review' || !await decide('Row ' + box.value + ' · ' + error.message)) return false;
+            }
+        }
+        if (!data) return false;
+        row.dataset.kind = 'existing';
+        box.checked = false;
+        box.dataset.done = '1';
+        if (mode === 'review') {
+            slots--;
+            result.textContent = data;
+            return true;
+        }
+        result.innerHTML = data.html;
+        const outlets = [...result.querySelectorAll('[data-operation=release]')];
+        if (!outlets.length) throw new Error('No waiting outlets were confirmed.');
+        let ok = true;
+        for (const target of outlets) {
+            if (stopped) return false;
+            if (!await deliver(target, progress)) ok = false;
+        }
+        return ok;
+    }
+    async function run(targets, mode) {
         if (working) return;
-        const rows = selected().slice(0, mode === 'queue' ? boxes.length : slots);
-        if (mode === 'queue' && !confirm('Submit ' + rows.length + ' articles to the listed outlets? Past, today’s and blank dates go live now. Future dates are scheduled.')) return;
         working = true;
         stopped = false;
-        const controls = [...document.querySelectorAll('.grit-dashboard input:enabled, .grit-dashboard button:enabled')].filter(el => el !== stop);
+        const controls = [...document.querySelectorAll('.grit-dashboard input:enabled, .grit-dashboard button:enabled')]
+            .filter(el => el !== stop && !decision.contains(el));
         controls.forEach(el => el.disabled = true);
         stop.hidden = false;
         let completed = 0;
         let errors = 0;
-        for (const [index, box] of rows.entries()) {
-            if (stopped) break;
-            const result = box.closest('tr').querySelector('[data-result]');
-            status.textContent = 'Processing ' + (index + 1) + ' of ' + rows.length + '…';
-            const edit = result.querySelector('a');
-            result.textContent = 'Importing…';
-            try {
-                const response = await fetch(window.ajaxurl, {method: 'POST', body: new URLSearchParams({
-                    action: 'grit_sheet_row', mode, sheet: panel.dataset.gritSheet, nonce: panel.dataset.nonce,
-                    row: box.value, signature: box.dataset.signature,
-                })});
-                const data = await response.json();
-                if (!data.success) throw new Error(typeof data.data === 'string' ? data.data : 'Reload and check status.');
-                result.textContent = data.data;
-                box.closest('tr').dataset.kind = 'existing';
-                box.checked = false;
-                box.dataset.done = '1';
-                completed++;
-                if (mode === 'review') slots--;
-            } catch (error) {
-                result.textContent = error.message + ' ';
-                if (edit) result.append(edit);
-                box.closest('tr').dataset.kind = 'failed';
-                errors++;
+        try {
+            for (const [index, target] of targets.entries()) {
+                if (stopped) break;
+                const progress = (index + 1) + ' of ' + targets.length;
+                const ok = mode ? await importRow(target, mode, progress) : await deliver(target, progress);
+                if (ok) completed++;
+                else errors++;
+                recount();
             }
+        } catch (error) {
+            stopped = true;
+            status.textContent = 'Stopped. Reload to check the last delivery. ' + error.message;
+            return;
+        } finally {
+            controls.forEach(el => el.disabled = el.dataset.done === '1');
+            stop.hidden = true;
+            working = false;
+            recount();
+            const message = status.textContent;
+            update();
+            status.textContent = message;
         }
-        controls.forEach(el => el.disabled = el.dataset.done === '1');
-        stop.hidden = true;
-        working = false;
-        recount();
-        update();
-        status.textContent = completed + ' processed · ' + errors + ' errors · ' + selected().length + ' remaining selected · Reload campaign for delivery controls.';
+        status.textContent = (stopped ? 'Stopped · ' : '') + completed + ' completed · ' + errors + ' need attention · ' + selected().length + ' selected';
     }
-    review.onclick = () => run('review');
-    queue.onclick = () => run('queue');
+    function start(targets, mode) {
+        if (working) return;
+        if (!targets.length) {
+            status.textContent = 'No eligible deliveries. Reload to check the latest status.';
+            return;
+        }
+        if (!navigator.locks) return run(targets, mode);
+        navigator.locks.request('grit-campaign-' + panel.dataset.gritSheet, {ifAvailable: true}, lock => {
+            if (lock) return run(targets, mode);
+            status.textContent = 'This campaign is already running in another tab.';
+        });
+    }
+    panel.addEventListener('click', event => {
+        const button = event.target.closest('[data-operation], [data-run]');
+        if (!button || working) return;
+        const action = button.dataset.operation || button.dataset.run;
+        const targets = button.dataset.run ? [...panel.querySelectorAll('[data-operation="' + action + '"]')] : [button];
+        if (targets.length && ['retry', 'release'].includes(action) &&
+            !confirm('Send ' + targets.length + ' unsubmitted deliveries one at a time? Submitted outlets are skipped.')) return;
+        if (action === 'repair' && !confirm('Apply the original publication status and date to this existing draft?')) return;
+        if (action === 'publish' && !confirm('Publish this destination draft now?')) return;
+        start(targets);
+    });
+    review.onclick = () => start(selected().slice(0, slots), 'review');
+    queue.onclick = () => {
+        const rows = selected();
+        if (confirm('Submit ' + rows.length + ' articles one outlet at a time? Past, today’s and blank dates go live now. Future dates are scheduled.')) start(rows, 'queue');
+    };
     update();
 })();

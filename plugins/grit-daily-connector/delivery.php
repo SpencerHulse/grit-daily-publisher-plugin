@@ -247,7 +247,8 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
             if (!$time || $time->format('Y-m-d\TH:i:s') !== $date || $time->getTimestamp() < time() + MINUTE_IN_SECONDS) {
                 return delivery_error('grit_invalid_date', 'The scheduled UTC time must still be at least one minute in the future.', 400);
             }
-        } elseif (!$remote_id && $fields['status'] === 'publish' && isset($fields['date_gmt'])) {
+        } elseif ($fields['status'] === 'publish' && isset($fields['date_gmt']) &&
+            (!$remote_id || ($request->get_param('campaign') && get_post_status($remote_id) === 'draft'))) {
             $date = $fields['date_gmt'];
             $time = is_string($date) ? \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s', $date, new \DateTimeZone('UTC')) : false;
             if (!$time || $time->format('Y-m-d\TH:i:s') !== $date || $time->getTimestamp() >= time()) {
@@ -336,6 +337,10 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     $id = (int) $response->get_data()['id'];
     if (!$remote_id && in_array($fields['status'], ['publish', 'future'], true)) {
         retry_initial_draft_status($id, $fields, $operation);
+        // Retry only this operation's new draft, preserving its original UTC date.
+        if ($request->get_param('campaign') && get_post_status($id) === 'draft') {
+            retry_initial_draft_status($id, $fields, $operation);
+        }
     }
     return save_delivery_result($key, $receipt, $id);
 }

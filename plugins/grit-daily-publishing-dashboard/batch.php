@@ -192,7 +192,7 @@ function article_destination_defaults(array $outlet, array $article): array {
     return $outlet;
 }
 
-function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
+function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool $controlled = false) {
     $id = $record->ID;
     $title = sanitize_text_field($fields['title'] ?? '');
     $body = $fields['body'] ?? '';
@@ -217,6 +217,11 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
         $job = delivery_job($accounts[$account], article_destination_defaults($options, $fields), $title, $content, initial_slug: $fields['slug'] ?? '');
         if (is_wp_error($job)) {
             return $job;
+        }
+        if ($controlled) {
+            $job['state'] = 'Waiting';
+            $job['campaign'] = true;
+            $job['detail'] = 'Waiting for release in Campaigns.';
         }
         $jobs[$account] = $job;
     }
@@ -287,7 +292,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites) {
         $sending = [];
         foreach ($jobs as $account => $job) {
             $sending[] = ['record' => $id, 'destination' => $account];
-            if (wp_schedule_single_event(time(), 'grit_dispatch', [$id, $account], true) !== true &&
+            if (!$controlled && wp_schedule_single_event(time(), 'grit_dispatch', [$id, $account], true) !== true &&
                 !wp_next_scheduled('grit_dispatch', [$id, $account])) {
                 $job['state'] = 'Failed';
                 $job['detail'] = 'WordPress could not schedule this delivery.';

@@ -194,6 +194,51 @@ function publication_matches(array $entry, string $search): bool {
     return $search === '' || stripos(remove_accents($haystack), remove_accents($search)) !== false;
 }
 
+// Keep unresolved campaign deliveries accessible after they leave the recent 50.
+// Store only the account in the index. Fetch the current job without loading source DOCX files.
+add_action('updated_post_meta', static function ($meta_id, $record, $key, $value) {
+    if (!str_starts_with($key, '_grit_job_') || !is_array($value)) return;
+    $account = substr($key, strlen('_grit_job_'));
+    if (campaign_problem($value)) {
+        if (!in_array($account, get_post_meta($record, '_grit_campaign_problem'), true)) {
+            add_post_meta($record, '_grit_campaign_problem', $account);
+        }
+    } elseif (!empty($value['campaign']) || get_post_meta($record, '_grit_campaign_problem')) {
+        delete_post_meta($record, '_grit_campaign_problem', $account);
+    }
+}, 10, 4);
+
+function campaign_problem(array $job): bool {
+    return !empty($job['campaign']) && (failed_delivery($job) ||
+        ($job['state'] === 'Delivered' && !empty($job['status_error'])));
+}
+
+function older_campaign_problems(array $recent, array $sites, bool $show_hidden): array {
+    global $wpdb;
+    $seen = [];
+    foreach ($recent as $entry) $seen[$entry['record']][$entry['destination']] = true;
+    $entries = [];
+    $results = $wpdb->get_results("SELECT p.ID, p.post_date_gmt, i.meta_value account, j.meta_value job, h.meta_value hidden
+        FROM {$wpdb->postmeta} i JOIN {$wpdb->posts} p ON p.ID=i.post_id
+        JOIN {$wpdb->postmeta} j ON j.post_id=p.ID AND j.meta_key=CONCAT('_grit_job_',i.meta_value)
+        LEFT JOIN {$wpdb->postmeta} h ON h.post_id=p.ID AND h.meta_key=CONCAT('_grit_publication_hidden_',i.meta_value)
+        WHERE i.meta_key='_grit_campaign_problem' AND p.post_type='grit_submission' AND p.post_status='private'");
+    foreach ($results as $item) {
+        $record = (int) $item->ID;
+        $destination = $item->account;
+        $hidden = $item->hidden === '1';
+        if (isset($seen[$record][$destination]) || ($hidden && !$show_hidden)) continue;
+        $job = maybe_unserialize($item->job);
+        if (!is_array($job) || !campaign_problem($job)) continue;
+        $seen[$record][$destination] = true;
+        $entries[] = compact('record', 'destination', 'job', 'hidden') + [
+            'title' => $job['post']['title'], 'date' => strtotime($item->post_date_gmt . ' UTC'),
+            'can_check' => !empty($job['remote_id']) && isset($sites[$destination]),
+        ];
+    }
+    return $entries;
+}
+
 function publications_screen(): void {
     $entries = [];
     $checks = 0;
@@ -226,15 +271,18 @@ function publications_screen(): void {
             }
         }
     }
+    $entries = array_merge($entries, older_campaign_problems($entries, $sites, $filters['show_hidden'] === '1'));
     usort($entries, static fn(array $a, array $b) =>
         [$b['date'], $b['record'], $b['destination']] <=> [$a['date'], $a['record'], $a['destination']]);
     $groups = array_fill_keys(array_keys(PUBLICATION_VIEWS), []);
-    foreach (array_slice($entries, 0, 50) as $entry) {
+    $recent = 0;
+    foreach ($entries as $entry) {
+        if (!campaign_problem($entry['job']) && ++$recent > 50) continue;
         if (!publication_matches($entry, $filters['publication_search'])) {
             continue;
         }
         $status = $entry['job']['state'] === 'Delivered' ? ($entry['job']['remote_status'] ?? '') : '';
-        $group = failed_delivery($entry['job']) ? 'failed' : match ($status) {
+        $group = failed_delivery($entry['job']) || campaign_problem($entry['job']) ? 'failed' : match ($status) {
             'publish' => 'published',
             'draft' => 'drafts',
             default => 'other',

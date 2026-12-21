@@ -255,11 +255,16 @@ function campaign_result(array $job, array $revision = []): array {
     ][$remote] ?? 'Check status') : $active['state'];
     $detail = $failed ? ($active['detail'] ?? '') : ($job['publication_error'] ?? $job['status_error'] ?? '');
     $link = $delivered && empty($job['publication_error']) && is_live_publication($job) ? $job['link'] : '';
-    $retry = $failed && !in_array($active['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict', 'grit_remote_changed'], true);
+    $retry = !$delivered && empty($job['remote_id']) && !empty($job['key']) && $failed && !in_array($active['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict', 'grit_remote_changed'], true);
     return [
         'title' => $job['post']['title'] ?? '', 'label' => $job['label'] ?? '', 'status' => $status,
         'detail' => $detail, 'link' => $link, 'issue' => $failed || $detail !== '' || ($delivered && !$link && $remote !== 'future'),
+        'release' => $job['state'] === 'Waiting' && !empty($job['campaign']) && empty($job['remote_id']) && !empty($job['key']),
+        'confirmed' => $delivered && !$failed && !$queued && !empty($job['remote_id']) && !$detail &&
+            ($remote === 'publish' || ($remote === 'future' && ($job['post']['status'] ?? '') === 'future')),
         'retry' => $retry, 'send' => $queued, 'refresh' => $delivered && !$queued && !empty($job['remote_id']),
+        'repair' => $delivered && !$failed && !$queued && $remote === 'draft' && !empty($job['campaign']) &&
+            !empty($job['remote_id']) && !empty($job['remote_version']) && in_array($job['post']['status'] ?? '', ['publish', 'future'], true),
         'publish' => $delivered && !$failed && !$queued && $remote === 'draft',
     ];
 }
@@ -269,11 +274,33 @@ function campaign_result_html(int $id, string $account, array $result): string {
         $id, esc_attr($account), (bool) $result['link'], $result['issue'], esc_html($result['label']), esc_html($result['status']));
     if ($result['detail']) $html .= '<small>' . esc_html($result['detail']) . '</small>';
     if ($result['link']) $html .= sprintf('<a target="_blank" rel="noopener noreferrer" href="%s">Live article ↗</a>', esc_url($result['link']));
-    foreach (['retry' => 'Retry', 'send' => 'Send now', 'publish' => 'Publish now', 'refresh' => 'Refresh'] as $action => $text) {
+    foreach (['release' => 'Resume', 'repair' => 'Retry status', 'retry' => 'Retry', 'send' => 'Send now', 'publish' => 'Publish now', 'refresh' => 'Refresh'] as $action => $text) {
         if ($result[$action]) $html .= sprintf('<button type="button" class="button button-small" data-operation="%s">%s</button>', $action, $text);
     }
     if ($result['issue']) $html .= sprintf('<a href="%s" target="_blank" rel="noopener">Edit delivery ↗</a>', esc_url(revision_url($id, $account)));
     return $html . '</div>';
+}
+
+// A manual retry on a confirmed draft must only update that post, at its saved version.
+function campaign_retry_status(int $id, string $account, array $job): string {
+    $site = sites()[$account];
+    $post = array_intersect_key($job['post'], array_flip(['status', 'date_gmt']));
+    if ($post['status'] === 'publish' && isset($post['date_gmt'])) {
+        $caps = destination_capabilities($site);
+        if (is_wp_error($caps) || version_compare($caps['connector_version'] ?? '0', '0.8.60', '<')) {
+            return 'Update the Connector to preserve the backdate when retrying this draft.';
+        }
+    }
+    $payload = ['version' => $job['remote_version'], 'post' => $post];
+    $response = request($site, 'post/' . $job['remote_id'] . '/' . wp_generate_uuid4(), $payload, query: ['campaign' => 1]);
+    if (is_wp_error($response) || (int) ($response['id'] ?? 0) !== (int) $job['remote_id']) {
+        refresh_publication($id, $account, true);
+        return is_wp_error($response) ? $response->get_error_message() : 'Unable to verify this post.';
+    }
+    $updated = record_remote_post($job, $site, $response);
+    unset($updated['publication_error']);
+    update_post_meta($id, '_grit_job_' . $account, wp_slash($updated), $job);
+    return '';
 }
 
 add_action('wp_ajax_grit_campaign_delivery', static function () {
@@ -289,14 +316,25 @@ add_action('wp_ajax_grit_campaign_delivery', static function () {
         (int) $record->post_author !== get_current_user_id() || !isset(sites()[$account]) ||
         !($job = delivery_job_for($id, $account))) wp_send_json_error('Delivery unavailable. Reload the campaign.', 409);
     $state = campaign_result($job, (array) get_post_meta($id, '_grit_revision_' . $account, true));
-    if (!in_array($operation, ['retry','send','refresh','publish'], true) || !$state[$operation]) {
+    $message = '';
+    if (in_array($operation, ['release', 'retry', 'repair'], true)) {
+        // A stale browser or a lost AJAX response can replay an action. Return
+        // the latest card without writing if it is no longer eligible.
+        $sent = run_locked_delivery($id, $account, static function ($id, $account) use ($operation, $job, &$message) {
+            $fresh = delivery_job_for($id, $account);
+            if (!$fresh || empty($fresh['key']) || $fresh['key'] !== $job['key']) return;
+            $revision = (array) get_post_meta($id, '_grit_revision_' . $account, true);
+            if (!campaign_result($fresh, $revision)[$operation]) return;
+            if ($operation === 'repair') {
+                $message = campaign_retry_status($id, $account, $fresh);
+            } else {
+                dispatch_queued_post($id, $account, true);
+            }
+        });
+        if (!$sent) wp_send_json_error('The outlet is busy. Wait for the current request to finish.');
+    } elseif (!in_array($operation, ['send','refresh','publish'], true) || !$state[$operation]) {
         wp_send_json_error('The delivery changed. Reload the campaign.');
-    }
-    if ($operation === 'retry') {
-        $queued = queue_delivery_retry($id, $account);
-        if (is_wp_error($queued)) wp_send_json_error($queued->get_error_message());
-    }
-    if ($operation === 'refresh') {
+    } elseif ($operation === 'refresh') {
         refresh_publication($id, $account, true);
     } elseif ($operation === 'publish') {
         $result = publish_destination_draft($id, $account);
@@ -306,7 +344,9 @@ add_action('wp_ajax_grit_campaign_delivery', static function () {
     $job = delivery_job_for($id, $account);
     if (!$job) wp_send_json_error('Delivery no longer available.');
     $state = campaign_result($job, (array) get_post_meta($id, '_grit_revision_' . $account, true));
-    wp_send_json_success(['html' => campaign_result_html($id, $account, $state), 'issue' => $state['issue'], 'message' => $result['message'] ?? $state['status']]);
+    wp_send_json_success(['html' => campaign_result_html($id, $account, $state), 'issue' => $state['issue'],
+        'confirmed' => $state['confirmed'], 'retry' => $state['retry'],
+        'message' => $message ?: $state['detail'] ?: ($result['message'] ?? $state['status'])]);
 });
 
 function campaign_csv($stream, array $sheet, array $known, array $deliveries): void {

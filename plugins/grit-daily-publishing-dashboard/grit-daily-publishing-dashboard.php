@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Publishing Dashboard
  * Description: Write, review, and send articles and featured images to connected WordPress sites from one editorial dashboard.
- * Version: 0.8.59
+ * Version: 0.8.60
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -36,7 +36,7 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             if (($_GET['tab'] ?? '') === 'campaigns') {
                 wp_enqueue_script('grit-campaign-editor', plugins_url('campaign-editor.js', __FILE__), [], '0.8.59', true);
-                wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', __FILE__), [], '0.8.59', true);
+                wp_enqueue_script('grit-campaigns', plugins_url('campaigns.js', __FILE__), [], '0.8.60', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste', 'edit'], true)) {
                 wp_enqueue_script('grit-featured-preview', plugins_url('featured-preview.js', __FILE__), [], '0.8.55', true);
@@ -683,10 +683,17 @@ function dispatch(int $record, string $id): bool {
     return $finished;
 }
 
-function dispatch_queued_post(int $record, string $id): void {
+function dispatch_queued_post(int $record, string $id, bool $controlled = false): void {
     $meta = '_grit_job_' . $id;
     $job = get_post_meta($record, $meta, true);
-    if (!is_array($job) || $job['state'] !== 'Queued') {
+    if (!is_array($job)) return;
+    if ($controlled) {
+        // The site lock is held. Never expose a campaign retry to cron or Send all.
+        $state = campaign_result($job);
+        if (!$state['release'] && !$state['retry']) return;
+        unset($job['error'], $job['failure_step'], $job['timing_ms']);
+        $job['campaign'] = true;
+    } elseif ($job['state'] !== 'Queued') {
         return;
     }
     $started = hrtime(true);
@@ -768,7 +775,7 @@ function dispatch_queued_post(int $record, string $id): void {
     }
     $timings['prepare'] = delivery_elapsed_ms($preparing);
     $sending = hrtime(true);
-    $result = $site ? request($site, 'deliver/' . $job['key'], $payload, timeout: isset($payload['document_media']) ? 120 : 25) :
+    $result = $site ? request($site, 'deliver/' . $job['key'], $payload, query: $controlled ? ['campaign' => 1] : [], timeout: isset($payload['document_media']) ? 120 : 25) :
         new \WP_Error('grit_missing', 'Destination was removed.');
     if ($site) {
         $timings['request'] = delivery_elapsed_ms($sending);

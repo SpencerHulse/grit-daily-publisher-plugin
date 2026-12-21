@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.60
+
+- Release campaign deliveries one outlet at a time with confirmation, one safe automatic retry and a pause for unresolved problems.
+- Preserve original delivery keys, exclude submitted posts from bulk retry, and retry draft status on the existing post with the intended date.
+- Resume waiting outlets after interruption and retain unresolved deliveries in Failed beyond the latest 50 entries.
+
 ## 0.8.59
 
 - Resolve editable campaign issues in a modal with searchable outlets, bylines and categories.
