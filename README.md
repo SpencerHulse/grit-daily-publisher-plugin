@@ -85,6 +85,8 @@ See the [Grit Daily admin theme and sidebar guide](docs/grit-daily-admin.md) for
 
 ## Image captions and filenames
 
+When the featured image comes first, enable **Use the first text paragraph below each image as its caption** and put the credit directly below the image, followed by the headline on its own line. Leave the option off if there is no credit between the image and a plain-text headline.
+
 Set a **Default image caption** once per article, such as “Courtesy of Amber Goetz.” It fills in missing captions on uploaded featured and inline images. A Word paragraph styled **Caption** immediately after an image keeps its own caption. Featured captions are stored in the destination Media Library, and whether they appear above the article depends on the destination theme. Inline credits appear with the image.
 
 Word-imported filenames use the article title and the image’s document order, such as `article-title-featured.jpg` and `article-title-image-2.png`. Caption delivery requires Connector 0.8.5.

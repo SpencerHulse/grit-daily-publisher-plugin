@@ -118,6 +118,12 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
     $paragraphs = [];
     $definitions = $legacy_order ? [] : docx_list_definitions($zip);
     $previous_image = null;
+    $before_title = $capture_captions && $caption_mode === 2 && !$legacy_order;
+    $plain_text = static function (string $html) use (&$before_title): string {
+        $value = html_entity_decode(wp_strip_all_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if (!$before_title) return sanitize_text_field($value);
+        return sanitize_text_field(preg_replace('/^[\s\p{Z}\p{Cf}]+|[\s\p{Z}\p{Cf}]+$/u', '', $value) ?? $value);
+    };
     $run_query = $legacy_order ? 'w:r | w:hyperlink/w:r' : './/w:r';
     $node_query = $legacy_order ? 'w:t | w:br | w:tab | w:drawing | w:pict' :
         './/w:t[not(ancestor::w:drawing or ancestor::w:pict)] |
@@ -132,6 +138,7 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
         $element = preg_match('/^Heading([1-6])$/iD', $style, $heading) ? 'h' . $heading[1] : 'p';
         $text = '';
         $paragraph_image = null;
+        $starts_with_feature = false;
         $open_link = '';
         $fields = [];
         foreach ($xpath->query($run_query, $paragraph) as $run) {
@@ -187,6 +194,7 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
                     $key = $keys[$path];
                     $paragraph_image = ['key' => $key, 'inline' => $featured !== ''];
                     if (!$featured) {
+                        $starts_with_feature = $before_title && $plain_text($text . $part) === '';
                         $featured = $key;
                     } else {
                         $part .= '<img data-grit-doc-image="' . esc_attr($key) . '" alt="' . esc_attr($alt) . '">';
@@ -216,13 +224,30 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
         if ($open_link !== '') {
             $text .= '</a>';
         }
-        $plain = sanitize_text_field(html_entity_decode(wp_strip_all_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $plain = $plain_text($text);
+        // Word can store a leading picture, credit and headline in one paragraph.
+        // Consume the credit before the first remaining text line becomes the title.
+        if ($starts_with_feature && $plain !== '' && !$paragraph_image['inline']) {
+            $previous_image = $paragraph_image + ['parent' => $paragraph->parentNode];
+            $paragraph_image = null;
+        }
         if ($capture_captions && $previous_image && !$paragraph_image && $plain !== '' &&
             (!$caption_mode || $previous_image['parent']->isSameNode($paragraph->parentNode))) {
             $explicit = strcasecmp($style, 'Caption') === 0;
             $credit = preg_match('/^(?:(?:image|photo|picture) (?:credit(?:s)?|courtesy|source)|credit(?:s)?|source)\s*:|^courtesy of\b/iu', $plain);
             $ordinary = $caption_mode && !$legacy_order && $element === 'p' && !docx_paragraph_list($paragraph, $xpath, $definitions);
             if ($explicit || ($caption_mode && $ordinary && ($credit || $caption_mode === 2))) {
+                $remainder = '';
+                if ($before_title && !$previous_image['inline'] && str_contains($text, '<br>')) {
+                    $lines = explode('<br>', $text);
+                    foreach ($lines as $index => $line) {
+                        if ($plain_text($line) === '') continue;
+                        $text = force_balance_tags(implode('<br>', array_slice($lines, 0, $index + 1)));
+                        $plain = $plain_text($text);
+                        $remainder = force_balance_tags(implode('<br>', array_slice($lines, $index + 1)));
+                        break;
+                    }
+                }
                 $key = $previous_image['key'];
                 if (!isset($assets[$key]['caption'])) {
                     $assets[$key]['caption'] = $plain;
@@ -233,10 +258,11 @@ function docx_article(\ZipArchive $zip, \DOMDocument $doc, bool $legacy_order, b
                 if ($previous_image['inline'] && $legacy_inline_captions) {
                     $assets[$key]['body_caption'] = true;
                 } else {
-                    $text = '';
+                    $text = $remainder;
                 }
             }
         }
+        if ($before_title && $plain !== '') $before_title = false;
         if ($text !== '') {
             $html = '<' . $element . '>' . $text . '</' . $element . '>';
             if ($legacy_order) {

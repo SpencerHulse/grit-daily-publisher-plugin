@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- Keep the featured image credit and its links out of the title when the caption option is enabled, including soft line breaks and invisible spacing in Word and Google Docs imports.
+
 ## 1.0.2
 
 - Preserve pasted hyperlinks in reusable add-ins and article closings. Add visual formatting, link editing and an HTML view.
