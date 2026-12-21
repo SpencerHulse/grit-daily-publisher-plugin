@@ -77,8 +77,8 @@ add_action('admin_menu', static function () {
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', PLUGIN_FILE), [], '0.8.45', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), ['grit-embeds'], '1.0.16', true);
-                wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(saved_add_ins(), JSON_HEX_TAG) . ';', 'before');
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), ['grit-embeds'], '1.0.17', true);
+                wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(closing_choices(), JSON_HEX_TAG) . ';', 'before');
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', PLUGIN_FILE), ['grit-destinations', 'grit-author-search'], '1.0.11', true);
             }
         }

@@ -51,7 +51,36 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
         $id = store_google_document(['id'=>$token], file_get_contents($tmp), false);
         unlink($tmp);
         $check(is_int($id),'Import failed');
-        $fields = ['title'=>'Round trip', 'body'=>get_post($id)->post_content,'closing'=>'Subscribe now','publication_log'=>'1',
+        $body = get_post($id)->post_content . "\n\n" . trim(article_closing('Subscribe <a href="https://example.org/show">now</a>'));
+        // Exercise the same AJAX handler the preview dialog calls, without exiting CLI.
+        $stop = static fn() => static function () { throw new \RuntimeException('preview done'); };
+        add_filter('wp_doing_ajax', '__return_true');
+        add_filter('wp_die_ajax_handler', $stop);
+        $original = [$_POST, $_REQUEST];
+        try {
+            foreach ([$body, get_post($id)->post_content] as $source) {
+                $_POST = $_REQUEST = wp_slash(['nonce'=>wp_create_nonce('grit_article_preview'),
+                    'record'=>$id, 'title'=>'Round trip', 'body'=>$source,
+                    'closing'=>$source === $body ? '' : 'Subscribe <a href="https://example.org/show">now</a>']);
+                ob_start();
+                try {
+                    article_preview_ajax();
+                } catch (\RuntimeException $error) {
+                    if ($error->getMessage() !== 'preview done') throw $error;
+                } finally {
+                    $preview = json_decode(ob_get_clean(), true)['data']['html'] ?? '';
+                }
+                $check(substr_count($preview,'Subscribe') === 1 &&
+                    str_contains($preview,'title="https://example.org/show"') &&
+                    str_ends_with(trim(wp_strip_all_tags($preview)), 'Subscribe now'),
+                    'Preview closing missing or misplaced ');
+            }
+        } finally {
+            [$_POST, $_REQUEST] = $original;
+            remove_filter('wp_die_ajax_handler', $stop);
+            remove_filter('wp_doing_ajax', '__return_true');
+        }
+        $fields = ['title'=>'Round trip', 'body'=>$body,'closing'=>'','publication_log'=>'1',
             'destinations'=>[$group=>['account'=>'fixture','include'=>'1','status'=>'pending']]];
         $result = batch_queue_article(get_post($id),$fields,['fixture'=>$site],token:$token);
         $check(!is_wp_error($result),'Queue failed');
@@ -60,7 +89,9 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
         $job = delivery_job_for($id,'fixture');
         $remote = $job['remote_id'] ?? 0;
         $check($remote && get_post_status($remote)==='pending', $job['detail']);
-        $check(get_post_thumbnail_id($remote) && str_contains(get_post($remote)->post_content,'Subscribe now'), 'Image or closing missing');
+        $delivered = trim(get_post($remote)->post_content);
+        $check(get_post_thumbnail_id($remote) && substr_count($delivered,'Subscribe') === 1 &&
+            str_ends_with($delivered, '<p>Subscribe <a href="https://example.org/show">now</a></p>'), 'Image or linked closing missing');
         $embed = '[embed]https://www.youtube.com/watch?v=dQw4w9WgXcQ[/embed]';
         $check(str_contains(get_post($remote)->post_content, $embed), 'Google Docs batch embed missing');
         $GLOBALS['wp_embed']->post_ID = $remote;

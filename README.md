@@ -51,7 +51,7 @@ The option starts off. Each click of Submit can queue one email, covering only t
 
 Under **Settings → Saved add-ins**, create, edit or delete shared closing text. Paste formatted text directly to keep embedded links. Select words and click **Link** to add a web or mailto link, or choose **Unlink** to remove it. Use **HTML** for source edits and **Visual** to return. Plain-text clipboard content has no hidden link destinations. The library uses the non-autoloaded WordPress option `grit_article_add_ins`.
 
-In **Submit Article(s)**, choose a saved closing and click **Add to end** for a pasted article or an individual document in batch review. Repeat to combine closings. Edit or clear the copy before previewing. Every selected outlet receives that copy. Changes to the library leave queued and published articles alone. Direct spreadsheet releases skip add-ins.
+In **Submit Article(s)**, choose a saved closing and click **Add to end** for a pasted article or an individual document in batch review. The closing appears in the article body. Edit or remove it there. For a source file, an empty body or a preset with an existing closing, the separate closing field stays at the end. Repeat to combine closings. Preview shows the final order and hovering over a link shows its destination. Every selected outlet receives that copy. Changes to the library leave queued and published articles alone. Direct spreadsheet releases skip add-ins.
 
 ## Video and audio embeds
 

@@ -23,7 +23,7 @@
                     select.length = 1;
                     for (const [key, item] of Object.entries(result.data)) select.add(new Option(item.name, key));
                     select.value = result.data[previous] ? previous : '';
-                    picker.querySelector('button').disabled = !select.value;
+                    picker.querySelector('[data-add-closing]').disabled = !select.value;
                 }
             } catch {
                 window.alert('Could not refresh saved add-ins. Your article edits are unchanged.');
@@ -33,16 +33,46 @@
     for (const picker of pickers) {
         picker.querySelector('a').addEventListener('click', refreshLibrary);
         const select = picker.querySelector('select');
-        const add = picker.querySelector('button');
+        const add = picker.querySelector('[data-add-closing]');
         const closing = picker.querySelector('textarea');
-        select.addEventListener('change', () => { add.disabled = !select.value; });
+        const message = picker.querySelector('[data-closing-status]');
+        select.addEventListener('change', () => {
+            add.disabled = !select.value;
+            message.textContent = select.value ? 'Click Add to end to include this closing.' : '';
+        });
         add.addEventListener('click', () => {
             const item = window.gritAddIns?.[select.value];
-            if (!item) return;
-            closing.value = [closing.value.trim(), item.text].filter(Boolean).join('\n\n');
-            closing.closest('p').hidden = false;
-            closing.dispatchEvent(new Event('input', {bubbles: true}));
-            closing.dispatchEvent(new Event('grit-edit'));
+            if (!item?.html) {
+                message.textContent = 'Could not load this closing. Refresh the saved add-ins and try again.';
+                return;
+            }
+            const card = picker.closest('.grit-batch-article');
+            const panel = card?.querySelector('.grit-body-editor');
+            const body = panel?.querySelector('textarea[name]') || picker.closest('form').querySelector('[name="content"]');
+            const documentFile = picker.closest('form').querySelector('[name="document"]')?.files[0];
+            const editor = !card && window.tinymce?.get('grit_content');
+            const visual = editor && !editor.isHidden();
+            panel?.dispatchEvent(new Event('grit:sync'));
+            const current = visual ? editor.getContent() : body.value;
+            if (documentFile || !current.trim() || closing.value.trim()) {
+                // A source file replaces the manual body on the server. Keep its
+                // closing separate, and preserve the order of existing presets.
+                closing.value = [closing.value.trim(), item.html].filter(Boolean).join('\n\n');
+                closing.closest('p').hidden = false;
+                closing.dispatchEvent(new Event('input', {bubbles: true}));
+                closing.dispatchEvent(new Event('grit-edit'));
+                message.textContent = 'Closing added after the article. Check Preview article to review it.';
+            } else {
+                const updated = current.trimEnd() + '\n\n' + item.html;
+                body.value = updated;
+                if (visual) {
+                    editor.undoManager.transact(() => editor.setContent(updated));
+                    editor.save();
+                }
+                panel?.dispatchEvent(new Event('grit:refresh'));
+                body.dispatchEvent(new Event('input', {bubbles: true}));
+                message.textContent = 'Added to the end of the article body.';
+            }
             select.value = '';
             add.disabled = true;
         });

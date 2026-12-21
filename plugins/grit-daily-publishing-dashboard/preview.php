@@ -101,6 +101,10 @@ function article_preview_ajax(): void {
     $tags = new \WP_HTML_Tag_Processor(article_embeds($body));
     while ($tags->next_tag()) {
         if ($tags->get_tag() === 'A') {
+            $target = $tags->get_attribute('href');
+            if (is_string($target) && $target !== '') {
+                $tags->set_attribute('title', $target);
+            }
             $tags->remove_attribute('href');
         }
         if ($tags->get_tag() !== 'IMG') {

@@ -61,6 +61,13 @@ function add_in_settings(): void {
     echo '</section>';
 }
 
+function closing_choices(): array {
+    return array_map(static fn($item) => [
+        'name' => $item['name'],
+        'html' => trim(article_closing($item['text'])),
+    ], saved_add_ins());
+}
+
 function add_in_picker(string $name, string $saved = ''): void {
     $items = saved_add_ins();
     echo '<div data-add-ins><div class="grit-publication-actions"><label>Saved add-ins (optional)
@@ -68,7 +75,7 @@ function add_in_picker(string $name, string $saved = ''): void {
     foreach ($items as $id => $item) {
         printf('<option value="%s">%s</option>', esc_attr($id), esc_html($item['name']));
     }
-    echo '</select></label><button type="button" class="button" disabled>Add to end</button>';
+    echo '</select></label><button type="button" class="button" data-add-closing disabled>Add to end</button><small role="status" data-closing-status></small>';
     printf('<a target="_blank" rel="noopener" href="%s">Manage add-ins ↗</a></div>',
         esc_url(admin_url('admin.php?page=' . PAGE . '&tab=settings&section=add-ins')));
     printf('<p class="grit-field"%s><label><span>Closing for this article · Clear to remove</span><textarea data-closing name="%s" rows="4">%s</textarea></label></p></div>',
@@ -78,5 +85,5 @@ function add_in_picker(string $name, string $saved = ''): void {
 add_action('wp_ajax_grit_saved_add_ins', static function () {
     if (!current_user_can(CAPABILITY)) wp_send_json_error('Administrator access required.', 403);
     check_ajax_referer('grit_article_preview', 'nonce');
-    wp_send_json_success(saved_add_ins());
+    wp_send_json_success(closing_choices());
 });

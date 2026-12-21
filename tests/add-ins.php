@@ -22,6 +22,8 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         $id = array_key_first($items);
         if (!$id || $items[$id]['text'] !== '<a href="https://example.org/">Listen</a>') throw new \Exception('Unsafe closing');
         $copy = article_closing($items[$id]['text']);
+        $choice = closing_choices()[$id]['html'];
+        if ($choice !== '<p><a href="https://example.org/">Listen</a></p>') throw new \Exception('Picker lost the link');
         $save(['item' => $id, 'label' => 'Updated', 'closing' => 'New copy']);
         if (saved_add_ins()[$id]['text'] !== 'New copy') throw new \Exception('Edit failed');
         $save(['item' => $id, 'remove' => '1']);

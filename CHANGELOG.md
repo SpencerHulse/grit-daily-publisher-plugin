@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.17
+
+- Add to end inserts linked closings into the current submission editor and synchronizes the body for preview and delivery. Source files and existing preset closings keep a separate editable ending. Preview exposes link destinations on hover.
+
 ## 1.0.16
 
 - Preview and publish standalone YouTube, Vimeo, Spotify and SoundCloud URLs from the editors, Google Docs and batch uploads. Keep media URLs out of automatically detected image captions. Connector remains at 0.8.79.
