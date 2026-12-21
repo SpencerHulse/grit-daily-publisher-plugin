@@ -499,11 +499,12 @@ function campaign_screen(): void {
     if (!empty($sheet['ignored'])) {
         echo '<p><strong>Ignored columns</strong> · ' . esc_html(implode(', ', $sheet['ignored'])) . '</p>';
     }
-    echo '<p>Use Edit row to correct settings without reuploading. Reload after queueing, then refresh outlet statuses before exporting. The CSV lists each destination separately and leaves unconfirmed links blank.</p>';
+    echo '<p>Use Edit row to correct settings without reuploading. Reload after queueing, then refresh outlet statuses before exporting. The CSV lists each destination separately and leaves unconfirmed links blank. The PDF includes only confirmed live placements.</p>';
     echo '<p>Import for review opens drafts in Submit Article(s). Submit selected waits for each outlet to confirm publication or scheduling. Keep this tab open. Resume waiting sends prepared outlets only. Retry failed deliveries skips submitted posts.</p>';
     echo '<div class="grit-sheet-actions">';
     form('grit_campaign_csv');
     printf('<input type="hidden" name="sheet" value="%s"><button class="button">Download results CSV</button></form>', esc_attr($sheet['id']));
+    printf('<button type="button" class="button" data-report="%s">Download PDF report</button>', esc_url(plugins_url("campaign-report.js?ver=0.8.67", __FILE__)));
     echo '<button type="button" class="button button-primary" data-guide-fixes hidden>Resolve issues</button>
         <button class="button" data-reload>Reload campaign</button>
         <button class="button" data-run="refresh">Refresh outlet statuses</button>

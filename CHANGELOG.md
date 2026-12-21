@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.67
+
+- Download a Campaigns PDF with published article, placement and outlet totals, linked titles and publication dates. Mark incomplete results as interim.
+
 ## 0.8.66
 
 - Send regular pasted and reviewed articles one outlet at a time with confirmation, paced retry and automatic status correction for unexpected drafts.

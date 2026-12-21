@@ -47,6 +47,21 @@
     const stop = panel.querySelector('[data-stop]');
     const status = panel.querySelector('[role=status]');
     let slots = Number(panel.dataset.slots);
+    const report = panel.querySelector('[data-report]');
+    report?.addEventListener('click', async () => {
+        report.disabled = true;
+        report.textContent = 'Preparing PDF…';
+        try {
+            const data = await request('grit_campaign_report', {});
+            const pdf = await import(report.dataset.report);
+            await pdf.download(data);
+        } catch (error) {
+            window.alert('Could not download the campaign report. ' + error.message);
+        } finally {
+            report.disabled = false;
+            report.textContent = 'Download PDF report';
+        }
+    });
     let stopped = false;
     const selected = () => boxes.filter(box => box.checked && !box.disabled);
     function update() {

@@ -336,6 +336,7 @@ function campaign_result(array $job, array $revision = []): array {
     $retry = !$delivered && empty($job['remote_id']) && !empty($job['key']) && $failed && !in_array($active['error'] ?? '', ['grit_uncertain', 'grit_uncertain_post', 'grit_uncertain_media', 'grit_conflict', 'grit_remote_changed'], true);
     return [
         'title' => $job['post']['title'] ?? '', 'label' => $job['label'] ?? '', 'status' => $status,
+        'published_at' => (int) ($job['published_at'] ?? 0),
         'detail' => $detail, 'link' => $link, 'issue' => $failed || $detail !== '' || ($delivered && !$link && $remote !== 'future'),
         'release' => $job['state'] === 'Waiting' && !empty($job['campaign']) && empty($job['remote_id']) && !empty($job['key']),
         'confirmed' => $delivered && !$failed && !$queued && !empty($job['remote_id']) && !$detail &&
@@ -453,4 +454,50 @@ add_action('admin_post_grit_campaign_csv', static function () {
     header('Content-Disposition: attachment; filename="campaign-links-' . gmdate('Y-m-d') . '.csv"');
     campaign_csv(fopen('php://output', 'w'), $sheet, $known, $deliveries);
     exit;
+});
+
+function campaign_report(array $sheet, array $known, array $deliveries): array {
+    $articles = $outlets = $links = [];
+    $partial = false;
+    $zone = new \DateTimeZone('America/New_York');
+    foreach ($sheet['rows'] as $row) {
+        $record = campaign_record($row, $known);
+        $items = $deliveries[$record->ID ?? 0] ?? [];
+        if (!$items) $partial = true;
+        foreach ($items as $item) {
+            $url = $item['link'];
+            $host = wp_parse_url($url, PHP_URL_HOST);
+            if (!$item['confirmed'] || !$host || !preg_match('~^https?://~i', $url)) {
+                $partial = true;
+                continue;
+            }
+            $key = untrailingslashit($url);
+            if (isset($links[$key])) continue;
+            $articles[$record->ID] = true;
+            $outlets[strtolower($host)] = true;
+            $links[$key] = [
+                'title' => html_entity_decode(wp_strip_all_tags($item['title'] ?: $row['Title']), ENT_QUOTES | ENT_HTML5, 'UTF-8') ?: $host,
+                'outlet' => $item['label'] ?: $host,
+                'url' => $url,
+                'date' => $item['published_at'] ? wp_date('M j, Y', $item['published_at'], $zone) : '',
+            ];
+        }
+    }
+    return [
+        'name' => pathinfo($sheet['name'], PATHINFO_FILENAME),
+        'generated' => wp_date('M j, Y', time(), $zone),
+        'articles' => count($articles), 'outlets' => count($outlets),
+        'partial' => $partial, 'placements' => array_values($links),
+    ];
+}
+
+add_action('wp_ajax_grit_campaign_report', static function () {
+    if (!current_user_can(CAPABILITY)) wp_send_json_error('Administrator access required.', 403);
+    check_ajax_referer('grit_sheet_row', 'nonce');
+    $sheet = get_user_meta(get_current_user_id(), '_grit_sheet', true);
+    if (!$sheet || $sheet['id'] !== input('sheet')) wp_send_json_error('Campaign changed. Reload before exporting.', 409);
+    $known = sheet_known_documents();
+    $report = campaign_report($sheet, $known, campaign_deliveries($sheet, $known));
+    if (!$report['placements']) wp_send_json_error('No confirmed live articles yet. Refresh outlet statuses before exporting.');
+    wp_send_json_success($report);
 });
