@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.65
+
+- Keep campaign author and category replacement checkboxes compact and align wrapped instructions beside each checkbox.
+
 ## 0.8.64
 
 - Check registered plugins when the Grit Daily Plugins page opens. Update individual tools or all eligible tools in place with per-card progress and verified versions.

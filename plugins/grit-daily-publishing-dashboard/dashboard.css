@@ -136,7 +136,7 @@
     margin: 16px 0;
 }
 
-.grit-dashboard .grit-field label > span,
+.grit-dashboard .grit-field label:not(.grit-replace) > span,
 .grit-dashboard .grit-editor-label label {
     display: block;
     margin-bottom: 5px;
@@ -150,7 +150,7 @@
     overflow-wrap: anywhere;
 }
 
-.grit-dashboard .grit-field input,
+.grit-dashboard .grit-field input:where(:not([type="checkbox"], [type="radio"])),
 .grit-dashboard .grit-field select,
 .grit-dashboard .grit-field textarea {
     box-sizing: border-box;
@@ -1292,8 +1292,17 @@
     background: white;
 }
 
+.grit-dashboard .grit-replace input[type="checkbox"] {
+    margin: 2px 0 0;
+    accent-color: var(--grit-accent);
+}
+
 .grit-dashboard .grit-field .grit-replace:not([hidden]) {
-    display: block;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 9px;
+    cursor: pointer;
     margin-top: 8px;
     padding: 10px;
     background: #eef3ff;

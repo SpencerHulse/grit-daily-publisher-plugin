@@ -178,7 +178,7 @@ function campaign_editor(array $sheet, int $number, array $sites, array $choices
                 $matches = campaign_matches($sheet, $number, $id, $key, $sites, $choices, $known);
                 if ($matches) {
                     $token = wp_create_nonce(campaign_match_token($sheet, $number, $id, $key, $matches));
-                    printf('<label class="grit-replace" hidden><input type="checkbox" name="replace[%s][%s]" value="%s"> Replace “%s” with <strong></strong> on all %d matching rows for %s (including this row)</label>',
+                    printf('<label class="grit-replace" hidden><input type="checkbox" name="replace[%s][%s]" value="%s"><span>Replace “%s” with <strong></strong> on all %d matching rows for %s (including this row)</span></label>',
                         esc_attr($id), $key, esc_attr($token), esc_html($original), count($matches), esc_html($site['label']));
                 }
             }
