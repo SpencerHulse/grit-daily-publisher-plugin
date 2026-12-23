@@ -28,7 +28,7 @@ On upgrade the dashboard needs ALTER permission to add the local article modific
 
 ## Article Library and editorial links
 
-Update the dashboard to 1.0.32 and each connector to 0.8.88. In **Article Library**, click **Start sync** once. This is opt-in. The dashboard creates its local `{prefix}grit_library` table on first use (schema 2, InnoDB with FULLTEXT support and CREATE privilege). No destination schema changes are needed. Pause stops the worker and retains the index. Disconnecting a site hides its entries. Treat dashboard backups as sensitive because the index includes unpublished article excerpts.
+Update the dashboard to 1.0.33 and each connector to 0.8.88. In **Article Library**, click **Start sync** once. This is opt-in. The dashboard creates its local `{prefix}grit_library` table on first use (schema 2, InnoDB with FULLTEXT support and CREATE privilege). No destination schema changes are needed. Pause stops the worker and retains the index. Disconnecting a site hides its entries. Treat dashboard backups as sensitive because the index includes unpublished article excerpts.
 
 - Existing sync progress carries over. After an incremental scan, the Connector tracks WordPress post saves with one non-autoloaded option. Unchanged outlets can skip the posts query. **Sync now** bypasses this shortcut, as does the next scheduled check after six hours. Direct database imports that bypass WordPress save hooks can take longer to appear. Weekly reconciliation still runs.
 - The Library tab checks progress every ten seconds during active indexing and can wait up to five minutes between idle checks. Background sync continues independently.

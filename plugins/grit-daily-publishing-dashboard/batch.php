@@ -397,9 +397,32 @@ function queue_batch(): void {
     finish(start_submission($sending, $token), sprintf('%d article(s) submitted for %d destination delivery(s). ', $queued, $deliveries) . implode(' ', $errors) . $notification);
 }
 
+// Keep asset selection and markup on the same request snapshot. Import and queue
+// handlers must always call batch_drafts() directly for a fresh capacity check.
+function review_screen_drafts(): array {
+    static $drafts = [];
+    $key = get_current_blog_id().':'.get_current_user_id();
+    return $drafts[$key] ??= batch_drafts();
+}
+
+function batch_review_metadata(array $ids): array {
+    global $wpdb;
+    if (!$ids) return [];
+    $in = implode(',',array_fill(0,count($ids),'%d'));
+    // A normal WP metadata cache fill would also fetch every base64 source file.
+    $rows = $wpdb->get_results($wpdb->prepare("SELECT post_id,meta_key,meta_value FROM {$wpdb->postmeta}
+        WHERE post_id IN ($in) AND meta_key IN ('_grit_review_info','_grit_batch_review','_grit_sheet_defaults')
+        ORDER BY meta_id",array_values($ids)));
+    if ($wpdb->last_error) wp_die('Unable to load article settings. Please reload before submitting.');
+    $metadata = [];
+    foreach ($rows as $row) {
+        $metadata[$row->post_id][$row->meta_key] ??= maybe_unserialize($row->meta_value);
+    }
+    return $metadata;
+}
+
 function batch_screen(): void {
-    $drafts = batch_drafts();
-    $sites = sites();
+    $drafts = review_screen_drafts();
     auto_send_panel();
     submission_run_links();
     sheet_email_status();
@@ -419,6 +442,8 @@ function batch_screen(): void {
     if (!$drafts) {
         return;
     }
+    $sites = sites();
+    $metadata = batch_review_metadata(array_column($drafts,'ID'));
     echo '<section class="grit-panel grit-batch"><h2>Review imported articles</h2>';
     if (!$sites) {
         echo '<p>Connect a destination in Settings before queuing these articles.</p>';
@@ -439,19 +464,19 @@ function batch_screen(): void {
     }
     echo '</nav><div class="grit-review-content">';
     foreach ($drafts as $index => $record) {
-        batch_review_card($record, $sites, $index === 0);
+        batch_review_card($record, $sites, $index === 0, $metadata[$record->ID] ?? []);
     }
     echo '</div></div>';
     echo '</form></section>';
 }
 
-function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
+function batch_review_card(\WP_Post $record, array $sites, bool $open, array $meta): void {
     $id = $record->ID;
     $prefix = 'articles[' . $id . ']';
-    $source = (single_value($id, '_grit_review_info') ?: single_value($id, '_grit_batch_source'));
-    $saved = (array) single_value($id, '_grit_batch_review');
+    $source = ($meta['_grit_review_info'] ?? null) ?: single_value($id, '_grit_batch_source');
+    $saved = (array) ($meta['_grit_batch_review'] ?? []);
     $title = $saved['title'] ?? $record->post_title;
-    $defaults = (array) single_value($id, '_grit_sheet_defaults');
+    $defaults = (array) ($meta['_grit_sheet_defaults'] ?? []);
     $saved_outlets = 0;
     $selection = batch_destination_values($saved, $sites);
     foreach (destination_groups($sites) as $group => $accounts) {

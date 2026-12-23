@@ -6,6 +6,10 @@ defined('ABSPATH') || exit;
 require_once __DIR__.'/connection.php';
 require __DIR__ . '/suite.php';
 
+function enqueue_doc_import(): void {
+    wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', PLUGIN_FILE), [], '0.8.45', true);
+}
+
 add_action('admin_menu', static function () {
     global $admin_page_hooks;
     $parent = SUITE_PAGE;
@@ -24,6 +28,12 @@ add_action('admin_menu', static function () {
         }
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
+            if (in_array($tab,['submit','batch'],true) && current_user_can(CAPABILITY) &&
+                !isset($_GET['send_submission']) && !review_screen_drafts()) {
+                // Import reloads the page. Only the Google Docs form needs JavaScript until then.
+                enqueue_doc_import();
+                return;
+            }
             if (in_array($tab,['submit','batch','paste','edit','library','seo','freshness'],true) && current_user_can(CAPABILITY)) {
                 wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.32',true);
                 wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
@@ -81,7 +91,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-author-search', plugins_url('author-search.js', PLUGIN_FILE), [], '0.8.32', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
-                wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', PLUGIN_FILE), [], '0.8.45', true);
+                enqueue_doc_import();
                 wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), ['grit-embeds'], '1.0.19', true);
                 wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(closing_choices(), JSON_HEX_TAG) . ';', 'before');
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', PLUGIN_FILE), ['grit-destinations', 'grit-author-search'], '1.0.11', true);

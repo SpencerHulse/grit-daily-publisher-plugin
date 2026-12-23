@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.33
+
+- Load only the Google Docs importer script on an empty Submit Articles screen. Preserve editing and progress scripts for active submissions.
+- Read compact metadata for up to ten review cards in one query, retaining support for older imports.
+- Add packaged WordPress tests for import, progress assets and review performance. Document the [proposed dashboard layout](docs/dashboard-plan.md).
+
 ## 1.0.32
 
 - Serialize indexing, verification and bulk link repairs. Yield to active deliveries and publishing events due within 30 seconds. Pause maintenance for ten minutes after a slow step.
