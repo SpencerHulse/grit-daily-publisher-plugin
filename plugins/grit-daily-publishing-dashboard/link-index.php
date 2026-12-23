@@ -77,15 +77,20 @@ function link_store(string $group,int $before,array $page,bool $delta,array $ids
     return true;
 }
 
-function link_filter(string $mode,array $accounts): string {
+function verify_missing_sql(array $accounts): string {
     $table=link_table();
     $base=library_table();
     $active="'".implode("','",array_keys($accounts))."'";
+    return "e.kind>0 AND e.dest IN ($active) AND NOT EXISTS (SELECT 1 FROM $table n JOIN $base p
+        ON p.outlet=n.src AND p.pid=n.article WHERE n.dest=e.dest AND n.digest=e.digest AND n.kind=0 AND p.status='publish')";
+}
+
+function link_filter(string $mode,array $accounts): string {
+    $table=link_table();
+    $base=library_table();
     $source="e.src=$base.outlet AND e.article=$base.pid";
     if ($mode==='missing') {
-        return "EXISTS (SELECT 1 FROM $table e WHERE $source AND e.kind>0 AND e.dest IN ($active) AND
-            NOT EXISTS (SELECT 1 FROM $table n JOIN $base p ON p.outlet=n.src AND p.pid=n.article
-            WHERE n.dest=e.dest AND n.digest=e.digest AND n.kind=0 AND p.status='publish'))";
+        return "EXISTS (SELECT 1 FROM $table e WHERE $source AND ".verify_missing_sql($accounts).')';
     }
     return "EXISTS (SELECT 1 FROM $table e WHERE $source AND e.kind=0 AND NOT EXISTS
         (SELECT 1 FROM $table i WHERE i.dest=e.dest AND i.digest=e.digest AND i.kind=1))";
@@ -95,20 +100,22 @@ function link_missing(array $rows,array $accounts): array {
     global $wpdb;
     if (!$rows) return [];
     $table=link_table();
-    $base=library_table();
-    $active="'".implode("','",array_keys($accounts))."'";
     $keys=[];
     foreach ($rows as $r) $keys[]=$wpdb->prepare('(%s,%d)',$r['outlet'],$r['pid']);
     $missing=[];
-    $sql="SELECT e.src,e.article,e.href,e.dest FROM $table e WHERE (e.src,e.article) IN (".implode(',',$keys).")
-        AND e.kind>0 AND e.dest IN ($active) AND NOT EXISTS (SELECT 1 FROM $table n JOIN $base p
-        ON p.outlet=n.src AND p.pid=n.article WHERE n.dest=e.dest AND n.digest=e.digest AND n.kind=0 AND p.status='publish')";
-    foreach ($wpdb->get_results($sql) as $row) $missing[$row->src.':'.$row->article][]=["href"=>$row->href,"dest"=>$row->dest];
+    $hasRun=get_option('grit_verify_run',[]);
+    $join=$hasRun?' LEFT JOIN '.library_table().'_verify q ON q.digest=e.digest ':'';
+    $result=$hasRun?'q.result':"''";
+    $sql="SELECT e.src,e.article,e.href,e.dest,$result AS result FROM $table e $join
+        WHERE (e.src,e.article) IN (".implode(',',$keys).") AND ".verify_missing_sql($accounts);
+    foreach ($wpdb->get_results($sql) as $row) {
+        $missing[$row->src.':'.$row->article][]=['href'=>$row->href,'dest'=>$row->dest,'result'=>$row->result];
+    }
     return $missing;
 }
 
 // Only a deliberate admin click can make a request. Never forward credentials.
-function link_verify(string $url): string {
+function link_verify(string $url,?string $dest=null): string {
     global $wpdb;
     $allowed=false;
     foreach (sites() as $site) {
@@ -116,7 +123,7 @@ function link_verify(string $url): string {
     }
     if (!$allowed || !get_option('grit_link_schema') || !$wpdb->get_var($wpdb->prepare(
         'SELECT 1 FROM '.link_table().' WHERE dest=%s AND digest=%s AND href=%s AND kind>0 LIMIT 1',
-        input('dest'),hash('sha256',$url),$url))) return 'Unavailable';
+        $dest ?? input('dest'),hash('sha256',$url),$url))) return 'Unavailable';
     $key='grit_head_'.md5($url);
     if ($cached=get_transient($key)) return $cached;
     $response=wp_safe_remote_head($url,['timeout'=>4,'redirection'=>0,'cookies'=>[]]);

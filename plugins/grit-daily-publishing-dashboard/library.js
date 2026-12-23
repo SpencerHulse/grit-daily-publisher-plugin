@@ -202,8 +202,51 @@
             if (!scope.length) scope.add(new Option('Select an outlet first',''));
         }
         let generation=0;
+        let verifyTimer;
+        function verification(args,offset,run) {
+            const bar=el('div','','grit-publication-actions');
+            const status=el('span','');
+            status.setAttribute('role','status');
+            const toggle=button('Verify all',()=>update(run.running?'verify_stop':'verify_start'));
+            const refresh=button('Refresh results',()=>search(offset));
+            bar.append(toggle,refresh,status);
+            results.append(bar);
+            function render() {
+                clearTimeout(verifyTimer);
+                toggle.disabled=false;
+                toggle.textContent=run.running?'Stop verification':'Verify all';
+                const state=run.running?'Running':run.done===run.total?'Complete':'Stopped';
+                const progress=run.started?state+' · '+run.done+' / '+run.total+' processed · '+run.broken+' broken. ':'';
+                status.textContent=progress+(run.error || (run.running?
+                    'Continues in the background. Refresh to see individual results.':
+                    'Checks unique URLs across all matching pages, one per minute.'));
+                for (const b of results.querySelectorAll('[data-single-check]')) b.disabled=!!run.running;
+                if (run.running) verifyTimer=setTimeout(()=>{
+                    if (!bar.isConnected) return;
+                    if (document.hidden) render();
+                    else update('verify_status');
+                },60000);
+            }
+            async function update(mode) {
+                clearTimeout(verifyTimer);
+                toggle.disabled=true;
+                try {
+                    const next=await call(mode==='verify_start'?{...args,mode}:{mode});
+                    if (!bar.isConnected) return;
+                    if (next.error && !next.started) throw new Error(next.error);
+                    if (mode!=='verify_status' || !next.running) return search(offset);
+                    run=next;
+                    render();
+                } catch (err) {
+                    render();
+                    status.textContent=err.message;
+                }
+            }
+            render();
+        }
         const inserted = new Set();
         async function search(offset=0, target='') {
+            clearTimeout(verifyTimer);
             const current=++generation;
             const group=scope?.value;
             const reverse=get('[name=reverse]')?.value || '';
@@ -217,6 +260,7 @@
                 const data=await call({...args,offset});
                 if (current!==generation) return;
                 results.replaceChildren();
+                if (args.audit==='missing') verification(args,offset,data.verification || {});
                 const list=el('ul','','grit-result-list');
                 results.append(list);
                 for (const row of data.rows) {
@@ -227,14 +271,16 @@
                         [row.label,row.date,row.author,row.status,row.cats,row.tags].filter(Boolean).join(' · ')));
                     if (row.status==='publish') actions.append(link('Open',row.url,true));
                     if (library) {
-                        for (const {href,dest} of row.missing || []) {
+                        for (const {href,dest,result} of row.missing || []) {
                             const line=el('p','');
-                            const check=button('Verify', async()=>{
+                            const check=button(result || 'Verify', async()=>{
                                 check.disabled=true;
                                 check.textContent='Checking…';
                                 try {check.textContent=await call({mode:'verify',url:href,dest});}
                                 catch(e) {check.textContent=e.message;check.disabled=false;}
                             });
+                            check.dataset.singleCheck='1';
+                            check.disabled=!!data.verification?.running;
                             line.append(link(href,href,true),check);
                             line.style.overflowWrap='anywhere';
                             line.firstChild.className='';

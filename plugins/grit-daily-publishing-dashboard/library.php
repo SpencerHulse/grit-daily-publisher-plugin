@@ -318,6 +318,12 @@ function library_panel(string $group='',int $pid=0): void {
     echo '<div data-results></div></details>';
 }
 
+add_action('grit_verify_tick',static function () {
+    require_once __DIR__.'/link-index.php';
+    require_once __DIR__.'/verify-queue.php';
+    verify_run('tick');
+});
+
 add_action('wp_ajax_grit_library',static function () {
     global $wpdb;
     check_ajax_referer('grit_library','nonce');
@@ -337,7 +343,14 @@ add_action('wp_ajax_grit_library',static function () {
         wp_send_json_success(['state'=>$state,'counts'=>$counts,'enabled'=>(bool)get_option('grit_library_enabled')]);
     }
     require_once __DIR__.'/link-index.php';
-    if (input('mode')==='verify') wp_send_json_success(link_verify(input('url')));
+    if (input('mode')==='verify') {
+        if (!empty(get_option('grit_verify_run',[])['running'])) wp_send_json_error('Verify all is running.');
+        wp_send_json_success(link_verify(input('url')));
+    }
+    if (in_array(input('mode'),['verify_status','verify_stop'],true)) {
+        require_once __DIR__.'/verify-queue.php';
+        wp_send_json_success(verify_run(input('mode')==='verify_stop'?'stop':'status'));
+    }
     $accounts = library_accounts();
     $sites = sites();
     if (!$accounts || !get_option('grit_library_schema')) wp_send_json_error('Start sync in Article Library first.');
@@ -352,7 +365,7 @@ add_action('wp_ajax_grit_library',static function () {
     if (in_array($audit,['orphan','missing'],true)) {
         if (!get_option('grit_link_schema')) wp_send_json_error('Waiting for link data from the next sync.');
         $where[]="status='publish'";
-        $where[]=link_filter($audit,$accounts);
+        if (input('mode')!=='verify_start') $where[]=link_filter($audit,$accounts);
     }
     $query = sanitize_text_field(input('keyword'));
     if ($links || $reverse) {
@@ -399,6 +412,10 @@ add_action('wp_ajax_grit_library',static function () {
     foreach (['author'=>'author','category'=>'cats','tag'=>'tags','keyword'=>'CONCAT_WS(" ",title,sample,tags,cats)'] as $key=>$col) {
         if (input($key)!=='') $where[] = $wpdb->prepare("$col LIKE %s",'%'.$wpdb->esc_like(input($key)).'%');
     }
+    if (input('mode')==='verify_start' && $audit==='missing') {
+        require_once __DIR__.'/verify-queue.php';
+        wp_send_json_success(verify_run('start',$where));
+    }
     $offset = min(10000000,absint(input('offset')));
     $columns = $links ? 'outlet,pid,title,url,author,cats,tags,status,stamp' : '*';
     $rows = $wpdb->get_results("SELECT $columns, $rank AS score FROM ".library_table().' WHERE '.implode(' AND ',$where)." ORDER BY $order LIMIT 21 OFFSET $offset",ARRAY_A);
@@ -425,7 +442,7 @@ add_action('wp_ajax_grit_library',static function () {
         if ($links) $row['base']=trailingslashit($sites[$accounts[$home]]['url']);
         $output[] = $row;
     }
-    wp_send_json_success(['rows'=>$output,'more'=>count($rows)>20]);
+    wp_send_json_success(['rows'=>$output,'more'=>count($rows)>20,'verification'=>$audit==='missing'?get_option('grit_verify_run',[]):[]]);
 });
 
 function library_scope_links(string $html,string $group): string {

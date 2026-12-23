@@ -25,7 +25,7 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
             if (in_array($tab,['submit','batch','paste','edit','library'],true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.25',true);
+                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.26',true);
                 wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
             }
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
@@ -815,6 +815,8 @@ function dispatch_queued_post(int $record, string $id, bool $controlled = false)
 
 register_deactivation_hook(PLUGIN_FILE, static function () {
     wp_clear_scheduled_hook('grit_library_tick');
+    wp_clear_scheduled_hook('grit_verify_tick');
+    delete_option('grit_verify_run');
     delete_option('grit_library_enabled');
     wp_clear_scheduled_hook('grit_housekeeping');
     wp_clear_scheduled_hook('grit_backfill');

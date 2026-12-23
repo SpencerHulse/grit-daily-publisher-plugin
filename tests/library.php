@@ -26,7 +26,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             remove_filter('wp_doing_ajax','__return_true');
             remove_filter('wp_die_ajax_handler',$stop);
         }
-        return $result['data']['rows'];
+        return $result['data']['rows'] ?? $result['data'];
     };
     try {
         $check(library_install(),'schema');
@@ -189,6 +189,50 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         } finally {
             remove_filter('pre_http_request',$head);
             delete_transient('grit_head_'.md5($gone));
+        }
+        $fixture[0]['links']=[$gone,'https://other.test/second'];
+        $fixture[1]['links']=[$gone];
+        $check(library_store($group,0,['next'=>0,'rows'=>$fixture]),'queue fixtures');
+        $start=['audit'=>'missing','mode'=>'verify_start','outlet'=>$group];
+        $requests=[];
+        $mock=static function($initial,$args,$url) use (&$requests,$check) {
+            $check($args['method']==='HEAD' && !$args['redirection'],'safe queue request');
+            $requests[]=$url;
+            return ['response'=>['code'=>404]];
+        };
+        add_filter('pre_http_request',$mock,10,3);
+        try {
+            $run=$ajax($start+['keyword'=>'absentfixture']);
+            $check($run['total']===0,'respect search filters');
+            $run=$ajax($start);
+            $check($run['total']===2 && !$requests && wp_next_scheduled('grit_verify_tick'),'deduplicate and defer');
+            $tick=static function() {
+                $run=get_option('grit_verify_run');
+                $run['next']=time()-1;
+                update_option('grit_verify_run',$run,false);
+                wp_clear_scheduled_hook('grit_verify_tick');
+                do_action('grit_verify_tick');
+                return get_option('grit_verify_run');
+            };
+            $run=$tick();
+            $check($run['done']===1 && count($requests)===1 && $run['next']>=time()+59,'single check');
+            do_action('grit_verify_tick');
+            $check(count($requests)===1 && $ajax($start)['done']===1,'cooldown and repeated start');
+            $run=$tick();
+            $check(!$run['running'] && $run['broken']===2 && count(array_unique($requests))===2,'completed scan');
+            $check(str_contains($ajax(['audit'=>'missing'])[0]['missing'][0]['result'],'404'),'show result');
+            $ajax($start);
+            $check(!$ajax(['mode'=>'verify_stop'])['running'] && !wp_next_scheduled('grit_verify_tick'),'stop queue');
+            $ajax($start);
+            foreach ($fixture as &$article) $article['links']=[];
+            unset($article);
+            library_store($group,0,['next'=>0,'rows'=>$fixture]);
+            $check($tick()['broken']===0 && count($requests)===2,'removed link skipped');
+        } finally {
+            remove_filter('pre_http_request',$mock);
+            wp_clear_scheduled_hook('grit_verify_tick');
+            delete_option('grit_verify_run');
+            foreach ($requests as $url) delete_transient('grit_head_'.md5($url));
         }
         $batch=[];
         for ($i=1;$i<=25;$i++) $batch[]=['id'=>$i]+$delta['rows'][0];

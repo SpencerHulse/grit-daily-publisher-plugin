@@ -91,5 +91,29 @@ with sync_playwright() as p:
     }''')
     page.get_by_text('Sync all',exact=True).click()
     assert page.evaluate('requests')==['one','all','','all']
+    page.set_content("""<div data-library><form><select name="audit"><option value="missing">Missing</option></select>
+        <input name="keyword" value="solar"><select name="state"></select></form><div data-results></div></div>""")
+    page.evaluate("""()=>{
+        window.run={};
+        window.fetch=async (_, {body})=>{
+            const params=Object.fromEntries(body);
+            if (params.mode==='verify_start') {
+                window.filters=params;
+                run={started:1,total:2,done:0,broken:0,running:true};
+            }
+            if (params.mode==='verify_stop') run.running=false;
+            return {json:async()=>({success:true,data:params.mode?run:{verification:run,
+                rows:[{title:'Story',button:'',missing:[{href:'https://fixture.test/gone',dest:'site'}]}]}})};
+        };
+    }""")
+    page.add_script_tag(path=script)
+    page.get_by_text('Verify all',exact=True).click()
+    page.get_by_text('Stop verification',exact=True).wait_for()
+    assert page.evaluate('filters.keyword')=='solar'
+    assert page.locator('[data-single-check]').is_disabled()
+    page.get_by_text('Refresh results',exact=True).click()
+    page.get_by_text('Stop verification',exact=True).click()
+    page.get_by_text('Verify all',exact=True).wait_for()
+    assert 'Stopped' in page.locator('[role=status]').inner_text()
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')

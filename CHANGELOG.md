@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.26
+
+- Add Verify all to Possible broken links with filtered background verification, one-minute spacing, progress, cancellation and saved results.
+
 ## 1.0.25
 
 - Rank link suggestions by context and anchor matches. Skip known links in reverse search.
