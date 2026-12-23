@@ -299,7 +299,7 @@ function library_screen(): void {
     <select name="outlet" aria-label="Outlet"><option value="">All outlets</option>'.$options.'</select>
     <select name="state" aria-label="Status"><option value="publish">Published</option><option value="">All statuses</option><option value="future">Scheduled</option><option value="pending">Pending</option><option value="draft">Draft</option></select>';
     if (!$reverse) echo '<select name="audit" aria-label="Link health"><option value="">All articles</option>
-        <option value="orphan">Orphans · no incoming internal links</option><option value="missing">Possible broken links</option></select>';
+        <option value="orphan">Orphans · no incoming internal links</option><option value="missing">Possible broken links</option><option value="broken">Confirmed broken links</option></select>';
     foreach (['author','category','tag','from','to'] as $key) {
         echo '<label>'.ucfirst($key).' <input size="12" type="'.(in_array($key,['from','to'])?'date':'text').'" name="'.$key.'"></label>';
     }
@@ -343,9 +343,10 @@ add_action('wp_ajax_grit_library',static function () {
         wp_send_json_success(['state'=>$state,'counts'=>$counts,'enabled'=>(bool)get_option('grit_library_enabled')]);
     }
     require_once __DIR__.'/link-index.php';
+    if (input('mode')==='repair') repair_indexed_link();
     if (input('mode')==='verify') {
         if (!empty(get_option('grit_verify_run',[])['running'])) wp_send_json_error('Verify all is running.');
-        wp_send_json_success(link_verify(input('url')));
+        wp_send_json_success(verify_single(input('url'),input('dest')));
     }
     if (in_array(input('mode'),['verify_status','verify_stop'],true)) {
         require_once __DIR__.'/verify-queue.php';
@@ -362,10 +363,10 @@ add_action('wp_ajax_grit_library',static function () {
     $reverse = library_key(input('reverse'));
     if (input('reverse') && !$reverse) wp_send_json_error('This target is no longer indexed.');
     $audit=(!$links && !$reverse) ? input('audit') : '';
-    if (in_array($audit,['orphan','missing'],true)) {
+    if (in_array($audit,['orphan','missing','broken'],true)) {
         if (!get_option('grit_link_schema')) wp_send_json_error('Waiting for link data from the next sync.');
         $where[]="status='publish'";
-        if (input('mode')!=='verify_start') $where[]=link_filter($audit,$accounts);
+        if ($audit!=='missing' || input('mode')!=='verify_start') $where[]=link_filter($audit,$accounts);
     }
     $query = sanitize_text_field(input('keyword'));
     if ($links || $reverse) {
@@ -421,7 +422,7 @@ add_action('wp_ajax_grit_library',static function () {
     $rows = $wpdb->get_results("SELECT $columns, $rank AS score FROM ".library_table().' WHERE '.implode(' AND ',$where)." ORDER BY $order LIMIT 21 OFFSET $offset",ARRAY_A);
     if ($wpdb->last_error) wp_send_json_error('The local search failed.');
     $output = [];
-    $missing=$audit==='missing'?link_missing($rows,$accounts):[];
+    $missing=in_array($audit,['missing','broken'],true)?link_missing($rows,$accounts,$audit==='broken'):[];
     foreach (array_slice($rows,0,20) as $row) {
         $account = $accounts[$row['outlet']];
         $id = (int)$row['pid'];

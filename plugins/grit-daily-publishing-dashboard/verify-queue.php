@@ -25,19 +25,18 @@ function verify_run(string $action,array $where=[]): array {
             wp_clear_scheduled_hook($hook);
         } elseif ($action==='start' && !$active) {
             if (!$where) return ['error'=>'Choose Possible broken links first.'];
-            $schema="CREATE TABLE IF NOT EXISTS $queue (
-                digest char(64) PRIMARY KEY, dest char(64) NOT NULL,
-                result varchar(80) NOT NULL DEFAULT '', KEY pending(result,digest)
-            ) ENGINE=InnoDB ".$wpdb->get_charset_collate();
-            if (false===$wpdb->query($schema) || false===$wpdb->query("DELETE FROM $queue")) {
+            // Keep completed checks outside the new filter. Drop stale and unfinished entries.
+            if (!verify_install() || false===$wpdb->query("DELETE q FROM $queue q WHERE q.result='' OR NOT EXISTS
+                (SELECT 1 FROM $edges e WHERE e.dest=q.dest AND e.digest=q.digest AND e.kind>0)")) {
                 return ['error'=>'Cannot prepare the verification queue.'];
             }
             $eligible="SELECT outlet,pid FROM $base WHERE ".implode(' AND ',$where);
             $total=$wpdb->query("INSERT INTO $queue (digest,dest)
                 SELECT DISTINCT e.digest,e.dest FROM $edges e
                 JOIN ($eligible) f ON f.outlet=e.src AND f.pid=e.article
-                WHERE ".verify_missing_sql(library_accounts()));
+                WHERE ".verify_missing_sql(library_accounts())." ON DUPLICATE KEY UPDATE result=''");
             if ($total===false) return ['error'=>'Unable to collect links. Try again.'];
+            $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $queue WHERE result=''");
             $run=['total'=>$total,'done'=>0,'broken'=>0,'running'=>$total>0,
                 'next'=>max(time()+1,$run['next'] ?? 0),'started'=>time()];
         } elseif ($action==='tick' && $active && time()>=$run['next']) {

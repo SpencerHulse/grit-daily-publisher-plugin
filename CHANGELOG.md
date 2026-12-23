@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.27
+
+- Filter confirmed broken links using saved 404 and 410 results from individual and bulk verification.
+- Preview, replace or remove matching links in one published article directly from the Library. Connector 0.8.86 checks the current article version before saving.
+
 ## 1.0.26
 
 - Add Verify all to Possible broken links with filtered background verification, one-minute spacing, progress, cancellation and saved results.

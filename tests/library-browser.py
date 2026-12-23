@@ -115,5 +115,31 @@ with sync_playwright() as p:
     page.get_by_text('Stop verification',exact=True).click()
     page.get_by_text('Verify all',exact=True).wait_for()
     assert 'Stopped' in page.locator('[role=status]').inner_text()
+    page.evaluate("""()=>{
+        document.querySelector('[name=audit]').add(new Option('Confirmed broken links','broken'));
+        window.fetch=async (_, {body})=>{
+            const params=Object.fromEntries(body);
+            window.operation=params;
+            const data=params.mode==='repair' ?
+                (params.operation==='preview'?{version:'abc',count:2,urls:[params.url]}:{indexed:true}) :
+                {rows:[{key:'article',title:'Story',button:'',missing:[{href:'https://fixture.test/gone',result:'Broken · HTTP 404'}]}]};
+            return {json:async()=>({success:true,data})};
+        };
+    }""")
+    page.select_option('[name=audit]','broken')
+    page.get_by_text('Remove link',exact=True).click()
+    page.get_by_text('Cancel',exact=True).click()
+    assert page.evaluate('operation.operation')=='preview'
+    page.get_by_text('Replace link',exact=True).click()
+    page.get_by_label('Replacement URL').fill('https://fixture.test/fixed')
+    page.get_by_text('Save replacement').click()
+    page.get_by_text('Link replaced',exact=True).wait_for()
+    assert page.evaluate('operation.version')=='abc'
+    assert page.evaluate('operation.replacement')=='https://fixture.test/fixed'
+    page.select_option('[name=audit]','broken')
+    page.get_by_text('Remove link',exact=True).click()
+    page.get_by_text('Confirm removal').click()
+    page.get_by_text('Link removed',exact=True).wait_for()
+    assert page.evaluate('operation.operation')=='remove'
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')

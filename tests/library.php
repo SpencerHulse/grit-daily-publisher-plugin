@@ -184,11 +184,47 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         };
         add_filter('pre_http_request',$head,10,3);
         try {
+            $check(str_contains($ajax(['mode'=>'verify','url'=>$gone,'dest'=>$other]),'404'),'individual verification');
             $check(link_verify('https://outside.test/')==='Unavailable','reject unconnected URL');
             $check(str_contains(link_verify($gone),'404') && str_contains(link_verify($gone),'404') && $heads===1,'cached verification');
         } finally {
             remove_filter('pre_http_request',$head);
             delete_transient('grit_head_'.md5($gone));
+        }
+        $check(count($ajax(['audit'=>'broken']))===1,'confirmed from single check');
+        $body='<!-- wp:paragraph --><p><a class="vendor" href="'.$gone.'"><em>Visit</em></a> and <a href="'.$gone.'#section">read</a> <a href="https://example.org/">other</a></p><!-- /wp:paragraph -->';
+        wp_update_post(['ID'=>$ids[0],'post_content'=>$body]);
+        $rest=static function($initial,$args,$url) {
+            parse_str(wp_parse_url($url,PHP_URL_QUERY),$params);
+            $req=new \WP_REST_Request('POST',$params['rest_route']);
+            $req->set_header('Content-Type','application/json');
+            $req->set_body($args['body']);
+            $response=rest_do_request($req);
+            return ['response'=>['code'=>$response->get_status()],'body'=>wp_json_encode($response->get_data()),'headers'=>[]];
+        };
+        add_filter('pre_http_request',$rest,10,3);
+        try {
+            $args=['mode'=>'repair','url'=>$gone,'key'=>$group.':'.$ids[0]];
+            $preview=$ajax($args+['operation'=>'preview']);
+            $check(($preview['count'] ?? 0)===2,'preview both occurrences '.wp_json_encode($preview));
+            wp_update_post(['ID'=>$ids[0],'post_content'=>$body.' changed']);
+            $error=$ajax($args+['operation'=>'remove','version'=>$preview['version']]);
+            $check(is_string($error) && str_contains($error,'changed') && get_post($ids[0])->post_content===$body.' changed','stale repair rejected');
+            $preview=$ajax($args+['operation'=>'preview']);
+            $replace=$args+['operation'=>'replace','version'=>$preview['version']];
+            $check(is_string($ajax($replace+['replacement'=>'javascript:alert(1)'])),'unsafe replacement');
+            $saved=$ajax($replace+['replacement'=>'https://example.org/new']);
+            $expected=str_replace([$gone.'#section',$gone],'https://example.org/new',$body).' changed';
+            $check(!empty($saved['indexed']) && get_post($ids[0])->post_content===$expected,'replace with formatting '.wp_json_encode($saved));
+            $check(!$ajax(['audit'=>'broken']),'replacement clears report');
+            wp_update_post(['ID'=>$ids[0],'post_content'=>$body]);
+            library_store($group,0,['next'=>0,'rows'=>$fixture]);
+            $preview=$ajax($args+['operation'=>'preview']);
+            $saved=$ajax($args+['operation'=>'remove','version'=>$preview['version']]);
+            $expected='<!-- wp:paragraph --><p><em>Visit</em> and read <a href="https://example.org/">other</a></p><!-- /wp:paragraph -->';
+            $check(!empty($saved['indexed']) && get_post($ids[0])->post_content===$expected,'unwrap without changing markup '.wp_json_encode($saved));
+        } finally {
+            remove_filter('pre_http_request',$rest);
         }
         $fixture[0]['links']=[$gone,'https://other.test/second'];
         $fixture[1]['links']=[$gone];
@@ -220,6 +256,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $check(count($requests)===1 && $ajax($start)['done']===1,'cooldown and repeated start');
             $run=$tick();
             $check(!$run['running'] && $run['broken']===2 && count(array_unique($requests))===2,'completed scan');
+            $check(count($ajax(['audit'=>'broken']))===2,'confirmed after bulk run');
             $check(str_contains($ajax(['audit'=>'missing'])[0]['missing'][0]['result'],'404'),'show result');
             $ajax($start);
             $check(!$ajax(['mode'=>'verify_stop'])['running'] && !wp_next_scheduled('grit_verify_tick'),'stop queue');

@@ -21,17 +21,11 @@ function link_install(): bool {
     return true;
 }
 
+$addressFile=__DIR__.'/link-address.php';
+if (!function_exists('GritDailyLink\link_address')) require_once is_readable($addressFile)?$addressFile:dirname(__DIR__).'/shared/link-address.php';
+
 function link_address(string $href,string $base): string {
-    $href=trim($href);
-    if (!$href || $href[0]==='#' || strlen($href)>2048 || preg_match('~^(?!https?:)[a-z][a-z0-9+.-]*:~i',$href)) return '';
-    $url=wp_parse_url(\WP_Http::make_absolute_url($href,$base));
-    if (empty($url['host']) || isset($url['user']) || isset($url['pass'])) return '';
-    $path=rtrim($url['path'] ?? '','/');
-    if (preg_match('~/(wp-admin|wp-json|wp-content|wp-login\.php)(/|$)~i',$path)) return '';
-    // Keep plain WordPress permalinks, discard fragments and tracking parameters.
-    if (preg_match('/(?:^|&)p=(\d+)(?:&|$)/',$url['query'] ?? '',$m)) $path.='/?p='.$m[1];
-    if (!$path) return '';
-    return 'https://'.strtolower($url['host']).(isset($url['port'])?':'.$url['port']:'').$path;
+    return \GritDailyLink\link_address($href,$base);
 }
 
 function link_store(string $group,int $before,array $page,bool $delta,array $ids): bool {
@@ -89,6 +83,11 @@ function link_filter(string $mode,array $accounts): string {
     $table=link_table();
     $base=library_table();
     $source="e.src=$base.outlet AND e.article=$base.pid";
+    if ($mode==='broken') {
+        if (!verification_available()) return '0=1';
+        return "EXISTS (SELECT 1 FROM $table e JOIN {$base}_verify q ON q.digest=e.digest
+            WHERE $source AND q.result IN ('Broken · HTTP 404','Broken · HTTP 410') AND ".verify_missing_sql($accounts).')';
+    }
     if ($mode==='missing') {
         return "EXISTS (SELECT 1 FROM $table e WHERE $source AND ".verify_missing_sql($accounts).')';
     }
@@ -96,22 +95,60 @@ function link_filter(string $mode,array $accounts): string {
         (SELECT 1 FROM $table i WHERE i.dest=e.dest AND i.digest=e.digest AND i.kind=1))";
 }
 
-function link_missing(array $rows,array $accounts): array {
+function link_missing(array $rows,array $accounts,bool $broken=false): array {
     global $wpdb;
     if (!$rows) return [];
     $table=link_table();
     $keys=[];
     foreach ($rows as $r) $keys[]=$wpdb->prepare('(%s,%d)',$r['outlet'],$r['pid']);
     $missing=[];
-    $hasRun=get_option('grit_verify_run',[]);
+    $hasRun=verification_available();
     $join=$hasRun?' LEFT JOIN '.library_table().'_verify q ON q.digest=e.digest ':'';
     $result=$hasRun?'q.result':"''";
     $sql="SELECT e.src,e.article,e.href,e.dest,$result AS result FROM $table e $join
         WHERE (e.src,e.article) IN (".implode(',',$keys).") AND ".verify_missing_sql($accounts);
+    if ($broken) {
+        if (!$hasRun) return [];
+        $sql.=" AND q.result IN ('Broken · HTTP 404','Broken · HTTP 410')";
+    }
     foreach ($wpdb->get_results($sql) as $row) {
         $missing[$row->src.':'.$row->article][]=['href'=>$row->href,'dest'=>$row->dest,'result'=>$row->result];
     }
     return $missing;
+}
+
+function verification_available(): bool {
+    return get_option('grit_verify_schema') || get_option('grit_verify_run');
+}
+
+function verify_install(): bool {
+    global $wpdb;
+    if (get_option('grit_verify_schema')) return true;
+    $queue=library_table().'_verify';
+    $schema="CREATE TABLE IF NOT EXISTS $queue (
+        digest char(64) PRIMARY KEY, dest char(64) NOT NULL,
+        result varchar(80) NOT NULL DEFAULT '', KEY pending(result,digest)
+    ) ENGINE=InnoDB ".$wpdb->get_charset_collate();
+    if (false===$wpdb->query($schema)) return false;
+    update_option('grit_verify_schema','1',false);
+    return true;
+}
+
+function verify_single(string $url,string $dest): string {
+    global $wpdb;
+    $lock='grit-verify-'.md5(library_table());
+    if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))) return 'Check in progress';
+    try {
+        if (!empty(get_option('grit_verify_run',[])['running'])) return 'Verify all is running';
+        $result=link_verify($url,$dest);
+        if ($result==='Unavailable') return $result;
+        $queue=library_table().'_verify';
+        if (!verify_install() || false===$wpdb->replace($queue,['digest'=>hash('sha256',$url),'dest'=>$dest,'result'=>$result]))
+            return 'Could not save the verification result';
+        return $result;
+    } finally {
+        $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
+    }
 }
 
 // Only a deliberate admin click can make a request. Never forward credentials.
@@ -189,4 +226,32 @@ function link_preflight(array $rows): array {
         }
     }
     return array_unique(array_merge($warnings,array_values($urls)));
+}
+
+function repair_indexed_link(): void {
+    $key=input('key');
+    $row=library_key($key);
+    $accounts=library_accounts();
+    $href=input('url');
+    if (!$row || $row['status']!=='publish' || !in_array($href,array_column(link_missing([$row],$accounts,true)[$key] ?? [],'href'),true))
+        wp_send_json_error('This link is no longer confirmed broken. Refresh results.');
+    $site=sites()[$accounts[$row['outlet']]];
+    $result=request($site,'repair-link/'.$row['pid'],[
+        'operation'=>input('operation'),'version'=>input('version'),'url'=>$href,'replacement'=>trim(input('replacement')),
+    ]);
+    if (is_wp_error($result)) {
+        wp_send_json_error(match($result->get_error_code()) {
+            'grit_link_invalid'=>'Enter a different, valid HTTP or HTTPS URL.',
+            'grit_link_markup'=>'The link is missing or has incomplete markup. Check the live article.',
+            'grit_link_save'=>'The saved content could not be verified. Check the live article.',
+            'grit_remote_changed'=>'The article changed. Preview the link again.',
+            'rest_no_route'=>'Update the article outlet to Connector 0.8.86 to repair links here.',
+            default=>$result->get_error_message(),
+        });
+    }
+    if (input('operation')==='preview') wp_send_json_success($result);
+    if ((int)($result['id'] ?? 0)!==(int)$row['pid'] || !is_array($result['links'] ?? null))
+        wp_send_json_error('Could not confirm the edit. Check the live article.');
+    $indexed=link_store($row['outlet'],0,['rows'=>[$result]],true,[0,(int)$row['pid']]);
+    wp_send_json_success(['count'=>$result['count'],'indexed'=>$indexed]);
 }

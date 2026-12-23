@@ -131,6 +131,50 @@
         }
     }
 
+    function repairControls(row,href,line) {
+        const box=el('div','','grit-publication-actions');
+        const note=el('small','');
+        note.setAttribute('role','status');
+        const request=(operation,params={})=>call({mode:'repair',operation,url:href,key:row.key,...params});
+        async function preview(operation) {
+            box.replaceChildren();
+            note.textContent='Checking the live article…';
+            try {
+                const data=await request('preview');
+                const replace=operation==='replace';
+                note.textContent='This article only · '+data.count+' occurrence(s) · '+data.urls.join(' · ')+
+                    (replace?'':' · Text and formatting will stay.');
+                const field=el('input','');
+                field.type='url';
+                field.placeholder='https://…';
+                field.setAttribute('aria-label','Replacement URL');
+                if (replace) box.append(field);
+                const save=button(replace?'Save replacement':'Confirm removal',async()=>{
+                    if (replace && (!/^https?:\/\//i.test(field.value.trim()) || !field.checkValidity())) {
+                        note.textContent='Enter a valid HTTP or HTTPS URL.';
+                        field.focus();
+                        return;
+                    }
+                    box.replaceChildren();
+                    note.textContent='Saving…';
+                    try {
+                        const saved=await request(operation,{version:data.version,replacement:field.value.trim()});
+                        line.replaceChildren(el('strong',replace?'Link replaced':'Link removed'),
+                            el('small',saved.indexed?'Saved on the outlet.':'Saved. Index will refresh at sync.'));
+                    } catch(e) {reset(e.message);}
+                });
+                box.append(save,button('Cancel',()=>reset()));
+                if (replace) field.focus();
+            } catch(e) {reset(e.message);}
+        }
+        function reset(message='') {
+            note.textContent=message;
+            box.replaceChildren(button('Replace link',()=>preview('replace')),button('Remove link',()=>preview('remove')));
+        }
+        reset();
+        line.append(note,box);
+    }
+
     // Operate on a single text node. Never replace text inside existing links or media.
     function parse(html) {
         const template=document.createElement('template');
@@ -260,6 +304,7 @@
                 const data=await call({...args,offset});
                 if (current!==generation) return;
                 results.replaceChildren();
+                if (args.audit==='broken') results.append(el('p','Only verified 404 and 410 responses appear here. Run Verify all under Possible broken links to check more URLs.'));
                 if (args.audit==='missing') verification(args,offset,data.verification || {});
                 const list=el('ul','','grit-result-list');
                 results.append(list);
@@ -272,7 +317,15 @@
                     if (row.status==='publish') actions.append(link('Open',row.url,true));
                     if (library) {
                         for (const {href,dest,result} of row.missing || []) {
-                            const line=el('p','');
+                            const line=el('div','');
+                            if (args.audit==='broken') {
+                                line.style.overflowWrap='anywhere';
+                                line.append(link(href,href,true),el('strong',' '+result));
+                                line.firstChild.className='';
+                                repairControls(row,href,line);
+                                main.append(line);
+                                continue;
+                            }
                             const check=button(result || 'Verify', async()=>{
                                 check.disabled=true;
                                 check.textContent='Checking…';
