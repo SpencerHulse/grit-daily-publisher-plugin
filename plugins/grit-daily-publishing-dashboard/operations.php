@@ -28,6 +28,9 @@ function index_delivery(int $record, string $account, array $job, bool $history 
     $card = compact_job(publication_job($job));
     if (!$history && empty($card['origin'])) $card['origin'] = single_value($record,'_grit_google_document') ?: '';
     $card['scheduled_at'] = $card['scheduled_at'] ?? (!empty($job['post']['date_gmt']) ? strtotime($job['post']['date_gmt'] . ' UTC') : 0);
+    if (in_array($card['state'] ?? '',['Queued','Waiting'],true)) {
+        $card['queue_since']=($old['state'] ?? '')===$card['state'] ? ($old['queue_since'] ?? time()) : time();
+    }
     if ($old === $card) return;
     update_post_meta($record, $key, wp_slash($card));
     if (!$history) return;
@@ -131,21 +134,110 @@ function ops_url(string $tab): string {
     return admin_url('admin.php?page=' . PAGE . '&tab=' . $tab);
 }
 
+// Overview never probes an outlet. Reuse the compact delivery pass and
+// the existing sync, account and Connector caches.
+function publishing_health(array $deliveries,array $sites): void {
+    global $wpdb;
+    $accounts=library_accounts();
+    $progress=get_option('grit_library_progress',[])['sites'] ?? [];
+    $enabled=get_option('grit_library_enabled');
+    $indexed=[];
+    if ($accounts && get_option('grit_library_schema')) {
+        $indexed=get_transient('grit_schedule_health');
+        if (!is_array($indexed)) {
+            $indexed=$wpdb->get_results($wpdb->prepare("SELECT outlet,COUNT(*) AS scheduled,
+            SUM(stamp>0 AND stamp<%d) AS late FROM ".library_table()."
+            WHERE status='future' GROUP BY outlet",time()-900),OBJECT_K);
+            if (!$wpdb->last_error) set_transient('grit_schedule_health',$indexed,5*MINUTE_IN_SECONDS);
+        }
+    }
+    $keys=['grit_latest_connector_version'];
+    foreach ($accounts as $group=>$id) $keys[]='grit_connector_version_'.$group;
+    foreach ($sites as $id=>$site) $keys[]='grit_health_'.$id;
+    if (!wp_using_ext_object_cache()) {
+        $names=[];
+        foreach ($keys as $key) {
+            $names[]='_transient_'.$key;
+            $names[]='_transient_timeout_'.$key;
+        }
+        wp_prime_option_caches($names);
+    }
+    $latest=connector_version(get_transient('grit_latest_connector_version'));
+    if (!$latest || version_compare($latest,'0.8.88','<')) $latest='0.8.88';
+    $checks=[];
+    foreach ($sites as $id=>$site) {
+        $checks[site_group($site['url'])][$id]=get_transient('grit_health_'.$id) ?: 'Unchecked';
+    }
+    echo '<section class="grit-panel"><h2>Publishing health</h2>
+        <p>Account checks are manual. Schedules use the last sync, cached for five minutes. Confirm posts still listed as scheduled 15 minutes past their date. Long waits can include paused batches.</p>
+        <div class="grit-publication-actions"><button class="button" type="button" data-check-sites>Check all accounts</button>
+        <a class="button" href="'.esc_url(ops_url('settings')).'">Manage connectors</a>
+        <a class="button" href="'.esc_url(ops_url('publications')).'">Review deliveries</a></div>';
+    foreach (['verify'=>'Link verification','repair'=>'Link changes'] as $type=>$label) {
+        $run=get_option('grit_'.$type.'_run',[]);
+        if (empty($run['running'])) continue;
+        $stalled=!wp_next_scheduled('grit_'.$type.'_tick') || ($run['next'] ?? time())<time()-900;
+        echo '<p>'.esc_html($label.' · '.$run['done'].' / '.$run['total'].($stalled?' · Check WP-Cron':' · Running')).'</p>';
+    }
+    echo '<div class="grit-health-grid grit-outlet-table"><table><thead><tr>
+        <th>Outlet / account</th><th>Connector</th><th>Last library sync · ET</th><th>Scheduled</th><th>Past due</th><th>Queued</th><th>Waiting 30m+</th><th>Issues</th>
+        </tr></thead><tbody>';
+    uasort($accounts,static fn($a,$b)=>strnatcasecmp($sites[$a]['label'],$sites[$b]['label']));
+    foreach ($accounts as $group=>$account) {
+        $p=$progress[$group] ?? [];
+        $checked=$p['checked'] ?? 0;
+        $version=connector_version_cache($group);
+        $outdated=$version && version_compare($version,$latest,'<');
+        $sync=!$enabled?'Paused':(!empty($p['error'])?$p['error']:
+            (empty($p['complete'])?'Indexing':(($p['due'] ?? time())<time()-1800?'Sync overdue':'Synced')));
+        $row=$deliveries[$group] ?? [];
+        $late=(int)($indexed[$group]->late ?? 0);
+        $alert=$outdated || $late || !empty($row['slow']) || !empty($row['issues']) || !empty($p['error']) || $sync==='Sync overdue';
+        foreach ($checks[$group] as $text)
+            if ($text!=='Unchecked' && !str_starts_with($text,'Connected')) $alert=true;
+        echo '<tr class="'.($alert?'grit-attention':'').'"><th scope="row">'.esc_html($sites[$account]['label']);
+        foreach ($checks[$group] as $id=>$text) {
+            printf('<small>%s · <span role="status" data-health="%s">%s</span></small>',
+                esc_html($sites[$id]['user']),esc_attr($id),esc_html($text));
+        }
+        echo '</th><td>'.esc_html($version ?: 'Unknown').($outdated?'<small>Update available</small>':'').'</td>';
+        echo '<td><a href="'.esc_url(library_url()).'">'.esc_html($checked?wp_date('M j, g:i a',$checked,eastern_zone()):'No sync yet').'</a><small>'.esc_html($sync).'</small></td>';
+        $known=$checked || isset($indexed[$group]);
+        echo '<td>'.($known?(int)($indexed[$group]->scheduled ?? 0):'—').'</td><td>';
+        if ($late) echo '<a href="'.esc_url(library_url(['outlet'=>$group,'audit'=>'overdue'])).'">'.$late.'</a>';
+        else echo $known?'0':'—';
+        printf('</td><td>%d</td><td>%d</td><td>%d</td></tr>',$row['queue'] ?? 0,$row['slow'] ?? 0,$row['issues'] ?? 0);
+    }
+    echo '</tbody></table></div></section>';
+}
+
 function overview_screen(): void {
     global $wpdb;
     $zone = new \DateTimeZone('America/New_York');
     $today = wp_date('Y-m-d', null, $zone);
     $counts = ['Published today'=>0, 'Scheduled'=>0, 'In queue'=>0, 'Need attention'=>0];
-    $upcoming = $issues = $live = [];
+    $upcoming = $issues = $live = $deliveries = [];
+    $sites=sites();
+    $accountGroups=array_map(static fn($site)=>site_group($site['url']),$sites);
     foreach (delivery_cards() as [$record, $account, $job]) {
         $state = $job['state'] ?? '';
         $remote = $job['remote_status'] ?? '';
         $title = ($job['post']['title'] ?? '') . ' · ' . ($job['label'] ?? '');
-        if (failed_delivery($job) || !empty($job['status_error']) || !empty($job['publication_error'])) {
+        $group=$accountGroups[$account] ?? '';
+        $queued=in_array($state,['Queued','Waiting'],true);
+        $slow=$queued && ($job['queue_since'] ?? time())<time()-1800;
+        $late=$remote==='future' && !empty($job['scheduled_at']) && $job['scheduled_at']<time()-900;
+        if ($queued) {
+            ++$counts['In queue'];
+            $deliveries[$group]['queue']=1+($deliveries[$group]['queue'] ?? 0);
+            if ($slow) $deliveries[$group]['slow']=1+($deliveries[$group]['slow'] ?? 0);
+        }
+        if ($slow || $late || failed_delivery($job) || !empty($job['status_error']) || !empty($job['publication_error'])) {
+            $deliveries[$group]['issues']=1+($deliveries[$group]['issues'] ?? 0);
+            $title.= $slow?' · Waiting over 30 minutes':($late?' · Past due, confirm status':' · Check delivery');
             ++$counts['Need attention'];
             $issues[] = [$title, revision_url($record, $account)];
-        } elseif ($state === 'Waiting' || $state === 'Queued') ++$counts['In queue'];
-        elseif ($remote === 'future') {
+        } elseif ($remote === 'future') {
             ++$counts['Scheduled'];
             $upcoming[] = [$job['scheduled_at'], $title, revision_url($record, $account)];
         } elseif ($remote === 'publish' && !empty($job['published_at']) && wp_date('Y-m-d', $job['published_at'], $zone) === $today) {
@@ -159,7 +251,9 @@ function overview_screen(): void {
     if (!get_option('grit_index_ready')) echo '<p>Indexing earlier deliveries in the background. Counts may be incomplete.</p>';
     echo '<div class="grit-metrics">';
     foreach ($counts as $label => $count) printf('<div><strong>%d</strong>%s</div>', $count, esc_html($label));
-    echo '</div><div class="grit-ops-grid">';
+    echo '</div>';
+    publishing_health($deliveries,$sites);
+    echo '<div class="grit-ops-grid">';
     foreach (['Today on the web'=>$live,'Coming up'=>$upcoming] as $heading=>$list) {
         echo '<section class="grit-panel"><h2>' . esc_html($heading) . '</h2>';
         if (!$list) echo '<p>No placements here yet.</p>';
@@ -184,13 +278,7 @@ function overview_screen(): void {
     ];
     echo '<section class="grit-panel"><h2>System health</h2>';
     foreach ($health as $name=>$text) printf('<p><strong>%s</strong> · %s</p>', esc_html($name), esc_html($text));
-    echo '<button class="button" type="button" data-check-sites>Check all accounts</button><div class="grit-health">';
-    foreach (sites() as $id=>$site) {
-        $cached = get_transient('grit_health_' . $id);
-        printf('<div><strong>%s · %s</strong><br><span role="status" data-health="%s">%s</span></div>',
-            esc_html($site['label']), esc_html($site['user']), esc_attr($id), esc_html($cached ?: 'Unchecked'));
-    }
-    echo '</div></section><section class="grit-panel"><h2>Publishing activity</h2>';
+    echo '</section><section class="grit-panel"><h2>Publishing activity</h2>';
     $page = max(1, absint($_GET['activity'] ?? 1));
     $events = $wpdb->get_col($wpdb->prepare("SELECT meta_value FROM {$wpdb->postmeta} WHERE meta_key='_grit_event' ORDER BY meta_id DESC LIMIT 21 OFFSET %d", 20*($page-1)));
     foreach (array_slice($events,0,20) as $value) {
@@ -229,7 +317,10 @@ add_action('wp_ajax_grit_health', static function () {
             $text .= ' · v' . $version;
         }
     }
-    $text .= ' · ' . wp_date('M j g:i a T');
+    $successKey='grit_contact_'.$id;
+    if (!is_wp_error($result)) set_transient($successKey,time(),MONTH_IN_SECONDS);
+    elseif ($success=get_transient($successKey)) $text.=' · Last successful check '.wp_date('M j g:i a T',$success,eastern_zone());
+    $text .= ' · Checked ' . wp_date('M j g:i a T',time(),eastern_zone());
     set_transient('grit_health_' . $id, $text, DAY_IN_SECONDS);
     wp_send_json_success($text);
 });

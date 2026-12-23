@@ -1585,3 +1585,18 @@
 .grit-dashboard .grit-health-count[data-zero] { color: var(--grit-muted); background: transparent; font-weight: 400 }
 .grit-dashboard .grit-health-count:is(:hover,:focus-visible) { outline: 2px solid currentColor; text-decoration: underline }
 .grit-dashboard [data-library] > form { scroll-margin-top: 60px }
+
+.grit-dashboard .grit-outlet-table { max-height: 530px; margin-top: 14px }
+.grit-dashboard .grit-outlet-table table { min-width: 990px }
+.grit-dashboard .grit-outlet-table tbody tr:first-child:not(:hover) > * { background: var(--grit-surface) }
+.grit-dashboard .grit-outlet-table small { display:block; font-weight:400; max-width:260px; margin-top:4px }
+.grit-dashboard .grit-outlet-table th:first-child { width: 260px }
+.grit-dashboard .grit-outlet-table tr.grit-attention th { box-shadow: inset 3px 0 #db830b }
+.grit-dashboard .grit-outlet-table td { padding: 12px 10px }
+.grit-dashboard .grit-fresh-counts {display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+.grit-dashboard .grit-fresh-counts button {
+    color:var(--grit-muted);background:var(--grit-surface);padding:14px;text-align:left;
+    border:1px solid var(--grit-rule);border-radius:10px;cursor:pointer;font:inherit;
+}
+.grit-dashboard .grit-fresh-counts button:is(:hover,:focus-visible) {border-color:var(--grit-accent);background:#eef3ff}
+.grit-dashboard .grit-fresh-counts strong {display:block;font-size:22px;color:var(--grit-accent)}

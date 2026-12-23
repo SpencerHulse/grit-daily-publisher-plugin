@@ -9,17 +9,24 @@ function library_table(): string {
 
 function library_install(): bool {
     global $wpdb;
-    if (get_option('grit_library_schema') === '1') return true;
-    $table = library_table();
+    $table=library_table();
+    $schema=get_option('grit_library_schema');
+    if ($schema==='2') return true;
+    if ($schema==='1') {
+        if (!$wpdb->get_var("SHOW COLUMNS FROM $table LIKE 'modified'") &&
+            false===$wpdb->query("ALTER TABLE $table ADD modified bigint NOT NULL DEFAULT 0")) return false;
+        update_option('grit_library_schema','2',false);
+        return true;
+    }
     $sql = "CREATE TABLE IF NOT EXISTS $table (
         outlet char(64) NOT NULL, pid bigint unsigned NOT NULL, title text NOT NULL,
         url text NOT NULL, author text NOT NULL, cats text NOT NULL, tags text NOT NULL,
         sample text NOT NULL, status varchar(15) NOT NULL, stamp bigint NOT NULL,
-        blocked tinyint DEFAULT 0, PRIMARY KEY (outlet,pid), KEY recent (stamp),
+        modified bigint NOT NULL DEFAULT 0, blocked tinyint DEFAULT 0, PRIMARY KEY (outlet,pid), KEY recent (stamp),
         FULLTEXT KEY topics (title,cats,tags), FULLTEXT KEY story (sample)
     ) ENGINE=InnoDB " . $wpdb->get_charset_collate();
     if ($wpdb->query($sql) === false) return false;
-    update_option('grit_library_schema','1',false);
+    update_option('grit_library_schema','2',false);
     return true;
 }
 
@@ -35,6 +42,7 @@ function library_store(string $group, int $before, array $page, bool $delta=fals
     $next = $page['next'] ?? null;
     if (!is_int($next) || $next < 0 || ($before && $next >= $before) || !is_array($page['rows'] ?? null)) return false;
     if ($delta !== ($page['delta'] ?? false)) return false;
+    if ($page['rows'] && !library_install()) return false;
     $ids = [0];
     $values = [];
     foreach ($page['rows'] as $r) {
@@ -44,13 +52,14 @@ function library_store(string $group, int $before, array $page, bool $delta=fals
         $ids[] = $pid;
         $fields = array_map('sanitize_text_field',[$r['title'],$r['author'],$r['cats'],$r['tags'],$r['sample']]);
         $args = array_merge([$group,$pid,esc_url_raw($r['url'],['http','https']),$r['status'],strtotime($r['stamp'].' UTC') ?: 0],$fields);
-        $values[] = $wpdb->prepare('(%s,%d,%s,%s,%d,%s,%s,%s,%s,%s)', $args);
+        $args[]=max(0,strtotime(($r['modified'] ?? '0000-00-00 00:00:00').' UTC') ?: 0);
+        $values[] = $wpdb->prepare('(%s,%d,%s,%s,%d,%s,%s,%s,%s,%s,%d)', $args);
     }
     require_once __DIR__.'/link-index.php';
     if (!link_store($group,$before,$page,$delta,$ids)) return false;
-    if ($values && false === $wpdb->query("INSERT INTO $table (outlet,pid,url,status,stamp,title,author,cats,tags,sample)
+    if ($values && false === $wpdb->query("INSERT INTO $table (outlet,pid,url,status,stamp,title,author,cats,tags,sample,modified)
         VALUES ".implode(',',$values)." ON DUPLICATE KEY UPDATE url=VALUES(url),status=VALUES(status),
-        stamp=VALUES(stamp),title=VALUES(title),author=VALUES(author),cats=VALUES(cats),tags=VALUES(tags),sample=VALUES(sample)")) return false;
+        modified=IF(VALUES(modified)>0,VALUES(modified),modified),stamp=VALUES(stamp),title=VALUES(title),author=VALUES(author),cats=VALUES(cats),tags=VALUES(tags),sample=VALUES(sample)")) return false;
     if ($delta) {
         $removed = array_diff(array_map('absint',(array)($page['removed'] ?? [])),$ids);
         return !$removed || false !== $wpdb->query($wpdb->prepare("DELETE FROM $table WHERE outlet=%s AND pid IN (".implode(',',$removed).')',$group));
@@ -262,33 +271,69 @@ function library_edit_url(string $account,int $id,string $target=''): string {
         'list_status'=>'library','target'=>$target],admin_url('admin-post.php')),'grit_open_pending_'.$account.'_'.$id);
 }
 
-function library_screen(): void {
+function freshness_cutoff(int $months): int {
+    $now=new \DateTimeImmutable('now',eastern_zone());
+    $month=$now->modify('first day of this month')->modify("-$months months");
+    return $month->setDate((int)$month->format('Y'),(int)$month->format('m'),min((int)$now->format('d'),(int)$month->format('t')))->getTimestamp();
+}
+
+function freshness_summary(array $groups): void {
+    global $wpdb;
+    if (get_option('grit_library_schema')!=='2') return;
+    $key='grit_freshness_'.md5(implode(',',array_keys($groups)));
+    $counts=get_transient($key);
+    $months=[6,12,24,36];
+    if (!$counts) {
+        $columns=['SUM(modified=0) AS unknown_dates'];
+        foreach ($months as $age) $columns[]='SUM(modified>0 AND modified<='.freshness_cutoff($age).') AS age'.$age;
+        $active="'".implode("','",array_keys($groups))."'";
+        $counts=$wpdb->get_row('SELECT '.implode(',',$columns).' FROM '.library_table()." WHERE status='publish' AND outlet IN ($active)",ARRAY_A);
+        if (!$counts) return;
+        set_transient($key,$counts,5*MINUTE_IN_SECONDS);
+    }
+    echo '<p>All outlets · Published articles · Cumulative totals, cached for five minutes</p><div class="grit-fresh-counts">';
+    foreach ($months as $age) printf('<button type="button" data-age="%d"><strong>%s</strong>%d+ months</button>',
+        $age,esc_html(number_format_i18n((int)$counts['age'.$age])),$age);
+    printf('<button type="button" data-age="unknown"><strong>%s</strong>Date unavailable</button></div>',
+        esc_html(number_format_i18n((int)$counts['unknown_dates'])));
+}
+
+function library_screen(string $tab='library'): void {
     global $wpdb;
     $sites = sites();
     $groups = library_accounts();
-    echo '<section class="grit-panel"><h2>Article library</h2><p>Initial indexing continues with WP-Cron. After each outlet finishes, changes sync every 15 minutes locally and every 2 hours elsewhere, with a weekly archive check.</p>';
-    $on = get_option('grit_library_enabled');
-    library_button($on?'pause':'start',$on?'Pause sync':'Start sync');
-    if ($on) echo ' <button type="button" class="button" data-sync-all>Sync all</button>';
-    if (!$groups || !get_option('grit_library_schema')) { echo '</section>'; return; }
+    $heading=['seo'=>'SEO · Link health','freshness'=>'Content freshness'][$tab] ?? 'Article library';
+    echo '<section class="grit-panel"><h2>'.esc_html($heading).'</h2>';
+    $on=get_option('grit_library_enabled');
+    if ($tab==='library') {
+        echo '<p>Initial indexing continues with WP-Cron. After each outlet finishes, changes sync every 15 minutes locally and every 2 hours elsewhere, with a weekly archive check.</p>';
+        library_button($on?'pause':'start',$on?'Pause sync':'Start sync');
+        if ($on) echo ' <button type="button" class="button" data-sync-all>Sync all</button>';
+    } else {
+        echo '<p>Local index · '.($on?'Sync enabled':'Sync paused').' · <a href="'.esc_url(library_url()).'">Manage library sync</a></p>';
+    }
+    if (!$groups || !get_option('grit_library_schema')) { echo '<p>Connect an outlet and start library sync to populate reports.</p></section>'; return; }
     $options = '';
     foreach ($groups as $group=>$account) {
         $options .= '<option value="'.$group.'">'.esc_html($sites[$account]['label']).'</option>';
     }
-    echo '<details class="grit-index"><summary>Outlet progress · <span data-index-summary></span></summary>
-        <p>Totals include published, scheduled, pending and draft posts. Password-protected posts are excluded. Totals are cached for one hour and may lag behind changes.</p>
-        <ul data-index-rows></ul></details>';
-    $counts = $wpdb->get_results('SELECT outlet,COUNT(*) AS n FROM '.library_table().' GROUP BY outlet',OBJECT_K);
-    $initial = [];
-    foreach ($groups as $group=>$account) {
-        $initial[$group] = ['local'=>library_local($group),'label'=>$sites[$account]['label'],'count'=>(int)($counts[$group]->n ?? 0)];
+    if ($tab==='library') {
+        echo '<details class="grit-index"><summary>Outlet progress · <span data-index-summary></span></summary>
+            <p>Totals include published, scheduled, pending and draft posts. Password-protected posts are excluded. Totals are cached for one hour and may lag behind changes.</p>
+            <ul data-index-rows></ul></details>';
+        $counts = $wpdb->get_results('SELECT outlet,COUNT(*) AS n FROM '.library_table().' GROUP BY outlet',OBJECT_K);
+        $initial = [];
+        foreach ($groups as $group=>$account) {
+            $initial[$group] = ['local'=>library_local($group),'label'=>$sites[$account]['label'],'count'=>(int)($counts[$group]->n ?? 0)];
+        }
+        $state = get_option('grit_library_progress',[]);
+        echo '<div data-index-start="'.esc_attr(wp_json_encode(['outlets'=>$initial,'state'=>$state])).'"></div>';
+        if ($on) echo '<small data-sync role="status"></small>';
     }
-    $state = get_option('grit_library_progress',[]);
-    echo '<div data-index-start="'.esc_attr(wp_json_encode(['outlets'=>$initial,'state'=>$state])).'"></div>';
-    if ($on) echo '<small data-sync role="status"></small>';
     $reverse = library_key(sanitize_text_field($_GET['reverse'] ?? ''));
-    echo '<div data-library><details class="grit-destination-options" data-link-history><summary>Link history and undo</summary><div></div></details>';
-    if (!$reverse) echo '<details class="grit-link-health" data-link-health open>
+    echo '<div data-library>';
+    if ($tab!=='freshness') echo '<details class="grit-destination-options" data-link-history><summary>Link history and undo</summary><div></div></details>';
+    if (!$reverse && $tab!=='freshness') echo '<details class="grit-link-health" data-link-health'.($tab==='seo'?' open':'').'>
         <summary>Link health by outlet</summary>
         <div class="grit-publication-actions"><span role="status"></span>
         <button class="button" type="button" data-health-refresh>Refresh counts</button></div>
@@ -305,15 +350,29 @@ function library_screen(): void {
         <button type="button" class="button button-primary" data-approve>Queue selected links</button><span role="status"></span></div>
         <input type="hidden" name="reverse" data-url="'.esc_attr($reverse['url']).'" value="'.esc_attr($reverse['outlet'].':'.$reverse['pid']).'">';
     }
-    echo '<form class="grit-publication-actions"><input type="search" name="keyword" placeholder="Search titles and text" aria-label="Keyword">
+    $initialGroup=sanitize_key($_GET['outlet'] ?? '');
+    $initialAudit=sanitize_key($_GET['audit'] ?? '');
+    if ($tab==='seo') {
+        echo '<div class="grit-publication-actions">';
+        foreach (['missing'=>'Verify links','broken'=>'Broken links','redirect'=>'Redirects','orphan'=>'Orphans','opportunity'=>'Linking opportunities'] as $filter=>$label)
+            printf('<button type="button" class="button" data-seo-filter="%s">%s</button> ',esc_attr($filter),esc_html($label));
+        echo '</div>';
+    }
+    if ($tab==='freshness') freshness_summary($groups);
+    if ($tab==='freshness') echo '<p>Published articles by last WordPress modification, oldest first. Dates arrive during regular sync with Connector 0.8.88. Unknown dates are excluded from age ranges. From and To filter publication dates.</p>';
+    echo '<form class="grit-publication-actions" data-initial-group="'.esc_attr($initialGroup).'" data-initial-audit="'.esc_attr($initialAudit).'"><input type="search" name="keyword"  placeholder="Search titles and text" aria-label="Keyword">
     <select name="outlet" aria-label="Outlet"><option value="">All outlets</option>'.$options.'</select>
     <select name="state" aria-label="Status"><option value="publish">Published</option><option value="">All statuses</option><option value="future">Scheduled</option><option value="pending">Pending</option><option value="draft">Draft</option></select>';
-    if (!$reverse) echo '<select name="audit" aria-label="Link health"><option value="">All articles</option>
-        <option value="orphan">Orphans · no incoming internal links</option><option value="missing">Possible broken links</option><option value="broken">Confirmed broken links</option><option value="redirect">Redirects</option><option value="opportunity">Linking opportunities</option></select>';
+    if ($tab==='freshness') {
+        echo '<label>Last updated <select name="age"><option value="6">6+ months ago</option><option value="12">12+ months ago</option><option value="24">24+ months ago</option><option value="36">36+ months ago</option><option value="unknown">Date unavailable</option></select></label>';
+    } elseif (!$reverse) echo '<select name="audit"  aria-label="Link health"><option value="">All articles</option>
+        <option value="orphan">Orphans · no incoming internal links</option><option value="missing">Possible broken links</option><option value="broken">Confirmed broken links</option><option value="redirect">Redirects</option><option value="opportunity">Linking opportunities</option><option value="overdue">Past due · check status</option></select>';
     foreach (['author','category','tag','from','to'] as $key) {
         echo '<label>'.ucfirst($key).' <input size="12" type="'.(in_array($key,['from','to'])?'date':'text').'" name="'.$key.'"></label>';
     }
-    echo '<button class="button button-primary">Search</button></form><p class="description">Link health covers published articles scanned with Connector 0.8.85 or later. Results are provisional until the next full pass. Pages and redirects can be missing from the index. Verify sends one HEAD request and caches the result for an hour.</p><div data-results></div></div></section>';
+    echo '<button class="button button-primary">Search</button></form>';
+    if ($tab!=='freshness') echo '<p class="description">Link health covers published articles scanned with Connector 0.8.85 or later. Results are provisional until the next full pass. Pages and redirects can be missing from the index. Verify sends one HEAD request and caches the result for an hour.</p>';
+    echo '<div data-results></div></div></section>';
 }
 
 function library_panel(string $group='',int $pid=0): void {
@@ -395,6 +454,14 @@ add_action('wp_ajax_grit_library',static function () {
     $reverse = library_key(input('reverse'));
     if (input('reverse') && !$reverse) wp_send_json_error('This target is no longer indexed.');
     $audit=(!$links && !$reverse) ? input('audit') : '';
+    $age=input('age');
+    if (!$links && !$reverse && in_array($age,['6','12','24','36','unknown'],true)) {
+        if (get_option('grit_library_schema')!=='2') wp_send_json_error('Waiting for updated article dates from the next sync.');
+        $where[]="status='publish'";
+        $where[]=$age==='unknown'?'modified=0':'modified>0 AND modified<='.freshness_cutoff((int)$age);
+        $order='modified ASC,stamp ASC,outlet,pid';
+    }
+    if ($audit==='overdue') $where[]="status='future' AND stamp>0 AND stamp<".(time()-900);
     if (in_array($audit,['orphan','missing','broken','redirect','opportunity'],true)) {
         if (!get_option('grit_link_schema')) wp_send_json_error('Waiting for link data from the next sync.');
         $where[]="status='publish'";
@@ -462,6 +529,7 @@ add_action('wp_ajax_grit_library',static function () {
         $key = $row['outlet'].':'.$id;
         $row['label'] = $sites[$account]['label'];
         $row['date'] = wp_date('M j, Y',$row['stamp'],eastern_zone());
+        if ($age) $row['updated']=!empty($row['modified'])?wp_date('M j, Y',$row['modified'],eastern_zone()):'Unknown';
         $row['key'] = $key;
         if (isset($missing[$key])) $row['missing']=$missing[$key];
         if ($reverse) $row['topic']=$reverse['title'].' '.$reverse['tags'];

@@ -34,7 +34,7 @@ function verify_run(string $action,array $where=[]): array {
             $total=$wpdb->query("INSERT INTO $queue (digest,dest)
                 SELECT DISTINCT e.digest,e.dest FROM $edges e
                 JOIN ($eligible) f ON f.outlet=e.src AND f.pid=e.article
-                WHERE ".verify_missing_sql(library_accounts())." ON DUPLICATE KEY UPDATE result=''");
+                WHERE ".verify_missing_sql(library_accounts())." ON DUPLICATE KEY UPDATE result='',location=NULL");
             if ($total===false) return ['error'=>'Unable to collect links. Try again.'];
             $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $queue WHERE result=''");
             $run=['total'=>$total,'done'=>0,'broken'=>0,'running'=>$total>0,
@@ -54,9 +54,10 @@ function verify_run(string $action,array $where=[]): array {
                         WHERE e.dest=%s AND e.digest=%s AND e.src IN ($sources) AND ".
                         verify_missing_sql($accounts).' LIMIT 1',$item->dest,$item->digest));
                 }
-                $result=$url ? link_verify($url,$item->dest) : 'Skipped';
+                $location='';
+                $result=$url ? link_verify($url,$item->dest,$location) : 'Skipped';
                 $run['next']=time()+60;
-                if (1!==$wpdb->update($queue,['result'=>$result],['digest'=>$item->digest])) {
+                if (!verify_install() || 1!==$wpdb->update($queue,['result'=>$result,'location'=>$location],['digest'=>$item->digest])) {
                     $run['running']=false;
                     $run['error']='Cannot save results. Start verification again.';
                 } else {

@@ -5,7 +5,7 @@ require_once __DIR__.'/link-history.php';
 
 // Match across outlets and pages, independently of the current search.
 // The review token binds the action to exactly these article IDs and accounts.
-function repair_review(string $href): array {
+function repair_review(string $href,string $kind='broken'): array {
     global $wpdb;
     $accounts=library_accounts();
     if (!$accounts || !verification_available() || !$href) return [];
@@ -15,7 +15,7 @@ function repair_review(string $href): array {
     $sql="SELECT DISTINCT s.outlet,s.pid,s.title FROM $edges e
         JOIN $base s ON s.outlet=e.src AND s.pid=e.article
         JOIN {$base}_verify q ON q.digest=e.digest
-        WHERE q.result IN ('Broken · HTTP 404','Broken · HTTP 410')
+        WHERE ".verification_condition($kind)."
         AND e.src IN ($sources) AND s.status='publish' AND e.digest=%s AND e.href=%s
         AND ".verify_missing_sql($accounts)." ORDER BY s.outlet,s.pid";
     $sites=sites();
@@ -32,7 +32,7 @@ function repair_one(array $target,array $run): string {
     $row=library_key($target['key']);
     $site=sites()[$target['account']] ?? null;
     if (!$row || !$site || site_group($site['url'])!==$row['outlet'] || $row['status']!=='publish' ||
-        !in_array($run['url'],array_column(link_missing([$row],library_accounts(),'broken')[$target['key']] ?? [],'href'),true))
+        !in_array($run['url'],array_column(link_missing([$row],library_accounts(),$run['kind'] ?? 'broken')[$target['key']] ?? [],'href'),true))
         return 'No longer confirmed or connected. Skipped.';
     $route='link-change/'.$row['pid'];
     $preview=request($site,$route,['operation'=>'preview','url'=>$run['url']],timeout:10);
@@ -65,6 +65,8 @@ function repair_queue(string $mode): array {
             if (!empty($run['running'])) return ['error'=>'Another bulk repair is already running.'];
             if (!history_ready()) return ['error'=>'Link history unavailable.'];
             $op=input('operation');
+            $kind=input('kind')==='redirect'?'redirect':'broken';
+            if ($kind==='redirect' && $op==='remove') return ['error'=>'Choose a replacement URL.'];
             if ($mode==='review' && in_array($op,['insert','undo'],true)) return ['error'=>'Review the article list.'];
             if ($op==='insert') {
                 $destination=library_key(input('destination'));
@@ -80,9 +82,9 @@ function repair_queue(string $mode): array {
                 $new='';
             } else {
                 $href=input('url');
-                $targets=repair_review($href);
-                if (!$targets) return ['error'=>'No matching confirmed links remain. Refresh the results.'];
-                $token=wp_hash(wp_json_encode([get_current_user_id(),$href,$targets]));
+                $targets=repair_review($href,$kind);
+                if (!$targets) return ['error'=>'No matching verified links remain. Refresh the results.'];
+                $token=wp_hash(wp_json_encode([get_current_user_id(),$kind,$href,$targets]));
                 if ($mode==='review') return ['token'=>$token,'articles'=>array_column($targets,'label')];
                 if (!hash_equals($token,input('token'))) return ['error'=>'The matches changed. Review the list again.'];
                 $new=$op==='remove'?'':trim(input('replacement'));
@@ -93,7 +95,7 @@ function repair_queue(string $mode): array {
             }
             update_option('grit_repair_targets',$targets,false);
             if (get_option('grit_repair_targets')!==$targets) return ['error'=>'Unable to store the article list.'];
-            $run=['id'=>wp_generate_uuid4(),'actor'=>get_current_user_id(),'running'=>true,'operation'=>$op,
+            $run=['kind'=>$kind,'id'=>wp_generate_uuid4(),'actor'=>get_current_user_id(),'running'=>true,'operation'=>$op,
                 'replacement'=>$new,'url'=>$href,'total'=>count($targets),
                 'next'=>max(time()+1,$run['next'] ?? 0),'done'=>0,'issues'=>[]];
             if ($op==='insert') $run+=['destination'=>input('destination'),'limit'=>max(1,min(10,absint(input('limit'))))];

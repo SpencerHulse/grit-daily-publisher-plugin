@@ -166,14 +166,15 @@ function link_missing(array $rows,array $accounts,string $filter='missing'): arr
     $hasRun=verification_available();
     $join=$hasRun?' LEFT JOIN '.library_table().'_verify q ON q.digest=e.digest ':'';
     $result=$hasRun?'q.result':"''";
-    $sql="SELECT e.src,e.article,e.href,e.dest,$result AS result FROM $table e $join
+    $location=$hasRun && get_option('grit_verify_schema')==='2'?'q.location':"''";
+    $sql="SELECT e.src,e.article,e.href,e.dest,$location AS location,$result AS result FROM $table e $join
         WHERE (e.src,e.article) IN (".implode(',',$keys).") AND ".verify_missing_sql($accounts);
     if ($filter!=='missing') {
         if (!$hasRun) return [];
         $sql.=' AND '.verification_condition($filter);
     }
     foreach ($wpdb->get_results($sql) as $row) {
-        $missing[$row->src.':'.$row->article][]=['href'=>$row->href,'dest'=>$row->dest,'result'=>$row->result];
+        $missing[$row->src.':'.$row->article][]=['href'=>$row->href,'dest'=>$row->dest,'result'=>$row->result,'location'=>$row->location];
     }
     return $missing;
 }
@@ -184,14 +185,16 @@ function verification_available(): bool {
 
 function verify_install(): bool {
     global $wpdb;
-    if (get_option('grit_verify_schema')) return true;
+    if (get_option('grit_verify_schema')==='2') return true;
     $queue=library_table().'_verify';
     $schema="CREATE TABLE IF NOT EXISTS $queue (
         digest char(64) PRIMARY KEY, dest char(64) NOT NULL,
-        result varchar(80) NOT NULL DEFAULT '', KEY pending(result,digest)
+        location text NULL, result varchar(80) NOT NULL DEFAULT '', KEY pending(result,digest)
     ) ENGINE=InnoDB ".$wpdb->get_charset_collate();
     if (false===$wpdb->query($schema)) return false;
-    update_option('grit_verify_schema','1',false);
+    if (!$wpdb->get_var("SHOW COLUMNS FROM $queue LIKE 'location'") &&
+        false===$wpdb->query("ALTER TABLE $queue ADD location text NULL")) return false;
+    update_option('grit_verify_schema','2',false);
     return true;
 }
 
@@ -201,10 +204,11 @@ function verify_single(string $url,string $dest): string {
     if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))) return 'Check in progress';
     try {
         if (!empty(get_option('grit_verify_run',[])['running'])) return 'Verify all is running';
-        $result=link_verify($url,$dest);
+        $location='';
+        $result=link_verify($url,$dest,$location);
         if ($result==='Unavailable') return $result;
         $queue=library_table().'_verify';
-        if (!verify_install() || false===$wpdb->replace($queue,['digest'=>hash('sha256',$url),'dest'=>$dest,'result'=>$result]))
+        if (!verify_install() || false===$wpdb->replace($queue,['digest'=>hash('sha256',$url),'dest'=>$dest,'result'=>$result,'location'=>$location]))
             return 'Could not save the verification result';
         return $result;
     } finally {
@@ -213,7 +217,17 @@ function verify_single(string $url,string $dest): string {
 }
 
 // Only a deliberate admin click can make a request. Never forward credentials.
-function link_verify(string $url,?string $dest=null): string {
+function redirect_location(string $url,$header): string {
+    if (!is_string($header) || !trim($header) || strlen($header)>2048 ||
+        preg_match('/[\x00-\x1f\x7f]/',$header) || str_contains($header,'\\')) return '';
+    $target=\WP_Http::make_absolute_url(trim($header),$url);
+    if (!is_string($target) || !preg_match('~^https?://~i',$target) ||
+        !filter_var($target,FILTER_VALIDATE_URL) || wp_parse_url($target,PHP_URL_USER)!==null) return '';
+    return $target;
+}
+
+function link_verify(string $url,?string $dest=null,?string &$location=null): string {
+    $location='';
     global $wpdb;
     $allowed=false;
     foreach (sites() as $site) {
@@ -223,7 +237,12 @@ function link_verify(string $url,?string $dest=null): string {
         'SELECT 1 FROM '.link_table().' WHERE dest=%s AND digest=%s AND href=%s AND kind>0 LIMIT 1',
         $dest ?? input('dest'),hash('sha256',$url),$url))) return 'Unavailable';
     $key='grit_head_'.md5($url);
-    if ($cached=get_transient($key)) return $cached;
+    $cached=get_transient($key);
+    if (is_array($cached)) {
+        $location=$cached['location'];
+        return $cached['label'];
+    }
+    if (is_string($cached) && !str_starts_with($cached,'Redirect')) return $cached;
     $response=wp_safe_remote_head($url,['timeout'=>4,'redirection'=>0,'cookies'=>[]]);
     $code=(int)wp_remote_retrieve_response_code($response);
     $label=match(true) {
@@ -233,7 +252,8 @@ function link_verify(string $url,?string $dest=null): string {
         default=>'Unconfirmed',
     };
     $label.=$code?' · HTTP '.$code:'';
-    set_transient($key,$label,HOUR_IN_SECONDS);
+    if (str_starts_with($label,'Redirect')) $location=redirect_location($url,wp_remote_retrieve_header($response,'location'));
+    set_transient($key,compact('label','location'),HOUR_IN_SECONDS);
     return $label;
 }
 
@@ -294,8 +314,10 @@ function repair_indexed_link(): void {
     $row=library_key($key);
     $accounts=library_accounts();
     $href=input('url');
-    if (!$row || $row['status']!=='publish' || !in_array($href,array_column(link_missing([$row],$accounts,'broken')[$key] ?? [],'href'),true))
-        wp_send_json_error('This link is no longer confirmed broken. Refresh results.');
+    $kind=input('kind')==='redirect'?'redirect':'broken';
+    if ($kind==='redirect' && input('operation')==='remove') wp_send_json_error('Choose a replacement URL.');
+    if (!$row || $row['status']!=='publish' || !in_array($href,array_column(link_missing([$row],$accounts,$kind)[$key] ?? [],'href'),true))
+        wp_send_json_error('The verification result changed. Refresh results.');
     $site=sites()[$accounts[$row['outlet']]];
     require_once __DIR__.'/link-history.php';
     if (!history_ready()) wp_send_json_error('Link history unavailable.');

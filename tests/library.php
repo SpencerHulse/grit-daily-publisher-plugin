@@ -42,6 +42,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         $result=rest_do_request(new \WP_REST_Request('GET','/grit-daily/v1/library'));
         $page=$result->get_data();
         $check($result->get_status()===200 && count($page['rows'])<=25,'route');
+        $check(!empty($page['rows'][0]['modified']),'connector supplies modification date');
         $count = (int)$wpdb->get_var("SELECT COUNT(*) FROM $wpdb->posts WHERE post_type='post' AND post_status IN ('publish','future','pending','draft') AND post_password=''");
         $check($page['total']===$count && (int)get_transient('grit_library_total')===$count,'archive total');
         $check(!in_array($ids[2],array_column($page['rows'],'id')),'password leak');
@@ -164,7 +165,16 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $fixture[]=['id'=>$ids[$i],'title'=>'Solar battery technology','slug'=>$slug,'url'=>"https://fixture.test/$slug/",
                 'stamp'=>gmdate('Y-m-d H:i:s',$now-100+$i),'links'=>$i?[]:$urls]+$delta['rows'][0];
         }
+        $fixture[0]['modified']=gmdate('Y-m-d H:i:s',time()-800*DAY_IN_SECONDS);
+        $fixture[1]['modified']=gmdate('Y-m-d H:i:s',time()-250*DAY_IN_SECONDS);
         $check(library_store($group,0,['next'=>0,'rows'=>$fixture]),'index graph');
+        foreach ([6=>2,12=>1,24=>1,36=>0] as $age=>$expected)
+            $check(count($ajax(['age'=>(string)$age,'outlet'=>$group]))===$expected,'modified date filter '.$age);
+        $wpdb->update($table,['status'=>'future','stamp'=>time()-1800,'modified'=>0],['outlet'=>$group,'pid'=>$ids[0]]);
+        $check(count($ajax(['audit'=>'overdue','outlet'=>$group]))===1,'late schedule');
+        $wpdb->update($table,['status'=>'publish'],['outlet'=>$group,'pid'=>$ids[0]]);
+        $check(count($ajax(['age'=>'unknown']))===1,'unknown date');
+        library_store($group,0,['next'=>0,'rows'=>$fixture]);
         $check(array_column($ajax(['audit'=>'orphan']),'pid')==[$ids[0]],'orphan filter');
         $missing=$ajax(['audit'=>'missing']);
         $check(count($missing)===1 && array_column($missing[0]['missing'],'href')===['https://other.test/gone'],'missing link');
@@ -284,6 +294,32 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             wp_update_post(['ID'=>$ids[1],'post_content'=>$expected]);
             $ajax($undo+['change'=>$entry['id']]);
             $check(!$advance()['issues'] && get_post($ids[1])->post_content===$body,'single removal undo');
+            $restore();
+            $redirectMock=static function($response,$args,$url) use ($gone,$check) {
+                $check($url===$gone && $args['method']==='HEAD' && !$args['redirection'],'no redirect follow');
+                return ['response'=>['code'=>301],'headers'=>['location'=>'/destination']];
+            };
+            delete_transient('grit_head_'.md5($gone));
+            add_filter('pre_http_request',$redirectMock,5,3);
+            remove_filter('pre_http_request',$rest);
+            try {
+                $check(str_contains($ajax(['mode'=>'verify','url'=>$gone,'dest'=>$other]),'301'),'verify redirect');
+            } finally {
+                remove_filter('pre_http_request',$redirectMock,5);
+                add_filter('pre_http_request',$rest,10,3);
+                delete_transient('grit_head_'.md5($gone));
+            }
+            $redirects=$ajax(['audit'=>'redirect']);
+            $check(count($redirects)===2 && $redirects[0]['missing'][0]['location']==='https://other.test/destination','relative redirect');
+            $check(!redirect_location($gone,'javascript:alert(1)') && !redirect_location($gone,'https://user:pass@example.org'), 'unsafe redirect');
+            $red=$bulk+['kind'=>'redirect'];
+            $token=$ajax($red+['step'=>'review'])['token'];
+            $job=$ajax($red+['step'=>'start','operation'=>'replace','token'=>$token,'replacement'=>'https://other.test/destination']);
+            $advance();
+            $check(!$advance()['issues'] && !$ajax(['audit'=>'redirect']) && str_contains(get_post($ids[0])->post_content,'other.test/destination'),'redirect repairs');
+            $ajax($undo+['batch'=>$job['id']]);
+            $advance();
+            $check(!$advance()['issues'] && get_post($ids[0])->post_content===$body,'undo redirects');
             $restore();
             $source='<h2>Solar battery</h2><p>See <a href="https://other.test/">Solar battery</a> and Solar battery technology.</p>';
             $candidates=$fixture;

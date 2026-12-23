@@ -248,5 +248,33 @@ with sync_playwright() as p:
     assert page.evaluate('refreshed')=='1'
     page.set_viewport_size({'width':375,'height':800})
     assert page.evaluate('document.documentElement.scrollWidth<=375')
+    page.set_content("""<div data-library><button data-age="24">24+ months</button><form>
+        <select name="state"><option value="publish">Published</option></select>
+        <select name="age"><option value="6">6</option><option value="24">24</option></select>
+        </form><div data-results></div></div>""")
+    page.evaluate("""()=>{
+        window.fetch=async(_,{body})=>{
+            window.lastQuery=Object.fromEntries(body);
+            const row={title:'Story',date:'Sep 1',updated:'Nov 15',button:'',key:'id',
+                missing:[{href:'https://fixture.test/old',location:'https://fixture.test/current',result:'Redirect · HTTP 301'}]};
+            const data=lastQuery.mode==='repair'?{count:1,urls:['old'],version:'abc'}:{rows:[row]};
+            return {json:async()=>({success:true,data})};
+        };
+    }""")
+    page.add_script_tag(path=script)
+    page.locator('[data-age]').click()
+    assert page.evaluate('lastQuery.age')=='24'
+    assert 'Updated Nov 15' in page.locator('[data-results]').inner_text()
+    page.set_content("""<div data-library><button data-seo-filter="redirect">Redirects</button>
+        <form data-initial-audit="overdue" data-initial-group="one"><select name="state"></select>
+        <select name="outlet"><option value="">All</option><option value="one">One</option></select>
+        <select name="audit"><option value="overdue">Late</option><option value="redirect">Redirects</option></select>
+        </form><div data-results></div></div>""")
+    page.add_script_tag(path=script)
+    assert page.evaluate("lastQuery.audit==='overdue' && lastQuery.outlet==='one'")
+    page.locator('[data-seo-filter]').click()
+    page.get_by_text('Replace link',exact=True).click()
+    assert page.get_by_label('Replacement URL').input_value()=='https://fixture.test/current'
+    assert page.evaluate('lastQuery.kind')=='redirect'
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')

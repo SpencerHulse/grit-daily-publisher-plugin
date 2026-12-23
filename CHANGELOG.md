@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.31
+
+- Group dashboard navigation into Overview, Publishing, Content Library, SEO and Administration.
+- Show cached outlet health, past-due schedules, long waits, delivery issues and Connector versions.
+- Report freshness over 6, 12, 24 and 36 months using the modification timestamp supplied by Connector 0.8.88 during normal sync.
+- Capture redirect destinations during existing verification. Support individual and paced bulk replacement with undo. Migrate local library and verification tables to schema 2.
+
 ## 1.0.30
 
 - Add clickable link health counts by outlet and across the network in Article Library. Include redirect and linking opportunity filters and refreshable local totals.

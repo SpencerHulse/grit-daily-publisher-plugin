@@ -17,15 +17,15 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.30');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.31');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '1.0.13', true);
         }
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
-            if (in_array($tab,['submit','batch','paste','edit','library'],true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.30',true);
+            if (in_array($tab,['submit','batch','paste','edit','library','seo','freshness'],true) && current_user_can(CAPABILITY)) {
+                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.31',true);
                 wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
             }
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
@@ -233,7 +233,7 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['overview' => 'Overview', 'submit' => 'Submit Article(s)', 'campaigns' => 'Campaigns', 'library'=>'Article Library', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
+    $tabs = ['overview' => 'Publishing health','freshness'=>'Content freshness','seo'=>'Link health', 'submit' => 'Submit Article(s)', 'campaigns' => 'Campaigns', 'library'=>'Article Library', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
     $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste', 'manage-post'], true)) ? $requested_tab : 'submit';
@@ -241,12 +241,24 @@ function screen(): void {
     delete_transient('grit_notice_' . get_current_user_id());
     $active = ['paste' => 'submit', 'edit' => 'open'][$tab] ?? $tab;
     echo '<div class="wrap grit-dashboard"><header class="grit-masthead"><h1><span>Grit Daily</span> Publishing Dashboard</h1></header>';
+    $groups=['Overview'=>['overview'],'Publishing'=>['submit','campaigns','publications','calendar'],
+        'Content Library'=>['library','drafts','pending','open','freshness'],'SEO'=>['seo'],
+        'Administration'=>['authors','settings']];
+    if ($active==='manage-post') $active='publications';
     echo '<nav class="grit-nav" aria-label="Publishing dashboard">';
-    foreach ($tabs as $id => $title) {
-        printf('<a href="%s"%s>%s</a>', esc_url(admin_url('admin.php?page=' . PAGE . '&tab=' . $id)),
-            $active === $id ? ' aria-current="page"' : '', esc_html($title));
+    $current=[];
+    foreach ($groups as $name=>$items) {
+        $selected=in_array($active,$items,true);
+        if ($selected) $current=$items;
+        printf('<a href="%s"%s>%s</a>',esc_url(ops_url($items[0])),$selected?' aria-current="page"':'',esc_html($name));
     }
     echo '</nav>';
+    if (count($current)>1) {
+        echo '<nav class="grit-settings-nav" aria-label="Section pages">';
+        foreach ($current as $item) printf('<a href="%s"%s>%s</a>',esc_url(ops_url($item)),
+            $active===$item?' aria-current="page"':'',esc_html($tabs[$item]));
+        echo '</nav>';
+    }
     if ($notice) {
         echo '<div class="notice notice-info"><p>' . esc_html($notice) . '</p></div>';
     }
@@ -260,8 +272,8 @@ function screen(): void {
         authors_screen();
     } elseif ($tab === 'pending') {
         pending_articles_screen();
-    } elseif ($tab === 'library') {
-        library_screen();
+    } elseif (in_array($tab,['library','freshness','seo'],true)) {
+        library_screen($tab);
     } elseif ($tab === 'drafts') {
         pending_articles_screen('draft');
     } elseif ($tab === 'manage-post') {

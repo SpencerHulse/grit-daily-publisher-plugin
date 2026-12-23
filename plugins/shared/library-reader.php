@@ -68,7 +68,7 @@ function read_page(int $before, int $since, $user, int $after=0, string $generat
             $p = get_post($id);
             if (!$p || $p->post_password !== '' || !user_can($user,'edit_post',$id)) continue;
             $rows[] = ['id'=>$id,'title'=>$p->post_title,'url'=>get_permalink($p),'status'=>$p->post_status,
-                'author'=>get_the_author_meta('display_name',$p->post_author),'stamp'=>$p->post_date_gmt,
+                'author'=>get_the_author_meta('display_name',$p->post_author),'stamp'=>$p->post_date_gmt,'modified'=>$p->post_modified_gmt,
                 'slug'=>$p->post_name,'links'=>$p->post_status==='publish'?article_links($p->post_content):[],
                 'sample'=>wp_html_excerpt(wp_strip_all_tags(substr($p->post_content,0,32000),true),6000),
                 'cats'=>implode(', ', $names[$id]['category_names']), 'tags'=>implode(', ', $names[$id]['tag_names'])];

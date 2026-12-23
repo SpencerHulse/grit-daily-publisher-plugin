@@ -275,20 +275,21 @@
         setTimeout(poll,60000);
     }
 
-    function bulkControls(line,url,refresh) {
+    function bulkControls(line,url,refresh,kind='broken',location='') {
         const panel=el('div','');
         line.append(panel);
         function reset() {
             const review=button('Fix across articles',async()=>{
                 review.disabled=true;
                 try {
-                    const {articles,token}=await bulkRepair('review',{url});
+                    const {articles,token}=await bulkRepair('review',{url,kind});
                     const list=el('ul','');
                     list.style.cssText='max-height:180px;overflow:auto';
                     for (const title of articles) list.append(el('li',title));
                     const field=el('input','');
                     field.type='url';
                     field.placeholder='https://…';
+                    field.value=location;
                     field.setAttribute('aria-label','New URL for all articles');
                     const note=el('small','All matching occurrences, including tracking and fragment variants. Removing keeps the text. One article per minute.');
                     note.setAttribute('role','status');
@@ -305,14 +306,16 @@
                         const controls=[...actions.querySelectorAll('button,input')];
                         controls.forEach(b=>b.disabled=true);
                         try {
-                            await bulkRepair('start',{url,token,operation,replacement});
+                            await bulkRepair('start',{url,kind,token,operation,replacement});
                             refresh();
                         } catch(err) {
                             controls.forEach(b=>b.disabled=false);
                             note.textContent=err.message;
                         }
                     }
-                    actions.append(field,button('Replace all',()=>start('replace')),button('Remove all',()=>start('remove')),button('Cancel',reset));
+                    actions.append(field,button('Replace all',()=>start('replace')));
+                    if (kind==='broken') actions.append(button('Remove all',()=>start('remove')));
+                    actions.append(button('Cancel',reset));
                     panel.replaceChildren(el('strong',articles.length+' matching articles across all outlets, regardless of filters'),list,note,actions);
                 } catch(err) {review.disabled=false;panel.append(el('small',err.message));}
             });
@@ -386,14 +389,15 @@
             finally {refresh.disabled=false;}
         }
         refresh.onclick=()=>load(true);
-        load(false);
+        if (box.open) load(false);
+        else box.addEventListener('toggle',()=>load(false),{once:true});
     }
 
-    function repairControls(row,href,line) {
+    function repairControls(row,href,line,kind='broken',location='') {
         const box=el('div','','grit-publication-actions');
         const note=el('small','');
         note.setAttribute('role','status');
-        const request=(operation,params={})=>call({mode:'repair',operation,url:href,key:row.key,...params});
+        const request=(operation,params={})=>call({mode:'repair',operation,kind,url:href,key:row.key,...params});
         async function preview(operation) {
             box.replaceChildren();
             note.textContent='Checking the live article…';
@@ -405,6 +409,7 @@
                 const field=el('input','');
                 field.type='url';
                 field.placeholder='https://…';
+                field.value=location;
                 field.setAttribute('aria-label','Replacement URL');
                 if (replace) box.append(field);
                 const save=button(replace?'Save replacement':'Confirm removal',async()=>{
@@ -427,7 +432,8 @@
         }
         function reset(message='') {
             note.textContent=message;
-            box.replaceChildren(button('Replace link',()=>preview('replace')),button('Remove link',()=>preview('remove')));
+            box.replaceChildren(button('Replace link',()=>preview('replace')));
+            if (kind==='broken') box.append(button('Remove link',()=>preview('remove')));
         }
         reset();
         line.append(note,box);
@@ -563,13 +569,14 @@
                 const data=await call({...args,offset});
                 if (current!==generation) return;
                 results.replaceChildren();
-                if (library && (args.audit==='broken' || reverse || data.repair?.operation==='undo' || data.repair?.running))
+                if (library && (args.audit==='broken' || args.audit==='redirect' || reverse || data.repair?.operation==='undo' || data.repair?.running))
                     repairProgress(results,data.repair,()=>{
                         const history=get('[data-link-history]');
                         if (history?.open) showHistory(history,search);
                         search(offset);
                     });
-                if (args.audit==='redirect') results.append(el('p','These links returned a redirect. Open a URL to review its destination.'));
+                if (args.audit==='overdue') results.append(el('p','Still scheduled in the last index. Confirm the live status before taking action.'));
+                if (args.audit==='redirect') results.append(el('p','Review the reported next hop before replacing. Further redirects are not followed.'));
                 if (args.audit==='opportunity') results.append(el('p','Each article has one incoming internal link. Choose Find incoming links to review other possible placements.'));
                 if (args.audit==='broken') results.append(el('p','Only verified 404 and 410 responses appear here. Run Verify all under Possible broken links to check more URLs.'));
                 if (args.audit==='missing') verification(args,offset,data.verification || {});
@@ -580,17 +587,22 @@
                     const main=el('div','','grit-result-main');
                     const actions=el('div','','grit-publication-actions');
                     main.append(el('strong',row.title || 'Untitled'),el('small',
-                        [row.label,row.date,row.author,row.status,row.cats,row.tags].filter(Boolean).join(' · ')));
+                        [row.label,row.updated?'Updated '+row.updated+' · Published '+row.date:row.date,row.author,row.status,row.cats,row.tags].filter(Boolean).join(' · ')));
                     if (row.status==='publish') actions.append(link('Open',row.url,true));
                     if (library) {
-                        for (const {href,dest,result} of row.missing || []) {
+                        for (const {href,dest,result,location=''} of row.missing || []) {
                             const line=el('div','');
-                            if (args.audit==='broken') {
+                            if (args.audit==='broken' || args.audit==='redirect') {
                                 line.style.overflowWrap='anywhere';
                                 line.append(link(href,href,true),el('strong',' '+result));
                                 line.firstChild.className='';
-                                repairControls(row,href,line);
-                                if (!data.repair?.running) bulkControls(line,href,()=>search(0));
+                                const redirect=args.audit==='redirect';
+                                const same=redirect && location && normalized(location)===normalized(href);
+                                if (redirect) line.append(el('p',location?'Reported destination → '+location:'No saved destination. Recheck under Possible broken links.'));
+                                if (same) line.append(el('small','Same normalized address. Review manually before changing.'));
+                                const suggested=redirect && !same ? location || '' : '';
+                                repairControls(row,href,line,args.audit,suggested);
+                                if (!data.repair?.running) bulkControls(line,href,()=>search(0),args.audit,suggested);
                                 main.append(line);
                                 continue;
                             }
@@ -678,7 +690,28 @@
             const history=get('[data-link-history]');
             if (history) history.ontoggle=()=>{if (history.open) showHistory(history,search);};
             healthDashboard(panel,search);
+            const form=get('form');
+            const age=get('[name=age]');
+            if (age) {
+                get('[name=state]').disabled=true;
+                age.onchange=()=>search();
+                for (const b of panel.querySelectorAll('[data-age]')) b.onclick=()=>{
+                    form.reset();
+                    age.value=b.dataset.age;
+                    search();
+                };
+            }
             const audit=get('[name=audit]');
+            for (const b of panel.querySelectorAll('[data-seo-filter]')) b.onclick=()=>{
+                form.reset();
+                audit.value=b.dataset.seoFilter;
+                audit.dispatchEvent(new Event('change'));
+            };
+            if (form.dataset.initialGroup) get('[name=outlet]').value=form.dataset.initialGroup;
+            if (audit && form.dataset.initialAudit) {
+                audit.value=form.dataset.initialAudit;
+                get('[name=state]').disabled=!!audit.value;
+            }
             if (audit) audit.onchange=()=>{
                 get('[name=state]').disabled=!!audit.value;
                 search();

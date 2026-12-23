@@ -25,6 +25,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         update_post_meta($id,'_grit_deliveries',[$account]);
         update_post_meta($id,'_grit_source',['paste'=>'original']);
         update_post_meta($id,'_grit_job_'.$account,$job);
+        $assert(single_value($id,'_grit_card_'.$account)['queue_since']>0,'queue time');
         $job['state']='Delivered';
         $job['remote_status']='publish';
         $job['published_at']=time();
@@ -48,12 +49,14 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         wp_cache_delete($id,'post_meta');
         $backup = wp_json_encode(portable_settings());
         $assert(!str_contains($backup,'fake-credential') && count(parse_backup($backup)['accounts'])===19,'Backup');
-        foreach (['publications','overview','paste','settings','pending','drafts','authors','calendar','open','campaigns','submit'] as $tab) {
+        foreach (['publications','overview','freshness','seo','library','paste','settings','pending','drafts','authors','calendar','open','campaigns','submit'] as $tab) {
             $_GET['tab']=$tab;
             ob_start();
             screen();
             $html=ob_get_clean();
             $assert(!str_contains($html, 'fake-credential'), 'Credential leak');
+            if ($tab==='overview') $assert(substr_count($html,'data-health=')===19 && str_contains($html,'Publishing health'),'outlet table');
+            $assert(str_contains($html,'Content Library') && str_contains($html,'Administration'),'group navigation');
             if ($tab==='publications') $assert(!wp_cache_get($id,'post_meta'),'Large metadata loaded');
             if (defined('GRIT_RENDER')) file_put_contents(GRIT_RENDER.'/'.$tab.'.html',$html);
         }
