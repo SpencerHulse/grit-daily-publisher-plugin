@@ -131,6 +131,94 @@
         }
     }
 
+    const bulkRepair=(step,params={})=>call({mode:'bulk_repair',step,...params});
+    function repairProgress(results,run,refresh) {
+        if (!run?.id) return;
+        const box=el('div','','grit-publication-actions');
+        results.append(box);
+        box.append(el('strong',run.running?'Repairing links':run.done===run.total?'Repair complete':'Repair stopped'),
+            el('span',run.url+(run.replacement?' → '+run.replacement:' · Remove link')),
+            el('span',run.done+' / '+run.total+' processed · '+run.issues.length+' to review'));
+        box.style.overflowWrap='anywhere';
+        if (run.error) box.append(el('span',run.error));
+        if (run.issues.length) {
+            const details=el('details','');
+            details.append(el('summary','Review affected articles'));
+            for (const issue of run.issues) details.append(el('p',issue));
+            box.append(details);
+        }
+        box.append(button('Refresh results',refresh));
+        if (!run.running) return;
+        const stop=button('Stop repairs',async()=>{
+            stop.disabled=true;
+            try {await bulkRepair('stop',{id:run.id});refresh();}
+            catch (err) {stop.disabled=false;box.append(el('small',err.message));}
+        });
+        box.append(stop);
+        const poll=async()=>{
+            if (!box.isConnected) return;
+            if (!document.hidden) {
+                try {
+                    const latest=await bulkRepair('status');
+                    if (!box.isConnected) return;
+                    if (!latest.running || latest.id!==run.id) return refresh();
+                    if (latest.done!==run.done) {
+                        run=latest;
+                        box.querySelectorAll('span')[1].textContent=run.done+' / '+run.total+' processed · '+run.issues.length+' to review';
+                    }
+                } catch { /* The next poll can recover. */ }
+            }
+            setTimeout(poll,60000);
+        };
+        setTimeout(poll,60000);
+    }
+
+    function bulkControls(line,url,refresh) {
+        const panel=el('div','');
+        line.append(panel);
+        function reset() {
+            const review=button('Fix across articles',async()=>{
+                review.disabled=true;
+                try {
+                    const {articles,token}=await bulkRepair('review',{url});
+                    const list=el('ul','');
+                    list.style.cssText='max-height:180px;overflow:auto';
+                    for (const title of articles) list.append(el('li',title));
+                    const field=el('input','');
+                    field.type='url';
+                    field.placeholder='https://…';
+                    field.setAttribute('aria-label','New URL for all articles');
+                    const note=el('small','All matching occurrences, including tracking and fragment variants. Removing keeps the text. One article per minute.');
+                    note.setAttribute('role','status');
+                    const actions=el('div','','grit-publication-actions');
+                    async function start(operation) {
+                        const replacement=operation==='replace'?field.value.trim():'';
+                        if (operation==='replace' && (!/^https?:\/\//i.test(replacement) || !field.checkValidity())) {
+                            note.textContent='Enter a valid HTTP or HTTPS address.';
+                            field.focus();
+                            return;
+                        }
+                        const summary=replacement?'Replace '+url+' with '+replacement:'Remove '+url+' and keep the text';
+                        if (!confirm(summary+' in all '+articles.length+' listed articles?')) return;
+                        const controls=[...actions.querySelectorAll('button,input')];
+                        controls.forEach(b=>b.disabled=true);
+                        try {
+                            await bulkRepair('start',{url,token,operation,replacement});
+                            refresh();
+                        } catch(err) {
+                            controls.forEach(b=>b.disabled=false);
+                            note.textContent=err.message;
+                        }
+                    }
+                    actions.append(field,button('Replace all',()=>start('replace')),button('Remove all',()=>start('remove')),button('Cancel',reset));
+                    panel.replaceChildren(el('strong',articles.length+' matching articles across all outlets, regardless of filters'),list,note,actions);
+                } catch(err) {review.disabled=false;panel.append(el('small',err.message));}
+            });
+            panel.replaceChildren(review);
+        }
+        reset();
+    }
+
     function repairControls(row,href,line) {
         const box=el('div','','grit-publication-actions');
         const note=el('small','');
@@ -304,6 +392,7 @@
                 const data=await call({...args,offset});
                 if (current!==generation) return;
                 results.replaceChildren();
+                if (args.audit==='broken') repairProgress(results,data.repair,()=>search(offset));
                 if (args.audit==='broken') results.append(el('p','Only verified 404 and 410 responses appear here. Run Verify all under Possible broken links to check more URLs.'));
                 if (args.audit==='missing') verification(args,offset,data.verification || {});
                 const list=el('ul','','grit-result-list');
@@ -323,6 +412,7 @@
                                 line.append(link(href,href,true),el('strong',' '+result));
                                 line.firstChild.className='';
                                 repairControls(row,href,line);
+                                if (!data.repair?.running) bulkControls(line,href,()=>search(0));
                                 main.append(line);
                                 continue;
                             }

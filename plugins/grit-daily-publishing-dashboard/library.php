@@ -318,6 +318,12 @@ function library_panel(string $group='',int $pid=0): void {
     echo '<div data-results></div></details>';
 }
 
+add_action('grit_repair_tick',static function () {
+    require_once __DIR__.'/link-index.php';
+    require_once __DIR__.'/repair-queue.php';
+    repair_queue('tick');
+});
+
 add_action('grit_verify_tick',static function () {
     require_once __DIR__.'/link-index.php';
     require_once __DIR__.'/verify-queue.php';
@@ -343,6 +349,12 @@ add_action('wp_ajax_grit_library',static function () {
         wp_send_json_success(['state'=>$state,'counts'=>$counts,'enabled'=>(bool)get_option('grit_library_enabled')]);
     }
     require_once __DIR__.'/link-index.php';
+    if (input('mode')==='bulk_repair' && in_array(input('step'),['review','start','status','stop'],true)) {
+        require_once __DIR__.'/repair-queue.php';
+        $run=repair_queue(input('step'));
+        if (!empty($run['error']) && empty($run['id'])) wp_send_json_error($run['error']);
+        wp_send_json_success($run);
+    }
     if (input('mode')==='repair') repair_indexed_link();
     if (input('mode')==='verify') {
         if (!empty(get_option('grit_verify_run',[])['running'])) wp_send_json_error('Verify all is running.');
@@ -443,7 +455,7 @@ add_action('wp_ajax_grit_library',static function () {
         if ($links) $row['base']=trailingslashit($sites[$accounts[$home]]['url']);
         $output[] = $row;
     }
-    wp_send_json_success(['rows'=>$output,'more'=>count($rows)>20,'verification'=>$audit==='missing'?get_option('grit_verify_run',[]):[]]);
+    wp_send_json_success(['rows'=>$output,'repair'=>$audit==='broken'?get_option('grit_repair_run',[]):[],'more'=>count($rows)>20,'verification'=>$audit==='missing'?get_option('grit_verify_run',[]):[]]);
 });
 
 function library_scope_links(string $html,string $group): string {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.28
+
+- Review and replace or remove a confirmed broken URL across indexed articles in one background run. Process one article per minute with live version checks, progress, cancellation and per-article issues.
+
 ## 1.0.27
 
 - Filter confirmed broken links using saved 404 and 410 results from individual and bulk verification.

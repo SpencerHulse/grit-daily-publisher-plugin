@@ -141,5 +141,36 @@ with sync_playwright() as p:
     page.get_by_text('Confirm removal').click()
     page.get_by_text('Link removed',exact=True).wait_for()
     assert page.evaluate('operation.operation')=='remove'
+    page.evaluate("""()=>{
+        const old=window.fetch;
+        window.confirm=()=>true;
+        window.fetch=async(url,options)=>{
+            const params=Object.fromEntries(options.body);
+            if(params.mode==='bulk_repair'){
+                window.bulk=params;
+                if(params.step==='start') window.job={id:'run',url:params.url,total:2,done:0,issues:[],running:true};
+                if(params.step==='stop') window.job.running=false;
+                return {json:async()=>({success:true,data:params.step==='review'?
+                    {articles:['Outlet A · First','Outlet B · Second'],token:'reviewed'}:window.job})};
+            }
+            const result=await (await old(url,options)).json();
+            result.data.repair=window.job;
+            return {json:async()=>result};
+        };
+    }""")
+    page.select_option('[name=audit]','broken')
+    page.get_by_text('Fix across articles').click()
+    page.get_by_text('Outlet B · Second').wait_for()
+    page.get_by_label('New URL for all articles').fill('https://fixture.test/new')
+    page.get_by_text('Replace all',exact=True).click()
+    page.get_by_text('Stop repairs').wait_for()
+    assert page.evaluate('bulk.token')=='reviewed'
+    assert page.evaluate('bulk.replacement')=='https://fixture.test/new'
+    page.get_by_text('Stop repairs').click()
+    page.get_by_text('Repair stopped').wait_for()
+    page.get_by_text('Fix across articles').click()
+    page.get_by_text('Remove all',exact=True).click()
+    page.get_by_text('Stop repairs').wait_for()
+    assert page.evaluate('bulk.operation')=='remove'
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')

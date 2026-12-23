@@ -223,7 +223,56 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $saved=$ajax($args+['operation'=>'remove','version'=>$preview['version']]);
             $expected='<!-- wp:paragraph --><p><em>Visit</em> and read <a href="https://example.org/">other</a></p><!-- /wp:paragraph -->';
             $check(!empty($saved['indexed']) && get_post($ids[0])->post_content===$expected,'unwrap without changing markup '.wp_json_encode($saved));
+            $fixture[0]['links']=$fixture[1]['links']=[$gone];
+            $restore=function() use ($fixture,$group,$body) {
+                foreach ($fixture as $article) wp_update_post(['ID'=>$article['id'],'post_content'=>$body]);
+                library_store($group,0,['next'=>0,'rows'=>$fixture]);
+            };
+            $restore();
+            $bulk=['mode'=>'bulk_repair','url'=>$gone];
+            $review=$ajax($bulk+['step'=>'review']);
+            $check(count($review['articles'])===2,'all matching posts');
+            $queue=$bulk+['step'=>'start','token'=>$review['token']];
+            $check(is_string($ajax($bulk+['step'=>'start','token'=>'stale','operation'=>'remove'])),'review required');
+            $check(is_string($ajax($queue+['operation'=>'replace','replacement'=>'javascript:alert(1)'])),'unsafe bulk replacement');
+            $advance=static function() {
+                $run=get_option('grit_repair_run');
+                $run['next']=time()-1;
+                update_option('grit_repair_run',$run,false);
+                wp_clear_scheduled_hook('grit_repair_tick');
+                do_action('grit_repair_tick');
+                return get_option('grit_repair_run');
+            };
+            $run=$ajax($queue+['operation'=>'remove']);
+            $check($run['running'] && !$run['done'] && wp_next_scheduled('grit_repair_tick'),'deferred repair');
+            $check(is_string($ajax($queue+['operation'=>'remove'])),'duplicate bulk start');
+            $run=$advance();
+            $check($run['done']===1 && !$run['issues'] && get_post($ids[0])->post_content===$expected &&
+                get_post($ids[1])->post_content===$body,'one removal per tick '.wp_json_encode($run));
+            do_action('grit_repair_tick');
+            $check(get_post($ids[1])->post_content===$body,'repair cooldown');
+            $stop=$ajax($bulk+['step'=>'stop','id'=>$run['id']]);
+            $check(!$stop['running'] && !wp_next_scheduled('grit_repair_tick'),'stop remaining repairs');
+            $check(is_string($ajax($queue+['operation'=>'remove'])),'changed targets require review');
+            $restore();
+            $run=$ajax($queue+['operation'=>'replace','replacement'=>'https://example.org/fixed']);
+            $advance();
+            $run=$advance();
+            $check(!$run['running'] && $run['done']===2 && !$run['issues'] && !$ajax(['audit'=>'broken']),'complete bulk replacement');
+            foreach ($fixture as $article) {
+                $check(substr_count(get_post($article['id'])->post_content,'https://example.org/fixed')===2,'both occurrences updated');
+            }
+            $restore();
+            $ajax($queue+['operation'=>'remove']);
+            wp_update_post(['ID'=>$ids[0],'post_content'=>'New text without that link']);
+            $advance();
+            $run=$advance();
+            $check(count($run['issues'])===1 && get_post($ids[0])->post_content==='New text without that link' &&
+                get_post($ids[1])->post_content===$expected,'preserve changed post and continue');
         } finally {
+            wp_clear_scheduled_hook('grit_repair_tick');
+            delete_option('grit_repair_run');
+            delete_option('grit_repair_targets');
             remove_filter('pre_http_request',$rest);
         }
         $fixture[0]['links']=[$gone,'https://other.test/second'];
