@@ -161,3 +161,11 @@ connector_route('/library', [
         return library_page(absint($request['before']));
     },
 ]);
+
+connector_route('/library/changes', [
+    'methods'=>'GET', 'permission_callback'=>__NAMESPACE__ . '\require_admin',
+    'callback'=>static function ($request) {
+        require_once __DIR__ . '/library.php';
+        return library_page(absint($request['before']),max(1,absint($request['since'])),absint($request['after']));
+    },
+]);

@@ -95,17 +95,7 @@ function editorial_list(\WP_REST_Request $request, string $status) {
     return $rows;
 }
 
-function editorial_term_names(array $ids) {
-    $terms = wp_get_object_terms($ids, ['category','post_tag'],
-        ['fields'=>'all_with_object_id', 'update_term_meta_cache'=>false]);
-    if (is_wp_error($terms)) return $terms;
-    $names = array_fill_keys($ids, ['category_names'=>[], 'tag_names'=>[]]);
-    foreach ($terms as $term) {
-        $field = $term->taxonomy === 'category' ? 'category_names' : 'tag_names';
-        $names[$term->object_id][$field][] = $term->name;
-    }
-    return $names;
-}
+require_once __DIR__.'/library.php';
 
 function delivery_result(int $id): array {
     $result = array_intersect_key(delivery_snapshot($id), array_flip(['id', 'link', 'slug', 'status', 'date_gmt', 'featured_media', 'version', 'title', 'author_name'])) +

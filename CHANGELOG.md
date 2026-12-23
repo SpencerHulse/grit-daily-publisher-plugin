@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.22
+
+- Preserve existing progress and switch completed outlets to incremental checks, local reads on the dashboard site, weekly archive reconciliation and automatic backoff. Add Sync now and Sync all. Connector 0.8.83 supplies changed posts.
+
 ## 1.0.21
 
 - Add live indexed counts, totals and progress bars per outlet. Connector 0.8.82 includes the hourly cached total in the existing sync response. Existing sync cursors are preserved.

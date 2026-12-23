@@ -48,31 +48,53 @@
                 bar.max = Math.max(n,p.total || 0,1);
                 bar.value = known && !p.total && !n ? 1 : n;
                 bar.hidden = !known;
-                const status = p.error || (!known && p.checked ? 'Update Connector to 0.8.82 for totals' :
-                    p.complete ? 'Last full pass '+new Date(p.complete*1000).toLocaleString() :
-                    p.checked ? 'Indexing' : 'Waiting for first check');
-                row.append(el('strong',site.label),bar,el('span',amount),el('small',status));
+                const when = timestamp => new Date(timestamp*1000).toLocaleString();
+                const notes = [];
+                if (p.manual) notes.push('Queued');
+                if (p.error) notes.push(p.error);
+                if (p.retry*1000>Date.now()) notes.push('Retry after '+when(p.retry));
+                if (!known && p.checked) notes.push('Update Connector to 0.8.83');
+                if (p.complete) {
+                    notes.push(site.local ? 'Local · every 15 min' : 'Every 2 hours');
+                    notes.push('Last full pass '+when(p.complete));
+                    if (p.cursor) notes.push('Archive scan in progress');
+                    if (p.changes_before) notes.push('Checking changes');
+                    else if (p.due) notes.push('Next check due '+when(p.due));
+                } else notes.push(p.checked ? 'Initial indexing' : 'Waiting for first check');
+                const name = el('strong',site.label);
+                if (sync) {
+                    const now=button('Sync now',()=>refresh(group));
+                    now.disabled=!!p.manual;
+                    name.append(el('br',''),now);
+                }
+                row.append(name,bar,el('span',amount),el('small',notes.join(' · ')));
                 list.append(row);
             }
             document.querySelector('[data-index-summary]').textContent =
                 fmt(indexed)+' articles indexed across '+Object.keys(outlets).length+' outlets';
         }
         render(state);
-        if (sync) {
-            const timer=setInterval(async()=>{
-                if (busy || document.hidden) return;
-                busy=true;
-                try {
-                    const update=await call({mode:'sync',since});
-                    render(update.state,update.counts);
-                    sync.textContent='';
-                    if (!update.enabled) {
-                        clearInterval(timer);
-                        sync.textContent='Sync paused. Refresh to update controls.';
-                    }
-                } catch (e) { sync.textContent=e.message; }
-                finally { busy=false; }
-            },10000);
+        const all = document.querySelector('[data-sync-all]');
+        if (all) all.onclick=()=>refresh('all');
+        const timer = sync && setInterval(()=>refresh(),10000);
+        async function refresh(manual='') {
+            if (busy || document.hidden) return;
+            busy=true;
+            if (all) all.disabled=true;
+            if (manual) sync.textContent='Requesting sync…';
+            try {
+                const update=await call({mode:'sync',since,manual});
+                render(update.state,update.counts);
+                sync.textContent=manual?'Sync requested. Outlets run one at a time.':'';
+                if (!update.enabled) {
+                    clearInterval(timer);
+                    sync.textContent='Sync paused. Refresh to update controls.';
+                }
+            } catch (e) { sync.textContent=e.message; }
+            finally {
+                busy=false;
+                if (all) all.disabled=false;
+            }
         }
     }
 

@@ -62,6 +62,63 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             library_screen();
             $check(str_contains(ob_get_clean(),'data-index-start'),'progress panel');
             $check($calls===1,'sync request limit');
+            $now=time();
+            $other=site_group($sites['other']['url']);
+            $mixed=['sites'=>[$group=>['cursor'=>190],$other=>['complete'=>$now,'due'=>$now+7200]]];
+            $check(library_plan([$group,$other],$mixed,$now)===[$group,0,false],'unfinished outlet');
+            $check(library_plan([$group,$other],$mixed,$now+7200)===[$other,1,true],'incremental due');
+            $mixed['sites'][$other]['due']=$now+WEEK_IN_SECONDS+60;
+            $check(library_plan([$other],$mixed,$now+WEEK_IN_SECONDS)===[$other,0,false],'weekly');
+            $mixed['sites'][$other]['retry']=$now+600;
+            $check(!library_plan([$other],$mixed,$now),'backoff');
+            wp_update_post(['ID'=>$ids[1],'post_content'=>'Solar battery technology revised.']);
+            $req=new \WP_REST_Request('GET','/grit-daily/v1/library/changes');
+            $req->set_param('since',$now-600);
+            $delta=rest_do_request($req)->get_data();
+            $check(!empty($delta['delta']) && in_array($ids[1],array_column($delta['rows'],'id')),'recent changes');
+            $local=library_fetch(['user'=>wp_get_current_user()->user_login],true,0,$now-600);
+            $check($calls===1 && $local===$delta && library_local(site_group(home_url())),'local parity without HTTP');
+            $req->set_param('after',$ids[0]-1);
+            $recent=rest_do_request($req)->get_data();
+            $check(in_array($ids[0],array_column($recent['rows'],'id')),'new backdated article');
+            $check(library_store($group,0,['next'=>0,'rows'=>[],'delta'=>true,'removed'=>[]],true) &&
+                library_key($group.':'.$ids[0]),'unchanged index survives delta');
+            $check(!library_store($group,0,$page,true),'wrong response must not delete archive');
+            $mixed['last']=$now;
+            update_option('grit_library_progress',$mixed,false);
+            library_tick('all');
+            $pending=get_option('grit_library_progress')['sites'];
+            $check($pending[$group]['manual'] && $pending[$other]['manual'] && $pending[$group]['cursor']===190,'queued without losing cursor');
+            $check($calls===1,'manual throttle');
+            $mixed['last']=0;
+            $mixed['sites'][$group]=['complete'=>$now-400,'cursor'=>190,'due'=>$now+600];
+            update_option('grit_library_progress',$mixed,false);
+            // Simulate a pre-upgrade remote returning a full page to a change request.
+            library_tick($group);
+            $failed=get_option('grit_library_progress')['sites'][$group];
+            $check($failed['retry']>=$now+600 && $failed['cursor']===190,'backoff preserves archive position');
+            $page=$delta;
+            $loopDelta=static fn()=>['response'=>['code'=>200],'headers'=>[], 'body'=>wp_json_encode($page)];
+            add_filter('pre_http_request',$loopDelta,11,3);
+            update_option('grit_library_progress',$mixed,false);
+            library_tick($group);
+            remove_filter('pre_http_request',$loopDelta,11);
+            $done=get_option('grit_library_progress')['sites'][$group];
+            $check($done['due']>=$now+7200 && $done['cursor']===190 && !$done['error'],'remote schedule after manual check');
+            $host=site_group(home_url());
+            $check(!$wpdb->get_var($wpdb->prepare("SELECT 1 FROM $table WHERE outlet=%s LIMIT 1",$host)),"Use a disposable test site with no local library entries");
+            $hostAccounts=static fn()=>['host'=>['url'=>home_url(),'user'=>wp_get_current_user()->user_login]];
+            add_filter('pre_option_grit_sites',$hostAccounts,11);
+            try {
+                update_option('grit_library_progress',['sites'=>[$host=>['complete'=>$now-400]]],false);
+                $beforeCalls=$calls;
+                library_tick();
+                $done=get_option('grit_library_progress')['sites'][$host];
+                $check($done['due']>=$now+900 && $done['due']<=$now+960 && $calls===$beforeCalls,'local schedule');
+            } finally {
+                remove_filter('pre_option_grit_sites',$hostAccounts,11);
+                $wpdb->delete($table,['outlet'=>$host]);
+            }
         } finally {
             update_option('grit_library_progress',$previous,false);
             if (!$scheduled) wp_clear_scheduled_hook('grit_library_tick');

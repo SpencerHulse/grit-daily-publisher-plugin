@@ -54,7 +54,7 @@ with sync_playwright() as p:
         if edit:
             assert page.locator('[name=replace_body]').is_checked()
             assert page.evaluate('query.target')=='solar'
-    page.set_content('<div data-index-start></div><span data-index-summary></span><ul data-index-rows></ul><small data-sync></small>')
+    page.set_content('<div data-index-start></div><span data-index-summary></span><ul data-index-rows></ul><small data-sync></small><button data-sync-all>Sync all</button>')
     page.evaluate('''()=>{
         document.querySelector('[data-index-start]').dataset.indexStart=JSON.stringify({
             outlets:{one:{label:'News',count:25},two:{label:'Other',count:0}},
@@ -68,5 +68,13 @@ with sync_playwright() as p:
     page.evaluate('refreshProgress()')
     assert page.locator('li span').all_text_contents()==['50 / 100','0 / 0']
     assert page.locator('progress').first.evaluate('p=>p.position')==0.5
+    page.evaluate('''()=>{
+        const original=window.fetch;
+        window.requests=[];
+        window.fetch=(url,options)=>{requests.push(options.body.get('manual'));return original(url,options)};
+    }''')
+    page.get_by_text('Sync now',exact=True).first.click()
+    page.get_by_text('Sync all',exact=True).click()
+    assert page.evaluate('requests')==['one','all']
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')
