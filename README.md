@@ -214,3 +214,11 @@ Use **Edit row** before sending to choose a date and set authors and categories 
 **Completed campaigns** saves a report automatically once every row has deliveries and every delivery is confirmed published or scheduled. Each administrator sees their own history with an editable title, first recorded completion date (Eastern), unique article count and PDF download. Saving a title also updates the PDF heading. While a campaign is active, refreshing statuses can update the saved report. Loading another sheet replaces the working list and freezes the previous report. Scheduled entries in older reports stay as recorded. Existing delivery records remain available for retries and duplicate protection.
 
 History uses the user metadata key `_grit_campaign_history` and a non-autoloaded `grit_report_` option per report. Only PDF display data is retained in these snapshots. PDFs are rendered locally on download. No schema migration is needed.
+
+### Release performance checks
+
+GitHub Actions tests the built ZIPs on disposable WordPress before uploading artifacts on main, pull requests, version tags and manual releases. A failed package job blocks publishing. See the workflow summary for file, PHP memory and SQL counts.
+
+Public, unrelated AJAX and Library sync initialization must issue zero queries or WordPress HTTP requests. The Connector may load two files and 96 KiB. Dashboard limits are one file and 48 KiB, or three files and 320 KiB for sync. Tests also check repeated guest avatars, REST access, cron wiring, idle archive reads and batched writes. Review budget changes against measured costs. These deterministic checks do not measure live page latency.
+
+For local runs build with `bash scripts/package.sh` then run `GRIT_TEST_WP=/path/to/disposable/wordpress bash scripts/performance.sh` with PHP CLI and Zip. Use a fresh test database with an administrator. The suite writes fixture posts, options and index data.

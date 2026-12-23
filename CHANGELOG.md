@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Require packaged WordPress performance checks before GitHub release publication.
+
 ## 1.0.24
 
 - Reduce Library polling while idle and load only the code needed for progress checks and Connector library reads.

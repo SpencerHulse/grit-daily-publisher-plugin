@@ -82,7 +82,16 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $local=library_fetch(['user'=>wp_get_current_user()->user_login],true,0,$now-600);
             $check($calls===1 && $local===$delta && library_local(site_group(home_url())),'local parity without HTTP');
             $req->set_param('generation',$delta['generation']);
-            $idle=rest_do_request($req)->get_data();
+            $guard=static function($sql) use ($wpdb) {
+                if (str_contains($sql,$wpdb->posts)) throw new \RuntimeException('Idle sync queried posts');
+                return $sql;
+            };
+            add_filter('query',$guard);
+            try {
+                $idle=rest_do_request($req)->get_data();
+            } finally {
+                remove_filter('query',$guard);
+            }
             $check(!empty($idle['unchanged']) && !$idle['rows'],'idle scan skipped');
             wp_update_post(['ID'=>$ids[1],'post_content'=>'Solar battery technology revised again.']);
             $changed=rest_do_request($req)->get_data();

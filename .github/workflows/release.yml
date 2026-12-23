@@ -15,14 +15,41 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
+    services:
+      database:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: disposable
+          MARIADB_DATABASE: wordpress
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=12
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, sodium, zip, dom
+          tools: wp-cli
+          coverage: none
       - name: Lint plugins
         run: find plugins -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Build ZIPs
         run: bash scripts/package.sh
+      - name: Test packaged plugins against WordPress performance budgets
+        env:
+          DB_PORT: ${{ job.services.database.ports[3306] }}
+        run: |
+          set -eo pipefail
+          export GRIT_TEST_WP="$(mktemp -d)"
+          wp core download --path="$GRIT_TEST_WP" --version=6.8.3 --skip-content
+          wp config create --path="$GRIT_TEST_WP" --dbname=wordpress --dbuser=root --dbpass=disposable --dbhost="127.0.0.1:$DB_PORT"
+          wp core install --path="$GRIT_TEST_WP" --url=https://dashboard.test --title=Test --admin_user=testadmin --admin_password="$(openssl rand -hex 24)" --admin_email=test@example.org --skip-email
+          bash scripts/performance.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: wordpress-plugins

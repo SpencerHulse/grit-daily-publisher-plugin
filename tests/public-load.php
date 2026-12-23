@@ -24,12 +24,19 @@ foreach (['grit-daily-connector','grit-daily-publishing-dashboard'] as $plugin) 
     require __DIR__ . "/$plugin/$plugin.php";
     printf("%s %d files, %d bytes, %d queries\n", $plugin, count(get_included_files())-$files,
         memory_get_usage()-$memory, get_num_queries()-$queries);
-    if ($mode === 'public') check_load(get_num_queries() === $queries, 'Database work on include');
+    if (in_array($mode,['public','widget','sync'],true)) {
+        $connector = $plugin === 'grit-daily-connector';
+        $maxFiles = $connector ? 2 : ($mode === 'sync' ? 3 : 1);
+        $maxBytes = $connector ? 98304 : ($mode === 'sync' ? 327680 : 49152);
+        check_load(get_num_queries() === $queries, "$plugin $mode database work on include");
+        check_load(count(get_included_files())-$files <= $maxFiles, "$plugin $mode exceeded $maxFiles files");
+        check_load(memory_get_usage()-$memory <= $maxBytes, "$plugin $mode exceeded $maxBytes bytes");
+    }
 }
 if ($mode === 'sync') {
     check_load(has_action('wp_ajax_grit_library') && !function_exists('GritDailyDashboard\submit') &&
         !function_exists('GritDailyConnector\deliver'), 'Heavy library poll');
-    exit;
+    exit("PASS sync\n");
 }
 if ($mode === 'ajax') {
     check_load(has_action('wp_ajax_grit_duplicates'), 'AJAX hook');
