@@ -30,6 +30,9 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
     };
     try {
         $check(library_install(),'schema');
+        $pace=library_pace(['checked'=>100],160,25);
+        $check(library_pace(['checked'=>160,'pace'=>$pace],280,0)===[[60,25],[120,0]],'pace includes sparse pages');
+        $check(!library_pace(['checked'=>160,'pace'=>$pace],5000,25),'reset stale pace');
         foreach (['Older post','Solar battery technology','Secret'] as $i=>$title) {
             $ids[]=wp_insert_post(['post_type'=>'post','post_title'=>$title,'post_status'=>'publish',
                 'post_content'=>'Solar battery technology and emerging trends.',

@@ -24,7 +24,7 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
             if (in_array($tab,['submit','batch','paste','edit','library'],true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.22',true);
+                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.23',true);
                 wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
             }
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {

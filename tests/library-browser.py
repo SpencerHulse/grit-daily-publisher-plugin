@@ -61,11 +61,15 @@ with sync_playwright() as p:
             state:{last:1,sites:{one:{checked:1,total:100},two:{checked:1,total:0}}}});
         window.setInterval=fn=>{window.refreshProgress=fn};
         window.fetch=async()=>({json:async()=>({success:true,data:{enabled:true,counts:{one:50},
-            state:{last:2,sites:{one:{checked:2,total:100},two:{checked:1,total:0}}}}})});
+            state:{last:2,sites:{one:{checked:2,total:100,pace:[[60,25],[120,25]]},two:{checked:1,total:0,complete:1}}}}})});
     }''')
     page.add_script_tag(path=script)
     assert page.locator('li span').all_text_contents()==['25 / 100','0 / 0']
+    assert 'Estimating time remaining' in page.locator('li small').first.inner_text()
     page.evaluate('refreshProgress()')
+    assert 'About 3 min remaining' in page.locator('li small').first.inner_text()
+    assert 'Last successful sync' in page.locator('li small').last.inner_text()
+    assert 'remaining' not in page.locator('li small').last.inner_text()
     assert page.locator('li span').all_text_contents()==['50 / 100','0 / 0']
     assert page.locator('progress').first.evaluate('p=>p.position')==0.5
     page.evaluate('''()=>{

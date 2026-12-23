@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.23
+
+- Show the last successful sync in Eastern time and an estimated time remaining during initial indexing, based on each outlet’s recent pace.
+
 ## 1.0.22
 
 - Preserve existing progress and switch completed outlets to incremental checks, local reads on the dashboard site, weekly archive reconciliation and automatic backoff. Add Sync now and Sync all. Connector 0.8.83 supplies changed posts.

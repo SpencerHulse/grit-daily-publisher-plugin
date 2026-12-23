@@ -109,6 +109,15 @@ function library_plan(array $groups,array $state,int $now): ?array {
     return $winner;
 }
 
+// Measure elapsed wall time between this outlet's pages, including other outlets' turns.
+function library_pace(array $progress, int $now, int $articles): array {
+    $elapsed = $now - ($progress['checked'] ?? 0);
+    if ($elapsed <= 0 || $elapsed > HOUR_IN_SECONDS || !empty($progress['error'])) return [];
+    $samples = $progress['pace'] ?? [];
+    $samples[] = [$elapsed,$articles];
+    return array_slice($samples,-6);
+}
+
 function library_tick(string $manual=''): bool {
     global $wpdb;
     if (!get_option('grit_library_enabled')) return false;
@@ -147,7 +156,13 @@ function library_tick(string $manual=''): bool {
         unset($p['manual']);
         if (is_array($page) && library_store($group,$before,$page,$delta)) {
             if (isset($page['total']) && is_int($page['total'])) $p['total']=$page['total'];
-            $p['checked'] = time();
+            $checked = time();
+            if (empty($p['complete']) && $page['next']) {
+                $p['pace'] = library_pace($p,$checked,count($page['rows']));
+            } else {
+                unset($p['pace']);
+            }
+            $p['checked'] = $checked;
             $p['error'] = '';
             $p['failures'] = 0;
             $p['retry'] = $slow ? time()+600 : 0;

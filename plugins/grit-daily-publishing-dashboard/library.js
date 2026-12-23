@@ -31,6 +31,29 @@
         const sync = document.querySelector('[data-sync]');
         let since = 0, busy = false;
         const fmt = n => n.toLocaleString();
+        const eastern = new Intl.DateTimeFormat('en-US',{
+            timeZone:'America/New_York', month:'short', day:'numeric', year:'numeric',
+            hour:'numeric', minute:'2-digit', timeZoneName:'short'
+        });
+        const when = timestamp => eastern.format(timestamp*1000);
+        function estimate(p,n) {
+            if (!sync) return 'Sync paused';
+            if (p.error || p.retry*1000>Date.now()) return 'Estimate paused';
+            if (!Number.isInteger(p.total)) return 'Waiting for total';
+            if (n>=p.total) return 'Checking remaining records';
+            const samples=p.pace || [];
+            let seconds=0, articles=0;
+            for (const [elapsed,count] of samples) {
+                seconds+=elapsed;
+                articles+=count;
+            }
+            if (samples.length<2 || !articles) return 'Estimating time remaining…';
+            const minutes=Math.ceil((p.total-n)*seconds/articles/60);
+            const duration=minutes<60 ? minutes+' min' : minutes<1440 ?
+                Math.floor(minutes/60)+' hr '+minutes%60+' min' :
+                Math.floor(minutes/1440)+' d '+Math.floor(minutes%1440/60)+' hr';
+            return 'About '+duration+' remaining';
+        }
         function render(progress,counts={}) {
             since = progress.last || 0;
             let indexed = 0;
@@ -48,7 +71,6 @@
                 bar.max = Math.max(n,p.total || 0,1);
                 bar.value = known && !p.total && !n ? 1 : n;
                 bar.hidden = !known;
-                const when = timestamp => new Date(timestamp*1000).toLocaleString();
                 const notes = [];
                 if (p.manual) notes.push('Queued');
                 if (p.error) notes.push(p.error);
@@ -60,14 +82,18 @@
                     if (p.cursor) notes.push('Archive scan in progress');
                     if (p.changes_before) notes.push('Checking changes');
                     else if (p.due) notes.push('Next check due '+when(p.due));
-                } else notes.push(p.checked ? 'Initial indexing' : 'Waiting for first check');
+                } else notes.push(estimate(p,n));
                 const name = el('strong',site.label);
                 if (sync) {
                     const now=button('Sync now',()=>refresh(group));
                     now.disabled=!!p.manual;
                     name.append(el('br',''),now);
                 }
-                row.append(name,bar,el('span',amount),el('small',notes.join(' · ')));
+                const info=el('small','');
+                const last=p.checked || p.complete;
+                info.append(el('strong',last?'Last successful sync · '+when(last):'No successful sync yet'),
+                    el('br',''),document.createTextNode(notes.join(' · ')));
+                row.append(name,bar,el('span',amount),info);
                 list.append(row);
             }
             document.querySelector('[data-index-summary]').textContent =
