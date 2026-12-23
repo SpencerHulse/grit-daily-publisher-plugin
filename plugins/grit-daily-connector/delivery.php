@@ -333,7 +333,7 @@ function process_delivery(\WP_REST_Request $request, string $key, string $operat
     }
     if (isset($fields['content']) && is_string($fields['content'])) {
         $content = render_inline_media($fields['content'], (array) ($data['inline_refs'] ?? []),
-            sanitize_text_field($data['inline_caption'] ?? ''));
+            sanitize_text_field($data['inline_caption'] ?? ''), (array) ($data['inline_credits'] ?? []));
         if (is_wp_error($content)) {
             return delivery_stage_error($content, 'images');
         }

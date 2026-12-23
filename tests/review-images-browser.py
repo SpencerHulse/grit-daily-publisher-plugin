@@ -51,6 +51,7 @@ with sync_playwright() as p:
             card.locator('[data-grit-insert-image]').click()
         chooser.value.set_files({'name':name+'.png','mimeType':'image/png','buffer':page.screenshot()})
         card.get_by_text('Image inserted.',exact=False).wait_for()
+        card.locator('[data-inline-credit]').fill('Credit '+name)
         body=card.locator('textarea[name]').input_value()
         assert body.index('Before')<body.index('grit-local-')<body.index('After'),body
     page.evaluate('''()=>{
@@ -68,7 +69,11 @@ with sync_playwright() as p:
         page.add_script_tag(path=assets/script)
     page.get_by_text('Preview',exact=True).click()
     page.wait_for_function("document.querySelector('dialog iframe').contentDocument?.querySelector('img')?.naturalWidth > 0")
+    caption=page.frame_locator('dialog iframe').locator('.credit input')
+    assert caption.input_value()=='Credit one'
+    caption.fill('Updated')
     page.locator('[data-grit-preview-close]').click()
+    assert page.locator('[data-inline-credit]').evaluate_all('els=>els.map(el=>el.value)')==['Updated','Credit two']
     page.get_by_text('Send').click()
     page.wait_for_function('window.sent')
     assert page.evaluate('uploads')==[['one','one.png'],['two','two.png']]

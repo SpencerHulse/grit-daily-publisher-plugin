@@ -47,7 +47,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-featured-preview', plugins_url('featured-preview.js', PLUGIN_FILE), [], '1.0.11', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste', 'edit'], true)) {
-                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', PLUGIN_FILE), [], '1.0.18', true);
+                wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', PLUGIN_FILE), [], '1.0.19', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-destinations', plugins_url('destinations.js', PLUGIN_FILE), [], '0.8.28', true);
@@ -77,7 +77,7 @@ add_action('admin_menu', static function () {
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', PLUGIN_FILE), [], '0.8.45', true);
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), ['grit-embeds'], '1.0.18', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), ['grit-embeds'], '1.0.19', true);
                 wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(closing_choices(), JSON_HEX_TAG) . ';', 'before');
                 wp_enqueue_script('grit-batch', plugins_url('batch.js', PLUGIN_FILE), ['grit-destinations', 'grit-author-search'], '1.0.11', true);
             }
@@ -751,7 +751,7 @@ function dispatch_queued_post(int $record, string $id, bool $controlled = false)
     $timings = [];
     $site = sites()[$id] ?? null;
     $image = $job['replacement_image'] ?? get_post_meta($record, '_grit_image', true);
-    $needs_caption_support = !empty($job['image_caption']) || !empty($image['caption']);
+    $needs_caption_support = !empty($job['inline_credits']) || !empty($job['image_caption']) || !empty($image['caption']);
     $needs_search = isset($job['post']['indexing']) || isset($job['post']['canonical_url']);
     $checking = hrtime(true);
     $backdate = ($job['post']['status'] ?? '') === 'publish' && !empty($job['post']['date_gmt']);
@@ -789,7 +789,8 @@ function dispatch_queued_post(int $record, string $id, bool $controlled = false)
         save_delivery_attempt($record, $meta, $job, $timings, $started);
         return;
     }
-    if ($needs_caption_support && empty($capabilities['image_captions'])) {
+    if (($needs_caption_support && empty($capabilities['image_captions'])) ||
+        (!empty($job['inline_credits']) && empty($capabilities['inline_credits']))) {
         $job['state'] = 'Needs review';
         $job['failure_step'] = 'connection';
         $job['detail'] = 'Update the destination Connector to send image captions.';
@@ -800,6 +801,7 @@ function dispatch_queued_post(int $record, string $id, bool $controlled = false)
     $payload = ['post' => $job['post'], 'image' => $image ?: null];
     if (!empty($job['inline_refs'])) {
         $payload['inline_refs'] = $job['inline_refs'];
+        if (!empty($job['inline_credits'])) $payload['inline_credits'] = $job['inline_credits'];
         if (!empty($job['image_caption'])) {
             $payload['inline_caption'] = $job['image_caption'];
         }

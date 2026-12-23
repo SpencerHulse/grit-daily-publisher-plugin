@@ -65,6 +65,8 @@ Delivery uses WordPress’s built-in `[embed]` shortcode and oEmbed on each dest
 
 In **Submit Article(s) → Review article body**, place the cursor in Visual or HTML view and click **Insert image from computer**. Preview before submitting. Each included article sends its local images directly to its own selected outlets. Keep the tab open until submission. After reloading, remove and reinsert any unsent local images. The featured image is separate.
 
+Each review upload has an **Image credit** field next to its thumbnail. Edit it there or beneath the image in **Preview article**. Leave it blank to use the default caption. Update destination connectors to 0.8.80 before sending individual credits.
+
 In **Submit Article** or **Edit and resend**, use **Insert image from computer** to place JPEG, PNG, GIF, or WebP files in the article body. Select the destinations and queue the article. The browser sends the image files directly to the selected sites over HTTPS. The dashboard keeps references for the queue and does not create a central Media Library copy. The destination connector inserts its own attachment URLs into the article.
 
 Inline images require Connector 0.6.0 on each selected site, and the destination must allow the dashboard browser to reach its WordPress REST API. Each article can have up to 25 inline images totaling 15 MB. Keep the editor open until the uploads finish. External image URLs already in the body retain their existing URLs.

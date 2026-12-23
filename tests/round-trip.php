@@ -89,6 +89,15 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
         $refs = wp_json_encode(['fixture'=>[$marker=>$ref]]);
         $check(!str_contains($normalized,'blob:') && destination_inline_refs($normalized,'fixture',$refs) === [$marker=>$ref]
             && is_wp_error(destination_inline_refs($normalized,'other',$refs)), 'Inline image reference isolation failed');
+        $fields['body'] = '<p>'.$local.'</p>'.$fields['body'];
+        $fields['image_caption'] = 'Default credit';
+        $fields['inline_refs'] = $refs;
+        $fields['inline_credits'] = [$marker=>'Photographer A'];
+        $attachment = wp_insert_attachment(['post_title'=>'Inline fixture', 'post_mime_type'=>'image/png',
+            'guid'=>'https://example.org/fixture.png','post_status'=>'inherit']);
+        update_post_meta($attachment, '_grit_operation', $ref);
+        update_post_meta($attachment, '_grit_inline_media', '1');
+        update_post_meta($attachment, '_wp_attachment_metadata', ['width'=>400,'height'=>300]);
         $result = batch_queue_article(get_post($id),$fields,['fixture'=>$site],token:$token);
         $check(!is_wp_error($result),'Queue failed');
         start_submission($result['sending'],$token);
@@ -97,6 +106,8 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
         $remote = $job['remote_id'] ?? 0;
         $check($remote && get_post_status($remote)==='pending', $job['detail']);
         $delivered = trim(get_post($remote)->post_content);
+        $check(get_post($attachment)->post_excerpt === 'Photographer A' &&
+            str_contains($delivered, 'Photographer A[/caption]'), 'Individual inline credit missing');
         $check(get_post_thumbnail_id($remote) && substr_count($delivered,'Subscribe') === 1 &&
             str_ends_with($delivered, '<p>Subscribe <a href="https://example.org/show">now</a></p>'), 'Image or linked closing missing');
         $embed = '[embed]https://www.youtube.com/watch?v=dQw4w9WgXcQ[/embed]';

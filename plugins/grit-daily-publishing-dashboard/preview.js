@@ -156,13 +156,18 @@
                         if (!/^[a-f0-9-]{36}$/.test(key)) continue;
                         const src = local?.get(key);
                         if (src?.startsWith('blob:')) picture.src = src;
+                        const input = scope.querySelector('[data-inline-credit="' + key + '"]');
+                        if (input) {
+                            credits[key] = {text:input.value, html:''};
+                            picture.dataset.gritDocImage = key;
+                        }
                     }
                     const controls = new Map();
                     for (const picture of preview.querySelectorAll('img[data-grit-doc-image]')) {
                         const key = picture.dataset.gritDocImage;
                         if (!Object.hasOwn(credits, key)) continue;
                         let target = key === 'replacement' ? field('replacement_caption') :
-                            scope.querySelector('[data-grit-image-caption="' + key + '"]');
+                            scope.querySelector('[data-grit-image-caption="' + key + '"], [data-inline-credit="' + key + '"]');
                         if (!target && !id) {
                             target = document.createElement('input');
                             target.type = 'hidden';
@@ -177,7 +182,7 @@
                         label.textContent = key === featuredKey ? 'Featured image caption' : 'Image caption';
                         const editor = preview.createElement('input');
                         editor.value = credits[key].text;
-                        editor.placeholder = 'Add a caption';
+                        editor.placeholder = picture.dataset.gritInline ? field('image_caption').value || 'Use default caption' : 'Add a caption';
                         label.append(editor);
                         box.append(label);
                         const sources = new DOMParser().parseFromString(credits[key].html, 'text/html');

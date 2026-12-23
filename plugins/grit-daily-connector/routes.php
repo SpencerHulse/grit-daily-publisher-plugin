@@ -51,6 +51,7 @@ connector_route('/connection', [
         'named_terms' => true,
         'document_media' => true,
         'image_captions' => true,
+        'inline_credits' => true,
         'backdate' => true,
         'edit_delivery' => true,
         'author_edits' => true,

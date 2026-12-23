@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.19
+
+- Add individual credits to local images in Review article body and edit them in Preview. Connector 0.8.80 saves the credit in the Media Library and article caption.
+
 ## 1.0.18
 
 - Insert local images into imported articles in Visual or HTML review. Preview them before uploading directly to the selected outlets for each article.

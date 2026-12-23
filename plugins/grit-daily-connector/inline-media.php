@@ -140,7 +140,7 @@ REGEX;
     return preg_replace('~<p>\s*(\[caption\b[^\]]*\](?:(?!\[/caption\]).)*\[/caption\])\s*</p>~is', '$1', $html) ?? $html;
 }
 
-function render_inline_media(string $html, array $references, string $caption = '') {
+function render_inline_media(string $html, array $references, string $caption = '', array $credits = []) {
     $images = new \WP_HTML_Tag_Processor($html);
     $urls = [];
     $captions = [];
@@ -161,13 +161,14 @@ function render_inline_media(string $html, array $references, string $caption = 
                 get_post_meta($id, '_grit_inline_media', true) !== '1' || get_post_status($id) === 'trash') {
                 return delivery_error('grit_inline_missing', 'An inline image is missing from this destination.', 400);
             }
-            if ($caption !== '' && trim($attachment->post_excerpt) === '') {
-                $updated = wp_update_post(['ID' => $id, 'post_excerpt' => wp_slash($caption)], true);
+            $override = sanitize_text_field($credits[$marker] ?? '');
+            $credit = $override ?: (trim($attachment->post_excerpt) ?: $caption);
+            if ($credit !== '' && $credit !== $attachment->post_excerpt) {
+                $updated = wp_update_post(['ID' => $id, 'post_excerpt' => wp_slash($credit)], true);
                 if (is_wp_error($updated)) {
                     return $updated;
                 }
             }
-            $credit = trim($attachment->post_excerpt) ?: $caption;
             if ($credit !== '') {
                 $captions[$id] = sanitize_text_field($credit);
             }

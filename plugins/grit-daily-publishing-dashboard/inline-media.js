@@ -83,6 +83,26 @@
             tools.localImages.set(id, img.src);
             img.alt = '';
             images.set(id, file);
+            if (card) {
+                const row = document.createElement('label');
+                row.className = 'grit-field';
+                const thumb = document.createElement('img');
+                thumb.src = img.src;
+                thumb.alt = '';
+                thumb.style.cssText = 'width:56px;height:42px;object-fit:contain;vertical-align:middle;margin-right:8px';
+                const credit = document.createElement('input');
+                credit.type = 'text';
+                credit.dataset.inlineCredit = id;
+                credit.name = references.name.replace('[inline_refs]', '[inline_credits][' + id + ']');
+                credit.placeholder = 'Use default caption';
+                row.append(thumb, 'Image credit · ' + file.name, credit);
+                tools.append(row);
+                const sync = () => {
+                    row.hidden = !textarea.value.includes('grit-local-' + id);
+                    credit.disabled = row.hidden;
+                };
+                textarea.addEventListener('input', sync);
+            }
             const visual = editor();
             if (visual && !visual.isHidden()) {
                 visual.focus();

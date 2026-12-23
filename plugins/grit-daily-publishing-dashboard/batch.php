@@ -234,7 +234,11 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
             log_submissions() && !metadata_exists('post', $id, '_grit_sheet_defaults');
         $refs = destination_inline_refs($job['post']['content'], $account, (string)($fields['inline_refs'] ?? ''));
         if (is_wp_error($refs)) return $refs;
-        if ($refs) $job['inline_refs'] = $refs;
+        if ($refs) {
+            $job['inline_refs'] = $refs;
+            $credits = array_intersect_key((array)($fields['inline_credits'] ?? []), $refs);
+            $job['inline_credits'] = array_filter(array_map('sanitize_text_field', $credits), 'strlen');
+        }
         $jobs[$account] = $job;
     }
     if (!$jobs) {
@@ -512,6 +516,12 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     wp_enqueue_editor();
     echo '<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
     inline_image_button('grit_visual_' . $id, $prefix . '[inline_refs]', (string)($saved['inline_refs'] ?? ''));
+    foreach ((array)($saved['inline_credits'] ?? []) as $key => $credit) {
+        if (wp_is_uuid((string)$key, 4) && is_string($credit)) {
+            printf('<label>Uploaded image credit<input type="text" data-inline-credit="%s" name="%s" value="%s"></label>',
+                esc_attr($key), esc_attr($prefix . '[inline_credits][' . $key . ']'), esc_attr($credit));
+        }
+    }
     printf('<div class="grit-body-modes" role="group" aria-label="Article body view" hidden>
             <button type="button" class="button" aria-pressed="true">Visual</button>
             <button type="button" class="button" aria-pressed="false">HTML</button>
