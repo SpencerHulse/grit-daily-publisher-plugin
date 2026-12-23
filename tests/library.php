@@ -262,6 +262,14 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             foreach ($fixture as $article) {
                 $check(substr_count(get_post($article['id'])->post_content,'https://example.org/fixed')===2,'both occurrences updated');
             }
+            $history=$ajax(['mode'=>'history']);
+            $check($history[0]['batch']===$run['id'] && !isset($history[0]['receipt']),'batch history');
+            $undo=['mode'=>'bulk_repair','step'=>'start','operation'=>'undo'];
+            $queued=$ajax($undo+['batch'=>$run['id']]);
+            $check($queued['total']===2,'undo batch queued');
+            $advance();
+            $undone=$advance();
+            $check(!$undone['issues'] && get_post($ids[1])->post_content===$body && get_post($ids[0])->post_content===$body,'restore exact tags and fragments');
             $restore();
             $ajax($queue+['operation'=>'remove']);
             wp_update_post(['ID'=>$ids[0],'post_content'=>'New text without that link']);
@@ -269,7 +277,46 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $run=$advance();
             $check(count($run['issues'])===1 && get_post($ids[0])->post_content==='New text without that link' &&
                 get_post($ids[1])->post_content===$expected,'preserve changed post and continue');
+            $entry=$ajax(['mode'=>'history'])[0];
+            $ajax($undo+['change'=>$entry['id']]);
+            wp_update_post(['ID'=>$ids[1],'post_content'=>'Later editorial change']);
+            $check(count($advance()['issues'])===1 && get_post($ids[1])->post_content==='Later editorial change','undo refuses later edits');
+            wp_update_post(['ID'=>$ids[1],'post_content'=>$expected]);
+            $ajax($undo+['change'=>$entry['id']]);
+            $check(!$advance()['issues'] && get_post($ids[1])->post_content===$body,'single removal undo');
+            $restore();
+            $source='<h2>Solar battery</h2><p>See <a href="https://other.test/">Solar battery</a> and Solar battery technology.</p>';
+            $candidates=$fixture;
+            foreach ($candidates as $i=>$candidate) {
+                $candidates[$i]['sample']='New Solar battery technology today.';
+                $candidates[$i]['links']=[];
+                wp_update_post(['ID'=>$candidate['id'],'post_content'=>$source]);
+            }
+            $dest=$ids[1]+1000;
+            $candidates[]=['id'=>$dest,'stamp'=>gmdate('Y-m-d H:i:s',$now),'url'=>'https://fixture.test/target','links'=>[]]+$fixture[1];
+            library_store($group,0,['next'=>0,'rows'=>$candidates]);
+            $insert=$bulk;
+            $insert['url']='https://fixture.test/target';
+            $insert+=['step'=>'start','destination'=>$group.':'.$dest,'operation'=>'insert','limit'=>1,
+                'selected'=>wp_json_encode([$group.':'.$ids[0]=>'Solar battery',$group.':'.$ids[1]=>'Solar battery'])];
+            $job=$ajax($insert);
+            $check(($job['total'] ?? 0)===2,'approved insertion '.wp_json_encode($job));
+            $linked=str_replace('and Solar battery','and <a href="https://fixture.test/target">Solar battery</a>',$source);
+            $step=$advance();
+            $check(get_post($ids[0])->post_content===$linked && get_post($ids[1])->post_content===$source,'first eligible span only '.wp_json_encode($step));
+            $check(!$advance()['issues'] && get_post($ids[1])->post_content===$linked,'second article linked');
+            $ajax($insert);
+            $check(count($advance()['issues'])===1 && count($advance()['issues'])===2,'per article cap');
+            $insert['limit']=3;
+            $ajax($insert);
+            $check(count($advance()['issues'])===1 && count($advance()['issues'])===2 && get_post($ids[1])->post_content===$linked,'prevent live duplicates');
+            $ajax($undo+['batch'=>$job['id']]);
+            $advance();
+            $check(!$advance()['issues'] && get_post($ids[0])->post_content===$source && get_post($ids[1])->post_content===$source,'undo both insertions');
+            $wpdb->update($table,['cats'=>'Sponsored Content'],['outlet'=>$group,'pid'=>$ids[1]]);
+            $check(is_string($ajax($insert)),'exclude sponsored article');
         } finally {
+            $wpdb->query($wpdb->prepare('DELETE FROM '.library_table().'_history WHERE source LIKE %s',$group.':%'));
             wp_clear_scheduled_hook('grit_repair_tick');
             delete_option('grit_repair_run');
             delete_option('grit_repair_targets');

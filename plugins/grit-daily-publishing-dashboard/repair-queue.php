@@ -1,6 +1,7 @@
 <?php
 namespace GritDailyDashboard;
 defined('ABSPATH') || exit;
+require_once __DIR__.'/link-history.php';
 
 // Match across outlets and pages, independently of the current search.
 // The review token binds the action to exactly these article IDs and accounts.
@@ -33,7 +34,7 @@ function repair_one(array $target,array $run): string {
     if (!$row || !$site || site_group($site['url'])!==$row['outlet'] || $row['status']!=='publish' ||
         !in_array($run['url'],array_column(link_missing([$row],library_accounts(),true)[$target['key']] ?? [],'href'),true))
         return 'No longer confirmed or connected. Skipped.';
-    $route='repair-link/'.$row['pid'];
+    $route='link-change/'.$row['pid'];
     $preview=request($site,$route,['operation'=>'preview','url'=>$run['url']],timeout:10);
     if (is_wp_error($preview) || empty($preview['version']) || empty($preview['count']))
         return 'Could not find the live link. Check the article and Connector.';
@@ -43,6 +44,7 @@ function repair_one(array $target,array $run): string {
         ? 'Article changed during repair. Skipped.' : 'Save unconfirmed. Check the live article.';
     if ((int)($saved['id'] ?? 0)!==(int)$row['pid'] || !is_array($saved['links'] ?? null))
         return 'Save unconfirmed. Check the live article.';
+    if (!record_change($target,$run,$saved)) return 'Saved. History update failed.';
     if (!link_store($row['outlet'],0,['rows'=>[$saved]],true,[0,(int)$row['pid']]))
         return 'Saved. Refresh the outlet index.';
     return '';
@@ -61,23 +63,40 @@ function repair_queue(string $mode): array {
         $run=get_option($option,[]);
         if ($mode==='review' || $mode==='start') {
             if (!empty($run['running'])) return ['error'=>'Another bulk repair is already running.'];
-            $href=input('url');
-            $targets=repair_review($href);
-            if (!$targets) return ['error'=>'No matching confirmed links remain. Refresh the results.'];
-            $token=wp_hash(wp_json_encode([get_current_user_id(),$href,$targets]));
-            if ($mode==='review') return ['token'=>$token,'articles'=>array_column($targets,'label')];
-            if (!hash_equals($token,input('token'))) return ['error'=>'The matches changed. Review the list again.'];
+            if (!history_ready()) return ['error'=>'Link history unavailable.'];
             $op=input('operation');
-            $new=trim(input('replacement'));
-            if ($op!=='remove' && ($op!=='replace' || strlen($new)>2048 || !filter_var($new,FILTER_VALIDATE_URL) ||
-                !preg_match('~^https?://~i',$new) || wp_parse_url($new,PHP_URL_USER)!==null ||
-                str_contains($new,'\\') || link_address($new,$href)===$href))
-                return ['error'=>'Enter a different, valid HTTP or HTTPS address.'];
+            if ($mode==='review' && in_array($op,['insert','undo'],true)) return ['error'=>'Review the article list.'];
+            if ($op==='insert') {
+                $destination=library_key(input('destination'));
+                if (!linking_allowed($destination) || $destination['url']!==input('url'))
+                    return ['error'=>'Target changed, excluded or sponsored. Refresh the Library.'];
+                $href=$new=$destination['url'];
+                $targets=insertion_targets($destination);
+                if (!$targets) return ['error'=>'Check the selected articles and exact anchor text, then try again.'];
+            } elseif ($op==='undo') {
+                $targets=undo_targets();
+                if (!$targets) return ['error'=>'No reversible changes remain.'];
+                $href='Undo link changes';
+                $new='';
+            } else {
+                $href=input('url');
+                $targets=repair_review($href);
+                if (!$targets) return ['error'=>'No matching confirmed links remain. Refresh the results.'];
+                $token=wp_hash(wp_json_encode([get_current_user_id(),$href,$targets]));
+                if ($mode==='review') return ['token'=>$token,'articles'=>array_column($targets,'label')];
+                if (!hash_equals($token,input('token'))) return ['error'=>'The matches changed. Review the list again.'];
+                $new=$op==='remove'?'':trim(input('replacement'));
+                if ($op!=='remove' && ($op!=='replace' || strlen($new)>2048 || !filter_var($new,FILTER_VALIDATE_URL) ||
+                    !preg_match('~^https?://~i',$new) || wp_parse_url($new,PHP_URL_USER)!==null ||
+                    str_contains($new,'\\') || link_address($new,$href)===$href))
+                    return ['error'=>'Enter a different, valid HTTP or HTTPS address.'];
+            }
             update_option('grit_repair_targets',$targets,false);
             if (get_option('grit_repair_targets')!==$targets) return ['error'=>'Unable to store the article list.'];
             $run=['id'=>wp_generate_uuid4(),'actor'=>get_current_user_id(),'running'=>true,'operation'=>$op,
-                'replacement'=>$op==='replace'?$new:'','url'=>$href,'total'=>count($targets),
+                'replacement'=>$new,'url'=>$href,'total'=>count($targets),
                 'next'=>max(time()+1,$run['next'] ?? 0),'done'=>0,'issues'=>[]];
+            if ($op==='insert') $run+=['destination'=>input('destination'),'limit'=>max(1,min(10,absint(input('limit'))))];
         } elseif ($mode==='stop') {
             if (($run['id'] ?? '')!==input('id') || !$run) return ['error'=>'Refresh the current repair.'];
             $run['running']=false;
@@ -90,7 +109,11 @@ function repair_queue(string $mode): array {
                 // Schedule recovery before doing network work. A retry always
                 // reads the live post again and requires the old link to exist.
                 wp_schedule_single_event(time()+120,$hook);
-                $issue=repair_one($target,$run);
+                $issue=match($run['operation']) {
+                    'undo'=>undo_one($target),
+                    'insert'=>insert_one($target,$run),
+                    default=>repair_one($target,$run),
+                };
                 if ($issue) $run['issues'][]=$target['label'].' — '.$issue;
                 ++$run['done'];
                 $run['running']=$run['done']<$run['total'];

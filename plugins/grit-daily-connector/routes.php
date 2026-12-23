@@ -168,7 +168,7 @@ foreach (['/library','/library/changes'] as $path) {
     ]);
 }
 
-connector_route('/repair-link/(?P<id>[1-9][0-9]*)', [
+connector_route('/(?:repair-link|link-change)/(?P<id>[1-9][0-9]*)', [
     'methods'=>'POST',
     'permission_callback'=>__NAMESPACE__ . '\can_edit_delivery',
     'callback'=>static function ($request) {

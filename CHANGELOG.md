@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.29
+
+- Add link history and queued individual or batch undo. Connector 0.8.87 signs inverse edits and rejects stale restores.
+- Review and queue internal links from Find incoming links. Add optional cross-site scope, editable anchors, live duplicate and sponsored checks, and a per-article cap.
+- Share the one-at-a-time repair queue and cooldown across insertion and undo runs.
+
 ## 1.0.28
 
 - Review and replace or remove a confirmed broken URL across indexed articles in one background run. Process one article per minute with live version checks, progress, cancellation and per-article issues.

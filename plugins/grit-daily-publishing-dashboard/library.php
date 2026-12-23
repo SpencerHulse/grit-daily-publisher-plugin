@@ -287,13 +287,16 @@ function library_screen(): void {
     echo '<div data-index-start="'.esc_attr(wp_json_encode(['outlets'=>$initial,'state'=>$state])).'"></div>';
     if ($on) echo '<small data-sync role="status"></small>';
     $reverse = library_key(sanitize_text_field($_GET['reverse'] ?? ''));
-    echo '<div data-library>';
+    echo '<div data-library><details class="grit-destination-options" data-link-history><summary>Link history and undo</summary><div></div></details>';
     if (!empty($_GET['reverse']) && (!$reverse || $reverse['blocked'] || $reverse['status']!=='publish')) {
         echo '<p>This article is not indexed yet or is excluded from linking.</p>';
     }
     if ($reverse && $reverse['status']==='publish' && !$reverse['blocked']) {
-        echo '<h3>Find older articles to link to '.esc_html($reverse['title']).'</h3><p>Open a match to review the live text and insert a link before saving. <a href="'.esc_url(library_url()).'">All articles</a></p>
-        <input type="hidden" name="reverse" value="'.esc_attr($reverse['outlet'].':'.$reverse['pid']).'">';
+        echo '<h3>Find older articles to link to '.esc_html($reverse['title']).'</h3><p>Select articles and review the exact words to link. The first eligible match in each live article will be linked. <a href="'.esc_url(library_url()).'">All articles</a></p>
+        <div data-insertion class="grit-publication-actions"><label><input type="checkbox" data-include-cross> Include other outlets</label>
+        <label>Max active bulk links per article <input data-cap type="number" min="1" max="10" value="3" style="width:65px"></label>
+        <button type="button" class="button button-primary" data-approve>Queue selected links</button><span role="status"></span></div>
+        <input type="hidden" name="reverse" data-url="'.esc_attr($reverse['url']).'" value="'.esc_attr($reverse['outlet'].':'.$reverse['pid']).'">';
     }
     echo '<form class="grit-publication-actions"><input type="search" name="keyword" placeholder="Search titles and text" aria-label="Keyword">
     <select name="outlet" aria-label="Outlet"><option value="">All outlets</option>'.$options.'</select>
@@ -349,6 +352,10 @@ add_action('wp_ajax_grit_library',static function () {
         wp_send_json_success(['state'=>$state,'counts'=>$counts,'enabled'=>(bool)get_option('grit_library_enabled')]);
     }
     require_once __DIR__.'/link-index.php';
+    if (input('mode')==='history') {
+        require_once __DIR__.'/link-history.php';
+        wp_send_json_success(link_history(absint(input('offset'))));
+    }
     if (input('mode')==='bulk_repair' && in_array(input('step'),['review','start','status','stop'],true)) {
         require_once __DIR__.'/repair-queue.php';
         $run=repair_queue(input('step'));
@@ -388,7 +395,9 @@ add_action('wp_ajax_grit_library',static function () {
         if (!isset($accounts[$home])) wp_send_json_error('Select a publishing outlet first.');
         $order = $wpdb->prepare('(outlet=%s) DESC, score DESC, ',$home).$order;
         if ($reverse) {
-            if ($reverse['blocked'] || $reverse['status']!=='publish') wp_send_json_error('Unavailable target.');
+            require_once __DIR__.'/link-history.php';
+            if (input('cross')!=='1') $where[]=$wpdb->prepare('outlet=%s',$home);
+            if (!linking_allowed($reverse)) wp_send_json_error('Unavailable target.');
             $where[] = $wpdb->prepare('stamp < %d',$reverse['stamp']);
             $terms=library_terms($reverse['title'].' '.$reverse['tags'].' '.$reverse['cats']);
             $rank = $wpdb->prepare('(MATCH(sample) AGAINST (%s) + 2*MATCH(title,cats,tags) AGAINST (%s))',$terms,$terms);
@@ -455,7 +464,7 @@ add_action('wp_ajax_grit_library',static function () {
         if ($links) $row['base']=trailingslashit($sites[$accounts[$home]]['url']);
         $output[] = $row;
     }
-    wp_send_json_success(['rows'=>$output,'repair'=>$audit==='broken'?get_option('grit_repair_run',[]):[],'more'=>count($rows)>20,'verification'=>$audit==='missing'?get_option('grit_verify_run',[]):[]]);
+    wp_send_json_success(['rows'=>$output,'repair'=>!$links?get_option('grit_repair_run',[]):[],'more'=>count($rows)>20,'verification'=>$audit==='missing'?get_option('grit_verify_run',[]):[]]);
 });
 
 function library_scope_links(string $html,string $group): string {

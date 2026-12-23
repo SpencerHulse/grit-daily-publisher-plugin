@@ -172,5 +172,41 @@ with sync_playwright() as p:
     page.get_by_text('Remove all',exact=True).click()
     page.get_by_text('Stop repairs').wait_for()
     assert page.evaluate('bulk.operation')=='remove'
+    page.set_content("""<div data-library><details data-link-history><summary>Link history and undo</summary><div></div></details>
+        <input name=reverse value=dest data-url="https://fixture.test/target">
+        <div data-insertion><input type="checkbox" data-include-cross><input data-cap value=3 type=number>
+        <button data-approve>Queue selected links</button><span role=status></span></div>
+        <form></form><div data-results></div></div>""")
+    page.evaluate("""()=>{
+        window.confirm=()=>true;
+        window.fetch=async(_,{body})=>{
+            const args=Object.fromEntries(body);
+            let data;
+            if (args.mode==='bulk_repair') {window.lastJob=args;data={};}
+            else if (args.mode==='history') data=[{id:5,batch:'run',remaining:2,label:'Article',operation:'insert',changed:10}];
+            else {
+                window.query=args;
+                data={rows:['a','b'].map(key=>({key,title:key,button:'',topic:'Solar battery',
+                    sample:'Solar battery technology has improved.',status:'publish'}))};
+            }
+            return {json:async()=>({success:true,data})};
+        };
+    }""")
+    page.add_script_tag(path=script)
+    page.locator('mark').first.wait_for()
+    assert page.evaluate('query.cross')=='0'
+    page.get_by_label('Anchor for a').fill('battery technology')
+    for box in page.locator('[data-results] input[type=checkbox]').all():
+        box.check()
+    page.get_by_text('Queue selected links').click()
+    assert page.evaluate('JSON.parse(lastJob.selected)')=={'a':'battery technology','b':'Solar battery'}
+    page.locator('[data-include-cross]').check()
+    page.wait_for_function("window.query.cross==='1'")
+    page.get_by_text('Link history and undo').click()
+    page.get_by_text('Undo batch (2)').click()
+    assert page.evaluate('lastJob.batch')=='run'
+    page.get_by_text('Link history and undo').click()
+    page.get_by_text('Undo',exact=True).click()
+    assert page.evaluate('lastJob.change')=='5'
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')

@@ -236,7 +236,9 @@ function repair_indexed_link(): void {
     if (!$row || $row['status']!=='publish' || !in_array($href,array_column(link_missing([$row],$accounts,true)[$key] ?? [],'href'),true))
         wp_send_json_error('This link is no longer confirmed broken. Refresh results.');
     $site=sites()[$accounts[$row['outlet']]];
-    $result=request($site,'repair-link/'.$row['pid'],[
+    require_once __DIR__.'/link-history.php';
+    if (!history_ready()) wp_send_json_error('Link history unavailable.');
+    $result=request($site,'link-change/'.$row['pid'],[
         'operation'=>input('operation'),'version'=>input('version'),'url'=>$href,'replacement'=>trim(input('replacement')),
     ]);
     if (is_wp_error($result)) {
@@ -245,13 +247,17 @@ function repair_indexed_link(): void {
             'grit_link_markup'=>'The link is missing or has incomplete markup. Check the live article.',
             'grit_link_save'=>'The saved content could not be verified. Check the live article.',
             'grit_remote_changed'=>'The article changed. Preview the link again.',
-            'rest_no_route'=>'Update the article outlet to Connector 0.8.86 to repair links here.',
+            'rest_no_route'=>'Update the article outlet to Connector 0.8.87 to repair links here.',
             default=>$result->get_error_message(),
         });
     }
     if (input('operation')==='preview') wp_send_json_success($result);
     if ((int)($result['id'] ?? 0)!==(int)$row['pid'] || !is_array($result['links'] ?? null))
         wp_send_json_error('Could not confirm the edit. Check the live article.');
+    if (!record_change(['key'=>$key,'label'=>$site['label'].' · '.$row['title']],[
+        'id'=>wp_generate_uuid4(),'actor'=>get_current_user_id(),'operation'=>input('operation'),'url'=>$href,
+        'replacement'=>input('operation')==='replace'?trim(input('replacement')):''],$result))
+        wp_send_json_error('Saved but history could not be recorded. Refresh the outlet.');
     $indexed=link_store($row['outlet'],0,['rows'=>[$result]],true,[0,(int)$row['pid']]);
     wp_send_json_success(['count'=>$result['count'],'indexed'=>$indexed]);
 }

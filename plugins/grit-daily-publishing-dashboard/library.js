@@ -132,12 +132,114 @@
     }
 
     const bulkRepair=(step,params={})=>call({mode:'bulk_repair',step,...params});
+    async function showHistory(panel,refresh,offset=0) {
+        const list=panel.querySelector('div');
+        list.textContent='Loading changes…';
+        try {
+            const rows=await call({mode:'history',offset});
+            list.replaceChildren(el('p',rows.length?'Undo skips articles edited since the change. Undo newer changes first.':'No link changes recorded yet.'));
+            const batches=new Set();
+            for (const entry of rows.slice(0,20)) {
+                const item=el('div','','grit-result-row');
+                const main=el('div','','grit-result-main');
+                const stamp=new Date(Number(entry.changed)*1000).toLocaleString();
+                main.style.overflowWrap='anywhere';
+                main.append(el('strong',entry.label),el('small',stamp+' · '+entry.operation+' · '+
+                    [entry.anchor || entry.old_url,entry.new_url].filter(Boolean).join(' → ')));
+                const actions=el('div','','grit-publication-actions');
+                async function undo(batch) {
+                    if (!confirm(batch?'Undo every remaining change from this run across all pages?':'Undo this link change in '+entry.label+'?')) return;
+                    try {
+                        await bulkRepair('start',{operation:'undo',...(batch?{batch:entry.batch}:{change:entry.id})});
+                        panel.open=false;
+                        refresh();
+                    } catch(e) {main.append(el('small',e.message));}
+                }
+                if (Number(entry.undone)) actions.append(el('small','Undone'));
+                else {
+                    actions.append(button('Undo',()=>undo(false)));
+                    if (entry.remaining>1 && !batches.has(entry.batch)) {
+                        actions.append(button('Undo batch ('+entry.remaining+')',()=>undo(true)));
+                        batches.add(entry.batch);
+                    }
+                }
+                item.append(main,actions);
+                list.append(item);
+            }
+            if (offset) list.append(button('Previous changes',()=>showHistory(panel,refresh,offset-20)));
+            if (rows.length>20) list.append(button('Older changes',()=>showHistory(panel,refresh,offset+20)));
+        } catch(e) {list.textContent=e.message;}
+    }
+
+    function linkReview(panel,search) {
+        const chosen=new Map();
+        const cross=panel.querySelector('[data-include-cross]');
+        const cap=panel.querySelector('[data-cap]');
+        const submit=panel.querySelector('[data-approve]');
+        const target=panel.querySelector('[name=reverse]');
+        const note=panel.querySelector('[data-insertion] [role=status]');
+        function count() {
+            submit.disabled=!chosen.size;
+            note.textContent=chosen.size+' selected · Exact words only. One article per minute.';
+        }
+        count();
+        cross.onchange=()=>{chosen.clear();count();search();};
+        submit.onclick=async()=>{
+            if (!cap.checkValidity()) return cap.reportValidity();
+            if (!confirm('Add links to '+target.dataset.url+' in '+chosen.size+' selected articles across all pages?')) return;
+            submit.disabled=true;
+            try {
+                await bulkRepair('start',{operation:'insert',destination:target.value,url:target.dataset.url,
+                    selected:JSON.stringify(Object.fromEntries(chosen)),cross:Number(cross.checked),limit:cap.value});
+                chosen.clear();
+                count();
+                search();
+            } catch(e) {note.textContent=e.message;submit.disabled=false;}
+        };
+        return function(main,row,anchor) {
+            const toggle=el('input','');
+            toggle.type='checkbox';
+            toggle.checked=chosen.has(row.key);
+            const label=el('label','');
+            label.append(toggle,document.createTextNode(' Include article'));
+            const field=el('input','');
+            field.type='text';
+            field.value=chosen.get(row.key) || anchor;
+            field.placeholder='Exact words from the text preview';
+            field.setAttribute('aria-label','Anchor for '+row.title);
+            const context=el('p','');
+            function update() {
+                const value=field.value.trim();
+                const hit=value.length>=2 && match([document.createTextNode(row.sample)],value);
+                const valid=hit && hit.found[0]===value;
+                const i=valid?hit.found.index:-1;
+                toggle.disabled=!valid;
+                if (!valid) toggle.checked=false;
+                if (toggle.checked && !chosen.has(row.key) && chosen.size>=100) {
+                toggle.checked=false;
+                note.textContent='Queue these 100 articles before selecting more.';
+                return;
+            }
+            if (toggle.checked) chosen.set(row.key,value);
+                else chosen.delete(row.key);
+                context.replaceChildren();
+                if (!valid) context.textContent='Choose an exact phrase in the indexed text.';
+                else context.append(document.createTextNode(row.sample.slice(Math.max(0,i-75),i)),
+                    el('mark',value),document.createTextNode(row.sample.slice(i+value.length,i+value.length+75)));
+                count();
+            }
+            toggle.onchange=field.oninput=update;
+            main.append(label,field,context);
+            update();
+        };
+    }
     function repairProgress(results,run,refresh) {
         if (!run?.id) return;
         const box=el('div','','grit-publication-actions');
         results.append(box);
-        box.append(el('strong',run.running?'Repairing links':run.done===run.total?'Repair complete':'Repair stopped'),
-            el('span',run.url+(run.replacement?' → '+run.replacement:' · Remove link')),
+        const task=run.operation==='insert'?'Link insertion':run.operation==='undo'?'Undo':'Repair';
+        box.append(el('strong',task+(run.running?' running':run.done===run.total?' complete':' stopped')),
+            el('span',task!=='Repair'?run.url:run.url+(run.replacement?' → '+run.replacement:' · Remove link')),
             el('span',run.done+' / '+run.total+' processed · '+run.issues.length+' to review'));
         box.style.overflowWrap='anywhere';
         if (run.error) box.append(el('span',run.error));
@@ -149,7 +251,7 @@
         }
         box.append(button('Refresh results',refresh));
         if (!run.running) return;
-        const stop=button('Stop repairs',async()=>{
+        const stop=button(task==='Repair'?'Stop repairs':'Stop queue',async()=>{
             stop.disabled=true;
             try {await bulkRepair('stop',{id:run.id});refresh();}
             catch (err) {stop.disabled=false;box.append(el('small',err.message));}
@@ -333,6 +435,7 @@
             if ([...scope.options].some(o=>o.value===last)) scope.value=last;
             if (!scope.length) scope.add(new Option('Select an outlet first',''));
         }
+        const review=get('[data-insertion]')?linkReview(panel,search):null;
         let generation=0;
         let verifyTimer;
         function verification(args,offset,run) {
@@ -383,7 +486,7 @@
             const group=scope?.value;
             const reverse=get('[name=reverse]')?.value || '';
             const source=library?null:parse(read());
-            const args=library?{...Object.fromEntries(new FormData(get('form'))),reverse}:
+            const args=library?{...Object.fromEntries(new FormData(get('form'))),reverse,cross:Number(!!get('[data-include-cross]')?.checked)}:
                 {mode:'links',pid:panel.dataset.pid,outlet:group,keyword:get('[data-keyword]').value,
                     internal:Number(get('[data-internal]').checked),cross:Number(get('[data-cross]').checked),
                     text:source.nodes.map(n=>n.data).join(' ').slice(0,12000),target};
@@ -392,7 +495,12 @@
                 const data=await call({...args,offset});
                 if (current!==generation) return;
                 results.replaceChildren();
-                if (args.audit==='broken') repairProgress(results,data.repair,()=>search(offset));
+                if (library && (args.audit==='broken' || reverse || data.repair?.operation==='undo' || data.repair?.running))
+                    repairProgress(results,data.repair,()=>{
+                        const history=get('[data-link-history]');
+                        if (history?.open) showHistory(history,search);
+                        search(offset);
+                    });
                 if (args.audit==='broken') results.append(el('p','Only verified 404 and 410 responses appear here. Run Verify all under Possible broken links to check more URLs.'));
                 if (args.audit==='missing') verification(args,offset,data.verification || {});
                 const list=el('ul','','grit-result-list');
@@ -431,7 +539,8 @@
                         }
                         if (row.topic) {
                             const anchor=suggestion([document.createTextNode(row.sample)],{title:row.topic,tags:'',cats:''});
-                            if (anchor) main.append(el('small','Possible anchor · '+anchor));
+                            if (review) review(main,row,anchor);
+                            else if (anchor) main.append(el('small','Possible anchor · '+anchor));
                         }
                         actions.append(link(reverse?'Review link':'Edit',row.edit),link('Status or trash',row.manage));
                         if (row.status==='publish' && !Number(row.blocked)) actions.append(link('Find incoming links',row.reverse));
@@ -496,6 +605,8 @@
             } catch(e) {results.textContent=e.message;}
         }
         if (library) {
+            const history=get('[data-link-history]');
+            if (history) history.ontoggle=()=>{if (history.open) showHistory(history,search);};
             const audit=get('[name=audit]');
             if (audit) audit.onchange=()=>{
                 get('[name=state]').disabled=!!audit.value;
