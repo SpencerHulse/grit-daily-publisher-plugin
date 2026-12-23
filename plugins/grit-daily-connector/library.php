@@ -34,5 +34,14 @@ function library_page(int $before) {
                 'cats'=>implode(', ', $names[$id]['category_names']), 'tags'=>implode(', ', $names[$id]['tag_names'])];
         }
     }
-    return compact('next','rows');
+    // Piggyback a cached archive count on the page already being requested.
+    $total = get_transient('grit_library_total');
+    if ($total === false) {
+        $total = $wpdb->get_var("SELECT COUNT(*) FROM $wpdb->posts WHERE post_type='post'
+            AND post_status IN ('publish','draft','pending','future') AND post_password=''");
+        if ($total !== null) set_transient('grit_library_total', (int)$total, HOUR_IN_SECONDS);
+    }
+    $page = compact('next','rows');
+    if (is_numeric($total)) $page['total'] = (int)$total;
+    return $page;
 }

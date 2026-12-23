@@ -18,12 +18,18 @@ New article images uploaded through Connector 0.8.48 are proportionally reduced 
 
 ## Article Library and editorial links
 
-Update the dashboard to 1.0.20 and each connector to 0.8.81. In **Article Library**, click **Start sync** once. This is opt-in. The dashboard creates its local `{prefix}grit_library` table on first use (schema 1, InnoDB with FULLTEXT support and CREATE privilege). No destination schema changes are needed. Pause stops the worker and retains the index. Disconnecting a site hides its entries. Treat dashboard backups as sensitive because the index includes unpublished article excerpts.
+Update the dashboard to 1.0.21 and each connector to 0.8.82. In **Article Library**, click **Start sync** once. This is opt-in. The dashboard creates its local `{prefix}grit_library` table on first use (schema 1, InnoDB with FULLTEXT support and CREATE privilege). No destination schema changes are needed. Pause stops the worker and retains the index. Disconnecting a site hides its entries. Treat dashboard backups as sensitive because the index includes unpublished article excerpts.
 
 - Search by keyword, outlet, author, category, tag, status and Eastern publication date. Published is the default. Text preview uses up to 6,000 characters from the beginning of the article. Open, edit, change status or trash through the existing destination controls. Password-protected, private and trashed posts are skipped. Results reflect the last scan, so verify the live post before making a change.
 - In **Review article body**, the paste editor or **Edit and resend**, open **Link suggestions**. Choose an outlet, enable cross-site suggestions if desired, then **Find links**. Matching uses local full-text search over titles, tags and categories. Enter keywords to search manually. Check the proposed phrase in context, change it to exact unlinked text if needed, and choose **Insert** or **Dismiss**. The limit defaults to three inserted suggestions per outlet. Existing anchors are skipped. For new submissions the shared editor displays all suggested links you insert. The delivery step keeps each link only for its selected outlet. Preserve the data-grit-outlet attribute when editing HTML.
 - For reverse linking choose **Find incoming links** on a published item in the library or Recent Publications. The index searches earlier publications for words from the target title and tags. Choose **Review link** to open the older post, check the current text, then insert, preview and save through the normal version-checked editor. Nothing is auto-linked. Results are candidates, not an audit of all existing backlinks.
 - **Exclude from links** hides a post from suggestions while retaining its library entry. Exact category/tag labels Sponsored, Sponsored Content, Advertorial and Paid Content are filtered from candidates. Review commercial suitability before approving a link.
+
+### Outlet progress
+
+Expand **Article Library → Outlet progress** for indexed and total articles per outlet, the last completed pass and connection errors. Counts update during visible sync. Totals arrive with each outlet’s next successful check and are cached on the outlet for an hour. They count published, scheduled, pending and draft posts without passwords. Custom role restrictions and changes since the last count can cause differences. A completed pass means the cursor reached the end of the archive.
+
+You can close the dashboard after starting sync. WP-Cron on the central installation must be running. For predictable timing on a low-traffic site, schedule `wp cron event run --due-now` every minute on the dashboard host.
 
 ### Indexing load and freshness
 

@@ -92,6 +92,12 @@ function library_tick(): void {
         $site = sites()[$accounts[$group]];
         $page = request($site,'library',query:['before'=>$before],timeout:12);
         if (is_array($page) && library_store($group,$before,$page)) {
+            if (isset($page['total']) && is_int($page['total']) && $page['total'] >= 0) {
+                $progress['total'] = $page['total'];
+            } else {
+                unset($progress['total']);
+            }
+            $progress['checked'] = time();
             if (!$head) $progress['cursor'] = $page['next'];
             if (!$page['next']) $progress['complete'] = time();
             $progress['error'] = '';
@@ -161,26 +167,25 @@ function library_screen(): void {
     global $wpdb;
     $sites = sites();
     $groups = library_accounts();
-    $progress = get_option('grit_library_progress',[]);
-    echo '<section class="grit-panel"><h2>Article library</h2><p>Local search · One outlet per minute in the background. Keep this page open for faster indexing, one page every 10 seconds. Requires Connector 0.8.81.</p>';
+    echo '<section class="grit-panel"><h2>Article library</h2><p>WP-Cron continues syncing after you close this page. Keep it visible to index one page every 10 seconds instead of about once a minute.</p>';
     $on = get_option('grit_library_enabled');
     library_button($on?'pause':'start',$on?'Pause sync':'Start sync');
     if (!$groups || !get_option('grit_library_schema')) { echo '</section>'; return; }
-    $table = library_table();
-    $counts = $wpdb->get_results("SELECT outlet,COUNT(*) AS n FROM $table GROUP BY outlet",OBJECT_K);
-    $total = 0;
     $options = '';
-    $report = '';
     foreach ($groups as $group=>$account) {
-        $label = esc_html($sites[$account]['label']);
-        $n = (int)($counts[$group]->n ?? 0);
-        $total += $n;
-        $p = $progress['sites'][$group] ?? [];
-        $report .= '<li>'.$label.' · '.$n.' · '.esc_html(!empty($p['error'])?$p['error']:(!empty($p['complete'])?'Last full pass '.human_time_diff($p['complete']).' ago':'First pass pending')).'</li>';
-        $options .= '<option value="'.$group.'">'.$label.'</option>';
+        $options .= '<option value="'.$group.'">'.esc_html($sites[$account]['label']).'</option>';
     }
-    echo '<details><summary>'.$total.' articles indexed · '.count($groups).' outlets</summary><ul>'.$report.'</ul></details>';
-    if ($on) echo '<p data-sync role="status"></p>';
+    echo '<details class="grit-index"><summary>Outlet progress · <span data-index-summary></span></summary>
+        <p>Totals include published, scheduled, pending and draft posts. Password-protected posts are excluded. Totals are cached for one hour and may lag behind changes.</p>
+        <ul data-index-rows></ul></details>';
+    $counts = $wpdb->get_results('SELECT outlet,COUNT(*) AS n FROM '.library_table().' GROUP BY outlet',OBJECT_K);
+    $initial = [];
+    foreach ($groups as $group=>$account) {
+        $initial[$group] = ['label'=>$sites[$account]['label'],'count'=>(int)($counts[$group]->n ?? 0)];
+    }
+    $state = get_option('grit_library_progress',[]);
+    echo '<div data-index-start="'.esc_attr(wp_json_encode(['outlets'=>$initial,'state'=>$state])).'"></div>';
+    if ($on) echo '<small data-sync role="status"></small>';
     $reverse = library_key(sanitize_text_field($_GET['reverse'] ?? ''));
     echo '<div data-library>';
     if (!empty($_GET['reverse']) && (!$reverse || $reverse['blocked'] || $reverse['status']!=='publish')) {
@@ -217,7 +222,15 @@ add_action('wp_ajax_grit_library',static function () {
     if (!current_user_can(CAPABILITY)) wp_send_json_error('Administrator access required.',403);
     if (input('mode')==='sync') {
         library_tick();
-        wp_send_json_success('Background indexing active. Refresh to see current counts.');
+        $state = get_option('grit_library_progress',[]);
+        $counts = [];
+        // Count only outlets touched since this tab last updated.
+        foreach (library_accounts() as $group=>$account) {
+            if (($state['sites'][$group]['checked'] ?? 0) > absint(input('since'))) {
+                $counts[$group] = (int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM '.library_table().' WHERE outlet=%s',$group));
+            }
+        }
+        wp_send_json_success(['state'=>$state,'counts'=>$counts,'enabled'=>(bool)get_option('grit_library_enabled')]);
     }
     $accounts = library_accounts();
     $sites = sites();

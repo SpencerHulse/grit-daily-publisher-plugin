@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.21
+
+- Add live indexed counts, totals and progress bars per outlet. Connector 0.8.82 includes the hourly cached total in the existing sync response. Existing sync cursors are preserved.
+
 ## 1.0.20
 
 - Add an opt-in local Article Library with paged cross-outlet search, text previews and article management. Schema 1 is created on Start sync.

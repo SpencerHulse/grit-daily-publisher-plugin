@@ -54,5 +54,19 @@ with sync_playwright() as p:
         if edit:
             assert page.locator('[name=replace_body]').is_checked()
             assert page.evaluate('query.target')=='solar'
+    page.set_content('<div data-index-start></div><span data-index-summary></span><ul data-index-rows></ul><small data-sync></small>')
+    page.evaluate('''()=>{
+        document.querySelector('[data-index-start]').dataset.indexStart=JSON.stringify({
+            outlets:{one:{label:'News',count:25},two:{label:'Other',count:0}},
+            state:{last:1,sites:{one:{checked:1,total:100},two:{checked:1,total:0}}}});
+        window.setInterval=fn=>{window.refreshProgress=fn};
+        window.fetch=async()=>({json:async()=>({success:true,data:{enabled:true,counts:{one:50},
+            state:{last:2,sites:{one:{checked:2,total:100},two:{checked:1,total:0}}}}})});
+    }''')
+    page.add_script_tag(path=script)
+    assert page.locator('li span').all_text_contents()==['25 / 100','0 / 0']
+    page.evaluate('refreshProgress()')
+    assert page.locator('li span').all_text_contents()==['50 / 100','0 / 0']
+    assert page.locator('progress').first.evaluate('p=>p.position')==0.5
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')

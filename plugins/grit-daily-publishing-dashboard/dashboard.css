@@ -1543,3 +1543,14 @@
 .grit-dashboard [data-links] .grit-publication-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .grit-dashboard [data-links] .grit-result-list {max-height:420px;overflow:auto}
 .grit-dashboard [data-links] :is(input,select) {max-width:100%}
+
+.grit-dashboard .grit-index {margin:16px 0}
+.grit-dashboard .grit-index summary {cursor:pointer;font-weight:600;color:var(--grit-accent)}
+.grit-dashboard .grit-index li {
+    display:grid;grid-template-columns:1fr 1fr minmax(110px,auto) 1.4fr;
+    gap:12px;align-items:center;padding:10px 0;margin:0;border-top:1px solid var(--grit-rule);
+    font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.grit-dashboard .grit-index progress {width:100%;height:10px;accent-color:var(--grit-accent)}
+.grit-dashboard .grit-index small {color:var(--grit-muted);grid-column:-2}
+@media(max-width:780px){.grit-dashboard .grit-index li {grid-template-columns:1fr 1fr}}

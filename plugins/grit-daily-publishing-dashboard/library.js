@@ -25,16 +25,55 @@
         if (!result.success) throw new Error(result.data || 'Refresh the dashboard to search again.');
         return result.data;
     }
-    const sync = document.querySelector('[data-sync]');
-    if (sync) {
-        let busy=false;
-        setInterval(async()=>{
-            if (busy || document.hidden) return;
-            busy=true;
-            try { sync.textContent=await call({mode:'sync'}); }
-            catch (e) { sync.textContent=e.message; }
-            finally { busy=false; }
-        },10000);
+    const start = document.querySelector('[data-index-start]');
+    if (start) {
+        const {outlets,state} = JSON.parse(start.dataset.indexStart);
+        const sync = document.querySelector('[data-sync]');
+        let since = 0, busy = false;
+        const fmt = n => n.toLocaleString();
+        function render(progress,counts={}) {
+            since = progress.last || 0;
+            let indexed = 0;
+            const list = document.querySelector('[data-index-rows]');
+            list.replaceChildren();
+            for (const [group,site] of Object.entries(outlets)) {
+                const p = progress.sites?.[group] || {};
+                const n = site.count = counts[group] ?? site.count;
+                indexed += n;
+                const known = Number.isInteger(p.total);
+                const row = el('li','');
+                const amount = known ? fmt(n)+' / '+fmt(p.total) : fmt(n)+' indexed';
+                const bar = el('progress','');
+                bar.setAttribute('aria-label',site.label+' indexed');
+                bar.max = Math.max(n,p.total || 0,1);
+                bar.value = known && !p.total && !n ? 1 : n;
+                bar.hidden = !known;
+                const status = p.error || (!known && p.checked ? 'Update Connector to 0.8.82 for totals' :
+                    p.complete ? 'Last full pass '+new Date(p.complete*1000).toLocaleString() :
+                    p.checked ? 'Indexing' : 'Waiting for first check');
+                row.append(el('strong',site.label),bar,el('span',amount),el('small',status));
+                list.append(row);
+            }
+            document.querySelector('[data-index-summary]').textContent =
+                fmt(indexed)+' articles indexed across '+Object.keys(outlets).length+' outlets';
+        }
+        render(state);
+        if (sync) {
+            const timer=setInterval(async()=>{
+                if (busy || document.hidden) return;
+                busy=true;
+                try {
+                    const update=await call({mode:'sync',since});
+                    render(update.state,update.counts);
+                    sync.textContent='';
+                    if (!update.enabled) {
+                        clearInterval(timer);
+                        sync.textContent='Sync paused. Refresh to update controls.';
+                    }
+                } catch (e) { sync.textContent=e.message; }
+                finally { busy=false; }
+            },10000);
+        }
     }
 
     // Operate on a single text node. Never replace text inside existing links or media.

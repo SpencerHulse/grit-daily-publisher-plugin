@@ -35,9 +35,12 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
                 'post_content'=>'Solar battery technology and emerging trends.',
                 'post_password'=>$i===2?'hidden':'','post_date'=>date('Y-m-d H:i:s',time()-86400*(5-$i))]);
         }
+        delete_transient('grit_library_total');
         $result=rest_do_request(new \WP_REST_Request('GET','/grit-daily/v1/library'));
         $page=$result->get_data();
         $check($result->get_status()===200 && count($page['rows'])<=25,'route');
+        $count = (int)$wpdb->get_var("SELECT COUNT(*) FROM $wpdb->posts WHERE post_type='post' AND post_status IN ('publish','future','pending','draft') AND post_password=''");
+        $check($page['total']===$count && (int)get_transient('grit_library_total')===$count,'archive total');
         $check(!in_array($ids[2],array_column($page['rows'],'id')),'password leak');
         $check(count(library_accounts())===2,'duplicate accounts');
         $calls=0;
@@ -54,6 +57,10 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             update_option('grit_library_progress',[],false);
             library_tick();
             library_tick();
+            $check(wp_next_scheduled('grit_library_tick') && get_option('grit_library_progress')['sites'][$group]['total']===$count,'cron and progress');
+            ob_start();
+            library_screen();
+            $check(str_contains(ob_get_clean(),'data-index-start'),'progress panel');
             $check($calls===1,'sync request limit');
         } finally {
             update_option('grit_library_progress',$previous,false);
@@ -77,6 +84,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         $check(library_store($group,0,['next'=>0,'rows'=>[]]) && !library_key($key),'cleanup');
         echo "PASS library sync, private exclusion, local search, suggestions, reverse, outlet scoping and reconciliation\n";
     } finally {
+        delete_transient('grit_library_total');
         foreach ($ids as $id) wp_delete_post($id,true);
         $wpdb->delete($table,['outlet'=>$group]);
         remove_filter('pre_option_grit_sites',$accounts);
