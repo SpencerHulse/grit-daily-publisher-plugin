@@ -5,9 +5,9 @@ defined('ABSPATH') || exit;
 
 add_action('wp_ajax_grit_inline_ticket', __NAMESPACE__ . '\inline_ticket');
 
-function inline_image_button(string $editor): void {
-    printf('<div class="grit-inline-tools" data-grit-editor="%s" data-grit-nonce="%s"><button type="button" class="button" data-grit-insert-image>Insert image from computer</button><input type="file" data-grit-image-file accept="image/jpeg,image/png,image/gif,image/webp" hidden><input type="hidden" name="inline_refs" value=""><p class="description">Inline images upload directly to the selected destination when you queue the article.</p><p role="status" data-grit-inline-status></p></div>',
-        esc_attr($editor), esc_attr(wp_create_nonce('grit_inline_ticket')));
+function inline_image_button(string $editor, string $refs = 'inline_refs', string $saved = ''): void {
+    printf('<div class="grit-inline-tools" data-grit-editor="%s" data-grit-nonce="%s"><button type="button" class="button" data-grit-insert-image>Insert image from computer</button><input type="file" data-grit-image-file accept="image/jpeg,image/png,image/gif,image/webp" hidden><input type="hidden" name="%s" value="%s"><p class="description">Inline images upload directly to the selected destination when you queue the article.</p><p role="status" data-grit-inline-status></p></div>',
+        esc_attr($editor), esc_attr(wp_create_nonce('grit_inline_ticket')), esc_attr($refs), esc_attr($saved));
 }
 
 function inline_ticket(): void {
@@ -56,8 +56,8 @@ function mark_inline_images(string $html): string {
     return $images->get_updated_html();
 }
 
-function destination_inline_refs(string $html, string $destination) {
-    $input = json_decode(input('inline_refs'), true);
+function destination_inline_refs(string $html, string $destination, ?string $json = null) {
+    $input = json_decode($json ?? input('inline_refs'), true);
     $refs = [];
     $images = new \WP_HTML_Tag_Processor($html);
     while ($images->next_tag('IMG')) {

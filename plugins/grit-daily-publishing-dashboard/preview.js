@@ -150,6 +150,13 @@
                 frame.onload = () => {
                     if (request.signal.aborted) return;
                     const preview = frame.contentDocument;
+                    const local = scope.querySelector('.grit-inline-tools')?.localImages;
+                    for (const picture of preview.querySelectorAll('img[data-grit-inline]')) {
+                        const key = picture.dataset.gritInline;
+                        if (!/^[a-f0-9-]{36}$/.test(key)) continue;
+                        const src = local?.get(key);
+                        if (src?.startsWith('blob:')) picture.src = src;
+                    }
                     const controls = new Map();
                     for (const picture of preview.querySelectorAll('img[data-grit-doc-image]')) {
                         const key = picture.dataset.gritDocImage;
@@ -195,7 +202,7 @@
                     window.gritPreviewMedia(frame);
                 };
                 frame.srcdoc = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-                    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+                    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
                     <meta name="referrer" content="no-referrer"><style>
                     body{margin:0;color:#172638;background:#fff;font:17px/1.65 Georgia,serif;overflow-wrap:anywhere}
                     article{max-width:720px;margin:auto;padding:24px}h1{font:700 clamp(26px,5vw,42px)/1.15 system-ui;margin:0 0 24px}

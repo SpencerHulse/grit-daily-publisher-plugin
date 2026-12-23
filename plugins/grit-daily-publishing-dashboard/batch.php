@@ -202,7 +202,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
     if (!$title || !is_string($fields['slug'] ?? '') || !is_string($body) || strlen($body) > BATCH_BODY_LIMIT || trim(wp_strip_all_tags($body)) === '') {
         return new \WP_Error('grit_batch', 'Enter a title and an article body under 256 KB.');
     }
-    $content = normalize_article(clean_batch_document_markup($body));
+    $content = normalize_article(mark_inline_images(clean_batch_document_markup($body)));
     if (trim(wp_strip_all_tags($content)) === '') {
         return new \WP_Error('grit_batch', 'The article body is empty after formatting cleanup.');
     }
@@ -232,6 +232,9 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
         $job['origin'] = get_post_meta($id, '_grit_origin', true) ?: get_post_meta($id, '_grit_google_document', true);
         $job['publication_log'] = !$controlled && ($fields['publication_log'] ?? '') === '1' &&
             log_submissions() && !metadata_exists('post', $id, '_grit_sheet_defaults');
+        $refs = destination_inline_refs($job['post']['content'], $account, (string)($fields['inline_refs'] ?? ''));
+        if (is_wp_error($refs)) return $refs;
+        if ($refs) $job['inline_refs'] = $refs;
         $jobs[$account] = $job;
     }
     if (!$jobs) {
@@ -282,6 +285,7 @@ function batch_queue_article(\WP_Post $record, array $fields, array $sites, bool
                     $job['image_caption'] = $caption;
                 }
             }
+            if (!empty($job['inline_refs']) && $caption !== '') $job['image_caption'] = $caption;
             $key = '_grit_job_' . $account;
             $existing = get_post_meta($id, $key, true);
             if (!empty($existing['key'])) {
@@ -506,8 +510,9 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     echo '<p class="description">Featured images can be up to 20 MB before resizing and 5 MB afterward. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
     add_in_picker($prefix . '[closing]', $saved['closing'] ?? '');
     wp_enqueue_editor();
-    printf('<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>
-        <div class="grit-body-modes" role="group" aria-label="Article body view" hidden>
+    echo '<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
+    inline_image_button('grit_visual_' . $id, $prefix . '[inline_refs]', (string)($saved['inline_refs'] ?? ''));
+    printf('<div class="grit-body-modes" role="group" aria-label="Article body view" hidden>
             <button type="button" class="button" aria-pressed="true">Visual</button>
             <button type="button" class="button" aria-pressed="false">HTML</button>
         </div>

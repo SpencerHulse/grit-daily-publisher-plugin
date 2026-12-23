@@ -4,16 +4,20 @@
 
     for (const tools of document.querySelectorAll('.grit-inline-tools')) {
         const form = tools.closest('form');
-        const textarea = document.getElementById(tools.dataset.gritEditor);
+        const card = tools.closest('.grit-batch-article');
+        const panel = tools.closest('.grit-body-editor');
+        const textarea = panel ? panel.querySelector('textarea[name]') : document.getElementById(tools.dataset.gritEditor);
         const picker = tools.querySelector('[data-grit-image-file]');
         const button = tools.querySelector('[data-grit-insert-image]');
         const status = tools.querySelector('[data-grit-inline-status]');
-        const references = form.elements.inline_refs;
+        const references = tools.querySelector('input[type="hidden"]');
         const images = new Map();
+        tools.localImages = new Map();
         let selection;
         let uploading = false;
-        let ready = false;
-        const editor = () => window.tinymce?.get(textarea.id);
+        let refs = {};
+        try { refs = JSON.parse(references.value || '{}') || {}; } catch { references.value = ''; }
+        const editor = () => (!panel || textarea.hidden) && window.tinymce?.get(tools.dataset.gritEditor);
 
         const replaceBody = form.elements.replace_body;
         if (replaceBody) {
@@ -76,6 +80,7 @@
             const img = document.createElement('img');
             img.className = 'grit-local-' + id;
             img.src = URL.createObjectURL(file);
+            tools.localImages.set(id, img.src);
             img.alt = '';
             images.set(id, file);
             const visual = editor();
@@ -87,16 +92,25 @@
                 textarea.setRangeText(img.outerHTML, selection, selection, 'end');
                 textarea.focus();
             }
+            panel?.dispatchEvent(new Event('grit:sync'));
+            textarea.dispatchEvent(new Event('input', {bubbles:true}));
             if (form.elements.replace_body) form.elements.replace_body.checked = true;
             status.textContent = 'Image inserted. It will upload when you queue the article.';
         });
 
         form.addEventListener('submit', async (event) => {
+            if (event.submitter?.name === 'discard' || (card && !card.querySelector('[name$="[selected]"]')?.checked)) return;
+            if (uploading || button.disabled) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                return;
+            }
             const documentFile = form.elements.document?.files[0];
             if (documentFile && /\.docx$/i.test(documentFile.name)) return;
-            if (ready || (form.elements.replace_body && !form.elements.replace_body.checked)) return;
+            if (form.elements.replace_body && !form.elements.replace_body.checked) return;
             const visual = editor();
             const content = visual && !visual.isHidden() ? visual.getContent() : textarea.value;
+            if (!content.includes('grit-local-')) return;
             const html = new DOMParser().parseFromString(content, 'text/html');
             const selectedImages = new Map();
             for (const img of html.querySelectorAll('img')) {
@@ -106,10 +120,18 @@
                 }
             }
             if (!selectedImages.size) return;
-            event.preventDefault();
-            if (uploading) return;
+            if (card && !card.querySelector('select[name$="[account]"]:enabled')) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                alert('Select an outlet for the article with inline images before submitting.');
+                return;
+            }
             const destinations = form.elements.destination ? [form.elements.destination.value] :
-                Array.from(form.querySelectorAll('select[name$="[account]"]:enabled'), select => select.value).filter(Boolean);
+                Array.from((card || form).querySelectorAll('select[name$="[account]"]:enabled'), select => select.value).filter(Boolean);
+            // Resume through the same form after each card, before batch.js disables outlet fields.
+            if (destinations.length && destinations.every(site => [...selectedImages.keys()].every(id => refs[site]?.[id]))) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
             if (!destinations.length) {
                 status.textContent = 'Choose a destination before uploading inline images.';
                 return;
@@ -122,12 +144,13 @@
             uploading = true;
             button.disabled = true;
             try {
-                const refs = {};
+
                 for (const [id, [file, alt]] of selectedImages) {
                     status.textContent = 'Uploading ' + file.name + ' to the selected destinations…';
                     const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
                     const sha256 = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
                     await Promise.all([...new Set(destinations)].map(async destination => {
+                        if (refs[destination]?.[id]) return;
                         const response = await fetch(window.ajaxurl, {
                             method: 'POST',
                             body: new URLSearchParams({
@@ -150,14 +173,17 @@
                     }));
                 }
                 references.value = JSON.stringify(refs);
-                ready = true;
+                uploading = false;
+                button.disabled = false;
+                status.textContent = 'Inline images uploaded.';
                 form.requestSubmit(event.submitter || undefined);
             } catch (error) {
                 status.textContent = 'Inline image upload failed. ' + error.message;
+                if (card) alert(status.textContent);
             } finally {
                 uploading = false;
                 button.disabled = false;
             }
-        });
+        }, !!card);
     }
 })();

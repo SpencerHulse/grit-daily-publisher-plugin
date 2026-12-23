@@ -82,6 +82,13 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY) |
         }
         $fields = ['title'=>'Round trip', 'body'=>$body,'closing'=>'','publication_log'=>'1',
             'destinations'=>[$group=>['account'=>'fixture','include'=>'1','status'=>'pending']]];
+        $marker = wp_generate_uuid4();
+        $local = '<img class="grit-local-' . $marker . '" src="blob:https://example.test/local">';
+        $normalized = normalize_article(mark_inline_images(clean_batch_document_markup($local)));
+        $ref = str_repeat('a',64);
+        $refs = wp_json_encode(['fixture'=>[$marker=>$ref]]);
+        $check(!str_contains($normalized,'blob:') && destination_inline_refs($normalized,'fixture',$refs) === [$marker=>$ref]
+            && is_wp_error(destination_inline_refs($normalized,'other',$refs)), 'Inline image reference isolation failed');
         $result = batch_queue_article(get_post($id),$fields,['fixture'=>$site],token:$token);
         $check(!is_wp_error($result),'Queue failed');
         start_submission($result['sending'],$token);

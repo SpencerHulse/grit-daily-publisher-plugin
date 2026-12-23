@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.18
+
+- Insert local images into imported articles in Visual or HTML review. Preview them before uploading directly to the selected outlets for each article.
+
 ## 1.0.17
 
 - Add to end inserts linked closings into the current submission editor and synchronizes the body for preview and delivery. Source files and existing preset closings keep a separate editable ending. Preview exposes link destinations on hover.
