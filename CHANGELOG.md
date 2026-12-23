@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.32
+
+- Serialize indexing, verification and bulk link repairs. Yield to active deliveries and publishing events due within 30 seconds. Pause maintenance for ten minutes after a slow step.
+- Keep existing indexing positions and incremental checks. Start the next full reconciliation 30 days after completion.
+- Batch outlet progress counts into one query. Test 190,000 keys, delivery priority, lock contention, preserved progress and Rank Math filters in CI.
+
 ## 1.0.31
 
 - Group dashboard navigation into Overview, Publishing, Content Library, SEO and Administration.

@@ -10,6 +10,11 @@ function sites(): array {
     return (array) get_option('grit_sites', []);
 }
 
+function delivery_lock_name(string $scope): string {
+    global $wpdb;
+    return 'grit-send-' . substr(hash('sha256', DB_NAME . ':' . $wpdb->posts . ':' . $scope), 0, 48);
+}
+
 function site_group(string $url): string {
     return hash('sha256', strtolower((string) wp_parse_url($url, PHP_URL_HOST)) . ':' .
         (wp_parse_url($url, PHP_URL_PORT) ?? 443) . untrailingslashit((string) wp_parse_url($url, PHP_URL_PATH)));

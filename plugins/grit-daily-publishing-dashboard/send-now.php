@@ -9,7 +9,7 @@ function run_locked_delivery(int $record, string $destination, callable $send): 
     global $wpdb;
     $site = sites()[$destination] ?? null;
     $scope = $site ? site_group($site['url']) : $destination;
-    $lock = 'grit-send-' . substr(hash('sha256', DB_NAME . ':' . $wpdb->posts . ':' . $scope), 0, 48);
+    $lock = delivery_lock_name($scope);
     if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
         return false;
     }

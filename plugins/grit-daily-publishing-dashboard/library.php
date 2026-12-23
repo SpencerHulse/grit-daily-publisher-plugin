@@ -2,6 +2,15 @@
 namespace GritDailyDashboard;
 defined('ABSPATH') || exit;
 
+function library_counts(array $groups): array {
+    global $wpdb;
+    if (!$groups) return [];
+    $in = implode(',',array_fill(0,count($groups),'%s'));
+    $rows = $wpdb->get_results($wpdb->prepare('SELECT outlet,COUNT(*) AS n FROM '.library_table().
+        " WHERE outlet IN ($in) GROUP BY outlet",array_values($groups)));
+    return array_map('intval',array_column($rows,'n','outlet')) + array_fill_keys($groups,0);
+}
+
 function library_table(): string {
     global $wpdb;
     return $wpdb->prefix . 'grit_library';
@@ -110,9 +119,9 @@ function library_plan(array $groups,array $state,int $now): ?array {
         $p = $state['sites'][$group] ?? [];
         if (($p['retry'] ?? 0)>$now) continue;
         $done = !empty($p['complete']);
-        $weekly = ($p['weekly'] ?? (($p['complete'] ?? 0)+WEEK_IN_SECONDS)) <= $now;
+        $archiveDue = ($p['complete'] ?? 0)+30*DAY_IN_SECONDS <= $now;
         $delta = $done && (!empty($p['manual']) || !empty($p['changes_before']) || ($p['due'] ?? 0)<=$now);
-        if ($done && !$delta && !$weekly && empty($p['cursor'])) continue;
+        if ($done && !$delta && !$archiveDue && empty($p['cursor'])) continue;
         $rank = !empty($p['manual']) ? 3 : ($delta && empty($p['changes_before']) ? 2 : 1);
         if ($rank > $priority) {
             $winner = [$group,$i,$delta];
@@ -129,6 +138,45 @@ function library_pace(array $progress, int $now, int $articles): array {
     $samples = $progress['pace'] ?? [];
     $samples[] = [$elapsed,$articles];
     return array_slice($samples,-6);
+}
+
+// Never take a delivery lock. A new publication can start even during a slow HTTP request.
+function publishing_busy(): bool {
+    global $wpdb;
+    foreach (_get_cron_array() as $when=>$hooks) {
+        if ($when > time()+30) break;
+        if (isset($hooks['grit_dispatch']) || isset($hooks['grit_dispatch_revision']) ||
+            isset($hooks['grit_paced_delivery']) || isset($hooks['publish_future_post'])) return true;
+    }
+    $checks = [];
+    foreach (library_accounts() as $group=>$id) {
+        $checks[] = $wpdb->prepare('IS_USED_LOCK(%s) IS NOT NULL',delivery_lock_name($group));
+    }
+    return $checks && '0' !== (string)$wpdb->get_var('SELECT '.implode(' OR ',$checks));
+}
+
+function maintenance_step(string $hook, callable $work): bool {
+    global $wpdb;
+    $lock='grit-maint-'.md5(DB_NAME.':'.library_table());
+    $held=false;
+    try {
+        if ((int)get_option('grit_maintenance_after',0)<=time()) {
+            $held=(bool)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock));
+            if ($held && !publishing_busy()) {
+                $start=microtime(true);
+                try {
+                    $work();
+                } finally {
+                    if (microtime(true)-$start>=8) update_option('grit_maintenance_after',time()+600,false);
+                }
+                return true;
+            }
+        }
+        if (!wp_next_scheduled($hook)) wp_schedule_single_event(time()+60,$hook);
+        return false;
+    } finally {
+        if ($held) $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
+    }
 }
 
 function library_tick(string $manual=''): bool {
@@ -152,74 +200,81 @@ function library_tick(string $manual=''): bool {
         if (($state['last'] ?? 0)>$now-5) return true;
         $plan = library_plan(array_keys($accounts),$state,$now);
         if (!$plan) return true;
-        [$group,$i,$delta] = $plan;
-        $p = $state['sites'][$group] ?? [];
-        $local = library_local($group);
-        $interval = $local ? 15*MINUTE_IN_SECONDS : 2*HOUR_IN_SECONDS;
-        // Older versions have no change watermark. Overlap the last pass on upgrade.
-        $p['since'] ??= max(1,($p['complete'] ?? $now) - (isset($p['checked']) ? WEEK_IN_SECONDS : 60));
-        $before = $delta ? ($p['changes_before'] ?? 0) : ($p['cursor'] ?? 0);
-        if ($delta) {
-            $p['started'] ??= $now;
-            $p['high'] ??= (int)$wpdb->get_var($wpdb->prepare('SELECT MAX(pid) FROM '.library_table().' WHERE outlet=%s',$group));
-        }
-        $started = microtime(true);
-        // Manual checks and a periodic safety sweep always inspect the database.
-        $reuse = $delta && !$before && empty($p['manual']) && ($p['scanned'] ?? 0)>$now-6*HOUR_IN_SECONDS;
-        $page = library_fetch(sites()[$accounts[$group]],$local,$before,$delta?$p['since']:0,$p['high'] ?? 0,
-            $reuse ? ($p['generation'] ?? '') : '');
-        $slow = microtime(true)-$started >= 8;
-        unset($p['manual']);
-        if (is_array($page) && library_store($group,$before,$page,$delta)) {
-            if (isset($page['total']) && is_int($page['total'])) $p['total']=$page['total'];
-            $checked = time();
-            if (empty($p['complete']) && $page['next']) {
-                $p['pace'] = library_pace($p,$checked,count($page['rows']));
-            } else {
-                unset($p['pace']);
-            }
-            if ($page['rows'] || !empty($page['removed']) || !$delta) $p['count_changed'] = $checked;
-            $p['checked'] = $checked;
-            $p['error'] = '';
-            $p['failures'] = 0;
-            $p['retry'] = $slow ? time()+600 : 0;
-            if ($delta && !empty($page['unchanged'])) {
-                // Preserve the last real scan watermark for delayed writes.
-                unset($p['started']);
-                $p['due'] = time()+$interval;
-            } elseif ($delta) {
-                $p['generation'] = sanitize_key($page['generation'] ?? '');
-                $p['scanned'] = $checked;
-                // Freeze the upper ID at the first page so concurrent inserts remain visible next time.
-                $p['through'] ??= (int)($page['high'] ?? $p['high']);
-                $p['changes_before'] = $page['next'];
-                if (!$page['next']) {
-                    $p['since'] = $p['started']-60;
-                    $p['high'] = $p['through'];
-                    unset($p['started'],$p['through']);
-                    $p['due'] = time()+$interval;
-                }
-            } else {
-                $p['cursor'] = $page['next'];
-                if (!$page['next']) {
-                    // Catch changes made during the initial scan on the next turn.
-                    $p['complete'] = time();
-                    $p['weekly'] = time()+WEEK_IN_SECONDS;
-                }
-            }
-        } else {
-            $p['failures'] = min(5,1+($p['failures'] ?? 0));
-            $p['retry'] = time()+min(7200,600*(2**($p['failures']-1)));
-            $p['error'] = is_wp_error($page) ? $page->get_error_message() : 'Could not index this page.';
-        }
-        $state['sites'][$group]=$p;
-        $state['step']=$i+1;
-        $state['last']=time();
-        update_option('grit_library_progress',$state,false);
+        maintenance_step('grit_library_tick',static function () use ($plan,$state,$accounts,$now) {
+            library_sync_page($plan,$state,$accounts,$now);
+        });
         return true;
     } finally {
         $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
     }
+}
+
+function library_sync_page(array $plan,array $state,array $accounts,int $now): void {
+    global $wpdb;
+    [$group,$i,$delta] = $plan;
+    $p = $state['sites'][$group] ?? [];
+    $local = library_local($group);
+    $interval = $local ? 15*MINUTE_IN_SECONDS : 2*HOUR_IN_SECONDS;
+    // Older versions have no change watermark. Overlap the last pass on upgrade.
+    $p['since'] ??= max(1,($p['complete'] ?? $now) - (isset($p['checked']) ? WEEK_IN_SECONDS : 60));
+    $before = $delta ? ($p['changes_before'] ?? 0) : ($p['cursor'] ?? 0);
+    if ($delta) {
+        $p['started'] ??= $now;
+        $p['high'] ??= (int)$wpdb->get_var($wpdb->prepare('SELECT MAX(pid) FROM '.library_table().' WHERE outlet=%s',$group));
+    }
+    $started = microtime(true);
+    // Manual checks and a periodic safety sweep always inspect the database.
+    $reuse = $delta && !$before && empty($p['manual']) && ($p['scanned'] ?? 0)>$now-6*HOUR_IN_SECONDS;
+    $page = library_fetch(sites()[$accounts[$group]],$local,$before,$delta?$p['since']:0,$p['high'] ?? 0,
+        $reuse ? ($p['generation'] ?? '') : '');
+    $slow = microtime(true)-$started >= 8;
+    unset($p['manual']);
+    if (is_array($page) && library_store($group,$before,$page,$delta)) {
+        if (isset($page['total']) && is_int($page['total'])) $p['total']=$page['total'];
+        $checked = time();
+        if (empty($p['complete']) && $page['next']) {
+            $p['pace'] = library_pace($p,$checked,count($page['rows']));
+        } else {
+            unset($p['pace']);
+        }
+        if ($page['rows'] || !empty($page['removed']) || !$delta) $p['count_changed'] = $checked;
+        $p['checked'] = $checked;
+        $p['error'] = '';
+        $p['failures'] = 0;
+        $p['retry'] = $slow ? time()+600 : 0;
+        if ($delta && !empty($page['unchanged'])) {
+            // Preserve the last real scan watermark for delayed writes.
+            unset($p['started']);
+            $p['due'] = time()+$interval;
+        } elseif ($delta) {
+            $p['generation'] = sanitize_key($page['generation'] ?? '');
+            $p['scanned'] = $checked;
+            // Freeze the upper ID at the first page so concurrent inserts remain visible next time.
+            $p['through'] ??= (int)($page['high'] ?? $p['high']);
+            $p['changes_before'] = $page['next'];
+            if (!$page['next']) {
+                $p['since'] = $p['started']-60;
+                $p['high'] = $p['through'];
+                unset($p['started'],$p['through']);
+                $p['due'] = time()+$interval;
+            }
+        } else {
+            $p['cursor'] = $page['next'];
+            if (!$page['next']) {
+                // Catch changes made during the initial scan on the next turn.
+                $p['complete'] = time();
+                unset($p['weekly']);
+            }
+        }
+    } else {
+        $p['failures'] = min(5,1+($p['failures'] ?? 0));
+        $p['retry'] = time()+min(7200,600*(2**($p['failures']-1)));
+        $p['error'] = is_wp_error($page) ? $page->get_error_message() : 'Could not index this page.';
+    }
+    $state['sites'][$group]=$p;
+    $state['step']=$i+1;
+    $state['last']=time();
+    update_option('grit_library_progress',$state,false);
 }
 add_action('grit_library_tick',__NAMESPACE__ . '\library_tick');
 
@@ -306,7 +361,7 @@ function library_screen(string $tab='library'): void {
     echo '<section class="grit-panel"><h2>'.esc_html($heading).'</h2>';
     $on=get_option('grit_library_enabled');
     if ($tab==='library') {
-        echo '<p>Initial indexing continues with WP-Cron. After each outlet finishes, changes sync every 15 minutes locally and every 2 hours elsewhere, with a weekly archive check.</p>';
+        echo '<p>Initial indexing continues with WP-Cron. After each outlet finishes, changes sync every 15 minutes locally and every 2 hours elsewhere, with an archive check every 30 days.</p>';
         library_button($on?'pause':'start',$on?'Pause sync':'Start sync');
         if ($on) echo ' <button type="button" class="button" data-sync-all>Sync all</button>';
     } else {
@@ -321,10 +376,10 @@ function library_screen(string $tab='library'): void {
         echo '<details class="grit-index"><summary>Outlet progress · <span data-index-summary></span></summary>
             <p>Totals include published, scheduled, pending and draft posts. Password-protected posts are excluded. Totals are cached for one hour and may lag behind changes.</p>
             <ul data-index-rows></ul></details>';
-        $counts = $wpdb->get_results('SELECT outlet,COUNT(*) AS n FROM '.library_table().' GROUP BY outlet',OBJECT_K);
+        $counts = library_counts(array_keys($groups));
         $initial = [];
         foreach ($groups as $group=>$account) {
-            $initial[$group] = ['local'=>library_local($group),'label'=>$sites[$account]['label'],'count'=>(int)($counts[$group]->n ?? 0)];
+            $initial[$group] = ['local'=>library_local($group),'label'=>$sites[$account]['label'],'count'=>(int)($counts[$group] ?? 0)];
         }
         $state = get_option('grit_library_progress',[]);
         echo '<div data-index-start="'.esc_attr(wp_json_encode(['outlets'=>$initial,'state'=>$state])).'"></div>';
@@ -390,13 +445,13 @@ function library_panel(string $group='',int $pid=0): void {
 add_action('grit_repair_tick',static function () {
     require_once __DIR__.'/link-index.php';
     require_once __DIR__.'/repair-queue.php';
-    repair_queue('tick');
+    maintenance_step('grit_repair_tick',static fn()=>repair_queue('tick'));
 });
 
 add_action('grit_verify_tick',static function () {
     require_once __DIR__.'/link-index.php';
     require_once __DIR__.'/verify-queue.php';
-    verify_run('tick');
+    maintenance_step('grit_verify_tick',static fn()=>verify_run('tick'));
 });
 
 add_action('wp_ajax_grit_library',static function () {
@@ -412,10 +467,10 @@ add_action('wp_ajax_grit_library',static function () {
         // Count only outlets touched since this tab last updated.
         foreach (library_accounts() as $group=>$account) {
             if (($state['sites'][$group]['count_changed'] ?? 0) > absint(input('since'))) {
-                $counts[$group] = (int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM '.library_table().' WHERE outlet=%s',$group));
+                $counts[] = $group;
             }
         }
-        wp_send_json_success(['state'=>$state,'counts'=>$counts,'enabled'=>(bool)get_option('grit_library_enabled')]);
+        wp_send_json_success(['state'=>$state,'counts'=>library_counts($counts),'enabled'=>(bool)get_option('grit_library_enabled')]);
     }
     require_once __DIR__.'/link-index.php';
     if (input('mode')==='history') {

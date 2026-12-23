@@ -65,7 +65,7 @@
             for (const [group,site] of Object.entries(outlets)) {
                 const p = progress.sites?.[group] || {};
                 const due = p.manual || !p.complete || p.cursor || p.changes_before ? 0 :
-                    Math.min(p.due || 0,p.weekly || p.complete+604800);
+                    Math.min(p.due || 0,p.complete+2592000);
                 delay = Math.min(delay,Math.max(due,p.retry || 0)-nowSeconds);
                 const n = site.count = counts[group] ?? site.count;
                 indexed += n;

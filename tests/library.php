@@ -38,6 +38,20 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
                 'post_content'=>'Solar battery technology and emerging trends.',
                 'post_password'=>$i===2?'hidden':'','post_date'=>date('Y-m-d H:i:s',time()-86400*(5-$i))]);
         }
+        $original=$GLOBALS['wp_query'];
+        $GLOBALS['wp_query']=new \WP_Query(['p'=>$ids[0]]);
+        try {
+            $robots=['index'=>'index','follow'=>'follow'];
+            $check(apply_filters('rank_math/frontend/robots',$robots)===$robots,'respect Rank Math defaults');
+            update_post_meta($ids[0],'_grit_indexing','noindex');
+            update_post_meta($ids[0],'_grit_canonical_url','https://fixture.test/source');
+            $check(apply_filters('rank_math/frontend/canonical','original')==='https://fixture.test/source','canonical override');
+            $check(apply_filters('rank_math/frontend/robots',$robots)===['follow'=>'follow','index'=>'noindex'],'preserve follow');
+            delete_post_meta($ids[0],'_grit_indexing');
+            delete_post_meta($ids[0],'_grit_canonical_url');
+        } finally {
+            $GLOBALS['wp_query']=$original;
+        }
         delete_transient('grit_library_total');
         $result=rest_do_request(new \WP_REST_Request('GET','/grit-daily/v1/library'));
         $page=$result->get_data();
@@ -71,8 +85,41 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $mixed=['sites'=>[$group=>['cursor'=>190],$other=>['complete'=>$now,'due'=>$now+7200]]];
             $check(library_plan([$group,$other],$mixed,$now)===[$group,0,false],'unfinished outlet');
             $check(library_plan([$group,$other],$mixed,$now+7200)===[$other,1,true],'incremental due');
-            $mixed['sites'][$other]['due']=$now+WEEK_IN_SECONDS+60;
-            $check(library_plan([$other],$mixed,$now+WEEK_IN_SECONDS)===[$other,0,false],'weekly');
+            $mixed['sites'][$other]['due']=$now+31*DAY_IN_SECONDS;
+            $mixed['sites'][$other]['weekly']=$now+WEEK_IN_SECONDS;
+            $check(!library_plan([$other],$mixed,$now+WEEK_IN_SECONDS),'legacy weekly deadline ignored');
+            $check(library_plan([$other],$mixed,$now+30*DAY_IN_SECONDS)===[$other,0,false],'monthly');
+            update_option('grit_library_progress',$mixed,false);
+            $check(run_locked_delivery($ids[0],'local',static function() use ($check) {
+                $check(publishing_busy(),'delivery visible');
+                library_tick();
+                do_action('grit_repair_tick');
+                do_action('grit_verify_tick');
+            }),'publishing lock');
+            foreach (['grit_verify_tick','grit_repair_tick'] as $hook) {
+                $check(wp_next_scheduled($hook),'maintenance rescheduled');
+                wp_clear_scheduled_hook($hook);
+            }
+            wp_schedule_single_event($now+10,'grit_paced_delivery',['fixture']);
+            library_tick();
+            wp_clear_scheduled_hook('grit_paced_delivery',['fixture']);
+            update_option('grit_maintenance_after',$now+600,false);
+            library_tick();
+            delete_option('grit_maintenance_after');
+            $check($calls===1 && get_option('grit_library_progress')===$mixed,'no cursor movement or requests during deferral');
+            $check(!publishing_busy(),'priority released');
+            $peer=new \wpdb(DB_USER,DB_PASSWORD,DB_NAME,DB_HOST);
+            try {
+                $lock='grit-maint-'.md5(DB_NAME.':'.library_table());
+                $check($peer->get_var($peer->prepare('SELECT GET_LOCK(%s,0)',$lock)),'parallel worker');
+                library_tick();
+                $check($calls===1 && get_option('grit_library_progress')===$mixed,'shared maintenance exclusion');
+            } finally {
+                $peer->close();
+            }
+            $check(maintenance_step('grit_library_tick',static function() use ($check,$ids) {
+                $check(run_locked_delivery($ids[0],'local',static fn()=>true),'maintenance never blocks delivery');
+            }),'maintenance resumes');
             $mixed['sites'][$other]['retry']=$now+600;
             $check(!library_plan([$other],$mixed,$now),'backoff');
             wp_update_post(['ID'=>$ids[1],'post_content'=>'Solar battery technology revised.']);
