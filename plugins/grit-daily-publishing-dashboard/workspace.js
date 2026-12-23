@@ -214,10 +214,65 @@
         }
         if (!id && config.copy?.outlets) apply(config.copy);
         if (!forms.has(form)) forms.set(form, []);
+        const feedback=document.createElement('p');
+        feedback.className='description';
+        feedback.setAttribute('role','status');
+        bar.after(feedback);
+        function inspect() {
+            const data=read();
+            const issues=new Set();
+            const doc=document.createElement('template');
+            doc.innerHTML=data.fields[body.name] ?? body.value;
+            const root=doc.content;
+            const value=name=>field(name)?.value.trim() || '';
+            if (!value('meta') && (!Object.keys(data.outlets).length ||
+                Object.values(data.outlets).some(site=>!site.meta?.trim()))) issues.add('Missing SEO description');
+            let level=1;
+            for (const h of root.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+                const next=Number(h.tagName[1]);
+                if (!h.textContent.trim()) issues.add('Empty heading');
+                if (next===1) issues.add('Extra H1 in body');
+                if (next>level+1) issues.add('Skipped heading level');
+                level=next;
+            }
+            const hrefs=[];
+            for (const a of root.querySelectorAll('a[href]')) {
+                const url=a.getAttribute('href').trim();
+                if (!url || url==='#' || /^(javascript|data):/i.test(url)) { issues.add('Empty or unsafe link'); continue; }
+                try {new URL(url,'https://example.org/');} catch {issues.add('Malformed link');continue;}
+                if (hrefs.length<40 && url.length<=1500 && !/^(#|mailto:|tel:)/i.test(url))
+                    hrefs.push({url:url.replace(/#.*$/,'').replace(/\?(?!p=\d+$).*$/,''),scope:a.dataset.gritOutlet || ''});
+            }
+            if (!value('image_caption')) {
+                const uploaded=card.querySelector('input[type=file][name^="images["],input[type=file][name="image"]')?.files.length;
+                const missing=[...card.querySelectorAll('[data-grit-image-caption],[data-inline-credit]')].some(el=>
+                    !el.value.trim() && (!el.placeholder || el.placeholder==='Use default caption') &&
+                    !(uploaded && el===card.querySelector('[data-grit-image-caption]')));
+                if (missing || (uploaded && !value('replacement_caption')) ||
+                    [...root.querySelectorAll('img')].some(img=>!img.closest('figure')?.querySelector('figcaption') &&
+                        !card.querySelector('[data-grit-image-caption],[data-inline-credit]'))) issues.add('Check missing image credits');
+            }
+            feedback.textContent=issues.size?'Review · '+[...issues].join(' · '):'';
+            return {id,title:value('title'),slug:value('slug'),outlets:data.outlets,hrefs,issues:[...issues],
+                lazy:!!card.querySelector('[data-grit-load-outlets]')};
+        }
+        const review=document.createElement('button');
+        review.type='button';
+        review.className='button';
+        review.textContent='Check article';
+        review.onclick=async()=>{
+            const row=inspect();
+            review.disabled=true;
+            try {
+                const warnings=await call('grit_duplicates',{data:JSON.stringify([row])});
+                feedback.textContent=[...row.issues,...warnings].join(' · ') || 'No issues detected. Link checks use the local index only.';
+            } catch {feedback.textContent+=' Index checks unavailable.';}
+            finally {review.disabled=false;}
+        };
+        (bar.querySelector('.grit-publication-actions') || bar).append(review);
         forms.get(form).push(() => {
             if (id && !field('selected').checked) return null;
-            return {id, title:field('title').value, slug:field('slug').value, outlets:read().outlets,
-                lazy:!!card.querySelector('[data-grit-load-outlets]')};
+            return inspect();
         });
     }
     for (const [form, collect] of forms) {
@@ -238,9 +293,11 @@
                     rows[0].source = Array.from(new Uint8Array(hash),x => x.toString(16).padStart(2,'0')).join('');
                 }
                 const warnings = await call('grit_duplicates',{data:JSON.stringify(rows)});
-                if (warnings.length && !confirm('Possible repeat publications\n\n' + warnings.join('\n') + '\n\nContinue anyway?')) return;
+                for (const row of rows) if (row.issues.length) warnings.push((row.title || 'Article')+' — '+row.issues.join(', '));
+                const extra=warnings.length>12?'\n… and '+(warnings.length-12)+' more. Use Check article for details.':'';
+                if (warnings.length && !confirm('Publication checks\n\n' + warnings.slice(0,12).join('\n') + extra + '\n\nContinue anyway?')) return;
             } catch {
-                if (!confirm('The duplicate check was unavailable. Continue without checking?')) return;
+                if (!confirm('Publication checks were unavailable. Continue without checking?')) return;
             } finally { busy = false; }
             approved = snapshot;
             form.requestSubmit(event.submitter || undefined);

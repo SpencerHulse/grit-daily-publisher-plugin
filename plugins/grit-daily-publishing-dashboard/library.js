@@ -154,6 +154,16 @@
             if (found) return {node,found};
         }
     }
+    function normalized(url,base) {
+        try {
+            const u=new URL(url,base);
+            return u.host+u.pathname.replace(/\/+$/,'')+(u.searchParams.has('p')?'?p='+u.searchParams.get('p'):'');
+        } catch { return ''; }
+    }
+    function alreadyLinked(links,row,group) {
+        return links.some(a=>(!a.dataset.gritOutlet || a.dataset.gritOutlet===group) &&
+            normalized(a.getAttribute('href'),row.base || location.href)===normalized(row.url));
+    }
     function suggestion(nodes,row) {
         const words=(row.title+' '+row.tags+' '+row.cats).match(/[\p{L}\p{N}-]+/gu)?.slice(0,45) || [];
         for (const size of [4,3,2,1]) {
@@ -217,6 +227,23 @@
                         [row.label,row.date,row.author,row.status,row.cats,row.tags].filter(Boolean).join(' · ')));
                     if (row.status==='publish') actions.append(link('Open',row.url,true));
                     if (library) {
+                        for (const {href,dest} of row.missing || []) {
+                            const line=el('p','');
+                            const check=button('Verify', async()=>{
+                                check.disabled=true;
+                                check.textContent='Checking…';
+                                try {check.textContent=await call({mode:'verify',url:href,dest});}
+                                catch(e) {check.textContent=e.message;check.disabled=false;}
+                            });
+                            line.append(link(href,href,true),check);
+                            line.style.overflowWrap='anywhere';
+                            line.firstChild.className='';
+                            main.append(line);
+                        }
+                        if (row.topic) {
+                            const anchor=suggestion([document.createTextNode(row.sample)],{title:row.topic,tags:'',cats:''});
+                            if (anchor) main.append(el('small','Possible anchor · '+anchor));
+                        }
                         actions.append(link(reverse?'Review link':'Edit',row.edit),link('Status or trash',row.manage));
                         if (row.status==='publish' && !Number(row.blocked)) actions.append(link('Find incoming links',row.reverse));
                         const form=document.createElement('div');
@@ -227,11 +254,12 @@
                         main.append(preview);
                     } else {
                         if (row.url === card.querySelector('[name="canonical_url"]')?.value) continue;
-                        if ([...source.template.content.querySelectorAll('a')].some(a=>a.href===row.url)) continue;
+                        if (alreadyLinked([...source.template.content.querySelectorAll('a[href]')],row,group)) continue;
                         const anchor=el('input','');
                         anchor.placeholder='Exact words in this article';
                         anchor.value=suggestion(source.nodes,row);
                         if (!anchor.value && !target && !args.keyword) continue;
+                        item.dataset.words=anchor.value.split(/\s+/).length;
                         const hit=anchor.value && match(source.nodes,anchor.value);
                         const context=hit ? hit.node.data.slice(Math.max(0,hit.found.index-65),hit.found.index+anchor.value.length+65) : '';
                         const note=el('small',context);
@@ -243,7 +271,7 @@
                             const hit=match(nodes,anchor.value);
                             if (!hit || !/^https?:\/\//i.test(row.url)) {note.textContent='Choose unlinked words from a paragraph.';return;}
                             const links=[...template.content.querySelectorAll('a')];
-                            if (links.some(a=>a.href===row.url)) {note.textContent='Already linked.';return;}
+                            if (alreadyLinked(links,row,group)) {note.textContent='Already linked.';return;}
                             const limit=Math.min(10,Math.max(1,+get('[data-limit]').value || 3));
                             if (links.filter(a=>panel.dataset.group ? inserted.has(a.href) : a.dataset.gritOutlet===group).length>=limit) {note.textContent='Link limit reached.';return;}
                             if (!panel.dataset.group && ![...card.querySelectorAll('.grit-destination:enabled')].some(site=>site.dataset.gritGroup===group)) {
@@ -269,12 +297,21 @@
                     item.append(main,actions);
                     list.append(item);
                 }
+                if (!library) {
+                    const ranked=[...list.children].sort((a,b)=>Number(b.dataset.words)-Number(a.dataset.words));
+                    list.append(...ranked);
+                }
                 if (!list.children.length) results.append(el('p','No matches on this page. Try a keyword or check sync progress.'));
                 if (offset) results.append(button('Previous',()=>search(offset-20,target)));
                 if (data.more) results.append(button('Next',()=>search(offset+20,target)));
             } catch(e) {results.textContent=e.message;}
         }
         if (library) {
+            const audit=get('[name=audit]');
+            if (audit) audit.onchange=()=>{
+                get('[name=state]').disabled=!!audit.value;
+                search();
+            };
             get('form').onsubmit=e=>{e.preventDefault();search();};
             search();
         } else {

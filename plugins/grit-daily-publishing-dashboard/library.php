@@ -46,6 +46,8 @@ function library_store(string $group, int $before, array $page, bool $delta=fals
         $args = array_merge([$group,$pid,esc_url_raw($r['url'],['http','https']),$r['status'],strtotime($r['stamp'].' UTC') ?: 0],$fields);
         $values[] = $wpdb->prepare('(%s,%d,%s,%s,%d,%s,%s,%s,%s,%s)', $args);
     }
+    require_once __DIR__.'/link-index.php';
+    if (!link_store($group,$before,$page,$delta,$ids)) return false;
     if ($values && false === $wpdb->query("INSERT INTO $table (outlet,pid,url,status,stamp,title,author,cats,tags,sample)
         VALUES ".implode(',',$values)." ON DUPLICATE KEY UPDATE url=VALUES(url),status=VALUES(status),
         stamp=VALUES(stamp),title=VALUES(title),author=VALUES(author),cats=VALUES(cats),tags=VALUES(tags),sample=VALUES(sample)")) return false;
@@ -296,10 +298,12 @@ function library_screen(): void {
     echo '<form class="grit-publication-actions"><input type="search" name="keyword" placeholder="Search titles and text" aria-label="Keyword">
     <select name="outlet" aria-label="Outlet"><option value="">All outlets</option>'.$options.'</select>
     <select name="state" aria-label="Status"><option value="publish">Published</option><option value="">All statuses</option><option value="future">Scheduled</option><option value="pending">Pending</option><option value="draft">Draft</option></select>';
+    if (!$reverse) echo '<select name="audit" aria-label="Link health"><option value="">All articles</option>
+        <option value="orphan">Orphans · no incoming internal links</option><option value="missing">Possible broken links</option></select>';
     foreach (['author','category','tag','from','to'] as $key) {
         echo '<label>'.ucfirst($key).' <input size="12" type="'.(in_array($key,['from','to'])?'date':'text').'" name="'.$key.'"></label>';
     }
-    echo '<button class="button button-primary">Search</button></form><div data-results></div></div></section>';
+    echo '<button class="button button-primary">Search</button></form><p class="description">Link health covers published articles scanned with Connector 0.8.85 or later. Results are provisional until the next full pass. Pages and redirects can be missing from the index. Verify sends one HEAD request and caches the result for an hour.</p><div data-results></div></div></section>';
 }
 
 function library_panel(string $group='',int $pid=0): void {
@@ -332,6 +336,8 @@ add_action('wp_ajax_grit_library',static function () {
         }
         wp_send_json_success(['state'=>$state,'counts'=>$counts,'enabled'=>(bool)get_option('grit_library_enabled')]);
     }
+    require_once __DIR__.'/link-index.php';
+    if (input('mode')==='verify') wp_send_json_success(link_verify(input('url')));
     $accounts = library_accounts();
     $sites = sites();
     if (!$accounts || !get_option('grit_library_schema')) wp_send_json_error('Start sync in Article Library first.');
@@ -342,6 +348,12 @@ add_action('wp_ajax_grit_library',static function () {
     $group = input('outlet');
     $reverse = library_key(input('reverse'));
     if (input('reverse') && !$reverse) wp_send_json_error('This target is no longer indexed.');
+    $audit=(!$links && !$reverse) ? input('audit') : '';
+    if (in_array($audit,['orphan','missing'],true)) {
+        if (!get_option('grit_link_schema')) wp_send_json_error('Waiting for link data from the next sync.');
+        $where[]="status='publish'";
+        $where[]=link_filter($audit,$accounts);
+    }
     $query = sanitize_text_field(input('keyword'));
     if ($links || $reverse) {
         $where[] = "status='publish' AND blocked=0 AND url<>''";
@@ -352,7 +364,13 @@ add_action('wp_ajax_grit_library',static function () {
         if ($reverse) {
             if ($reverse['blocked'] || $reverse['status']!=='publish') wp_send_json_error('Unavailable target.');
             $where[] = $wpdb->prepare('stamp < %d',$reverse['stamp']);
-            $rank = $wpdb->prepare('MATCH(sample) AGAINST (%s)',library_terms($reverse['title'].' '.$reverse['tags']));
+            $terms=library_terms($reverse['title'].' '.$reverse['tags'].' '.$reverse['cats']);
+            $rank = $wpdb->prepare('(MATCH(sample) AGAINST (%s) + 2*MATCH(title,cats,tags) AGAINST (%s))',$terms,$terms);
+            if (get_option('grit_link_schema')) {
+                $base=library_table();
+                $where[]=$wpdb->prepare('NOT EXISTS (SELECT 1 FROM '.link_table()." e WHERE e.src=$base.outlet AND e.article=$base.pid AND e.kind>0 AND e.dest=%s AND e.digest=%s)",
+                    $home,hash('sha256',link_address($reverse['url'],$reverse['url'])));
+            }
             $where[] = "$rank > 0";
         } else {
             $where[] = $wpdb->prepare('NOT (outlet=%s AND pid=%d)',$home,absint(input('pid')));
@@ -362,14 +380,15 @@ add_action('wp_ajax_grit_library',static function () {
             if (input('target') && !$target) wp_send_json_error('The target is no longer available.');
             if ($target) $where[] = $wpdb->prepare('outlet=%s AND pid=%d',$target['outlet'],$target['pid']);
             elseif (!$query) {
-                $rank = $wpdb->prepare('MATCH(title,cats,tags) AGAINST (%s)',library_terms(substr(input('text'),0,12000)));
+                $terms=library_terms(substr(input('text'),0,12000));
+                $rank = $wpdb->prepare('(3*MATCH(title,cats,tags) AGAINST (%s) + MATCH(sample) AGAINST (%s))',$terms,$terms);
                 $where[] = "$rank > 0";
             }
         }
     }
     if (!$links) {
         if ($group) $where[] = $wpdb->prepare('outlet=%s',$group);
-        if (!$reverse && input('state')) $where[] = $wpdb->prepare('status=%s',input('state'));
+        if (!$reverse && !$audit && input('state')) $where[] = $wpdb->prepare('status=%s',input('state'));
         foreach (['from'=>'>=','to'=>'<'] as $key=>$op) {
             if (preg_match('/^\d{4}-\d\d-\d\d$/',input($key))) {
                 $day = new \DateTimeImmutable(input($key),eastern_zone());
@@ -385,6 +404,7 @@ add_action('wp_ajax_grit_library',static function () {
     $rows = $wpdb->get_results("SELECT $columns, $rank AS score FROM ".library_table().' WHERE '.implode(' AND ',$where)." ORDER BY $order LIMIT 21 OFFSET $offset",ARRAY_A);
     if ($wpdb->last_error) wp_send_json_error('The local search failed.');
     $output = [];
+    $missing=$audit==='missing'?link_missing($rows,$accounts):[];
     foreach (array_slice($rows,0,20) as $row) {
         $account = $accounts[$row['outlet']];
         $id = (int)$row['pid'];
@@ -392,6 +412,8 @@ add_action('wp_ajax_grit_library',static function () {
         $row['label'] = $sites[$account]['label'];
         $row['date'] = wp_date('M j, Y',$row['stamp'],eastern_zone());
         $row['key'] = $key;
+        if (isset($missing[$key])) $row['missing']=$missing[$key];
+        if ($reverse) $row['topic']=$reverse['title'].' '.$reverse['tags'];
         if (!$links) {
             $row['edit'] = html_entity_decode(library_edit_url($account,$id,$reverse?input('reverse'):''));
             $row['manage'] = post_actions_url($account,$id);
@@ -400,7 +422,7 @@ add_action('wp_ajax_grit_library',static function () {
             library_button('block',$row['blocked']?'Allow links':'Exclude from links',$key);
             $row['button'] = ob_get_clean();
         }
-        if ($links) unset($row['sample']);
+        if ($links) $row['base']=trailingslashit($sites[$accounts[$home]]['url']);
         $output[] = $row;
     }
     wp_send_json_success(['rows'=>$output,'more'=>count($rows)>20]);

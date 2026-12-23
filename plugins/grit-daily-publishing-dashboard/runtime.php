@@ -25,11 +25,11 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
             if (in_array($tab,['submit','batch','paste','edit','library'],true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.24',true);
+                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.25',true);
                 wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
             }
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.5', true);
+                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.25',true);
                 $sent = isset($_GET['send_submission']) && is_string($_GET['send_submission']) ? submission_items($_GET['send_submission']) : [];
                 $config = [
                     'nonce'=>wp_create_nonce('grit_ops'), 'scope'=>get_current_blog_id() . '-' . get_current_user_id(),

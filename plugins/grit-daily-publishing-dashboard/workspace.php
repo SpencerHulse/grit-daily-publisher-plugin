@@ -125,5 +125,6 @@ add_action('wp_ajax_grit_duplicates', static function () {
     ops_auth();
     $rows = json_decode(input('data'), true, 10);
     if (!is_array($rows) || count($rows)>BATCH_LIMIT || strlen(input('data'))>512000) wp_send_json_error('Could not check the submitted outlets.');
-    wp_send_json_success(duplicate_matches($rows));
+    require_once __DIR__.'/link-index.php';
+    wp_send_json_success(array_merge(duplicate_matches($rows),link_preflight($rows)));
 });

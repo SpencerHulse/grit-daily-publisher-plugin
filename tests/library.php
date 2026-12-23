@@ -157,16 +157,50 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         }
         $wpdb->update($table,['blocked'=>1],['outlet'=>$group,'pid'=>$ids[1]]);
         $check(!$ajax(['mode'=>'links','outlet'=>$group,'keyword'=>'Solar battery technology','internal'=>'1','target'=>$key]),'excluded target');
+        $urls=\GritDailyLibrary\article_links('<a href="/solar/#top">go</a><a href="mailto:x">skip</a><a href="https://other.test/gone">missing</a>');
+        $check(count($urls)===2,'extract links');
+        $fixture=[];
+        foreach (['old','solar'] as $i=>$slug) {
+            $fixture[]=['id'=>$ids[$i],'title'=>'Solar battery technology','slug'=>$slug,'url'=>"https://fixture.test/$slug/",
+                'stamp'=>gmdate('Y-m-d H:i:s',$now-100+$i),'links'=>$i?[]:$urls]+$delta['rows'][0];
+        }
+        $check(library_store($group,0,['next'=>0,'rows'=>$fixture]),'index graph');
+        $check(array_column($ajax(['audit'=>'orphan']),'pid')==[$ids[0]],'orphan filter');
+        $missing=$ajax(['audit'=>'missing']);
+        $check(count($missing)===1 && array_column($missing[0]['missing'],'href')===['https://other.test/gone'],'missing link');
+        $wpdb->update($table,['blocked'=>0],['outlet'=>$group,'pid'=>$ids[1]]);
+        $check(!$ajax(['reverse'=>$key]),'already linked');
+        $preflight=link_preflight([['title'=>'Solar','slug'=>'solar','outlets'=>[$group=>['account'=>'local']],
+            'hrefs'=>[['url'=>'/solar/'],['url'=>'https://other.test/gone']]]]);
+        $check(count($preflight)===2 && str_contains($preflight[0],'slug already indexed') && str_contains($preflight[1],'gone'),'local checks');
+        $_POST['dest']=$other;
+        $gone='https://other.test/gone';
+        delete_transient('grit_head_'.md5($gone));
+        $heads=0;
+        $head=static function($result,$args,$url) use (&$heads,$gone,$check) {
+            $check($args['method']==='HEAD' && !$args['redirection'] && $url===$gone,'scoped HEAD');
+            $heads++;
+            return ['response'=>['code'=>404]];
+        };
+        add_filter('pre_http_request',$head,10,3);
+        try {
+            $check(link_verify('https://outside.test/')==='Unavailable','reject unconnected URL');
+            $check(str_contains(link_verify($gone),'404') && str_contains(link_verify($gone),'404') && $heads===1,'cached verification');
+        } finally {
+            remove_filter('pre_http_request',$head);
+            delete_transient('grit_head_'.md5($gone));
+        }
         $batch=[];
         for ($i=1;$i<=25;$i++) $batch[]=['id'=>$i]+$delta['rows'][0];
         $queries=get_num_queries();
-        $check(library_store($group,0,['next'=>0,'rows'=>$batch]) && get_num_queries()-$queries<=2,'bounded page writes');
+        $check(library_store($group,0,['next'=>0,'rows'=>$batch]) && get_num_queries()-$queries<=4,'bounded page writes');
         $check(library_store($group,0,['next'=>0,'rows'=>[]]) && !library_key($key),'cleanup');
         echo "PASS library sync, private exclusion, local search, suggestions, reverse, outlet scoping and reconciliation\n";
     } finally {
         delete_transient('grit_library_total');
         foreach ($ids as $id) wp_delete_post($id,true);
         $wpdb->delete($table,['outlet'=>$group]);
+        if (function_exists(__NAMESPACE__.'\link_table')) $wpdb->delete(link_table(),['src'=>$group]);
         remove_filter('pre_option_grit_sites',$accounts);
     }
 })();

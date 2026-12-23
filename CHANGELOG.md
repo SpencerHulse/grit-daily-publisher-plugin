@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.25
+
+- Rank link suggestions by context and anchor matches. Skip known links in reverse search.
+- Add a dashboard link index, orphan and missing-target filters, and manual cached verification. Connector 0.8.85 includes bounded link data in existing sync responses.
+- Add voluntary article checks and automatic warnings before regular submissions.
 
 - Require packaged WordPress performance checks before GitHub release publication.
 

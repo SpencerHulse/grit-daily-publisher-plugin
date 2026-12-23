@@ -2,6 +2,24 @@
 namespace GritDailyLibrary;
 defined('ABSPATH') || exit;
 
+// Inspect stored HTML only. Never expand blocks, shortcodes or embeds.
+function article_links(string $html): array {
+    if (stripos($html,'<a') === false) return [];
+    $tags = new \WP_HTML_Tag_Processor(substr($html,0,262144));
+    $links = [];
+    $bytes = 0;
+    while ($tags->next_tag('A')) {
+        $href = $tags->get_attribute('href');
+        if (!is_string($href) || !($href=trim($href)) || $href[0]==='#' ||
+            strlen($href)>1500 || preg_match('~^(?!https?:)[a-z][a-z0-9+.-]*:~i',$href)) continue;
+        if (isset($links[$href])) continue;
+        $links[$href] = true;
+        $bytes += strlen($href);
+        if (count($links)>=80 || $bytes>=12000) break;
+    }
+    return array_keys($links);
+}
+
 // Bound even sparse scans (large media/revision histories). Never render the_content.
 function read_page(int $before, int $since, $user, int $after=0, string $generation='') {
     global $wpdb;
@@ -51,6 +69,7 @@ function read_page(int $before, int $since, $user, int $after=0, string $generat
             if (!$p || $p->post_password !== '' || !user_can($user,'edit_post',$id)) continue;
             $rows[] = ['id'=>$id,'title'=>$p->post_title,'url'=>get_permalink($p),'status'=>$p->post_status,
                 'author'=>get_the_author_meta('display_name',$p->post_author),'stamp'=>$p->post_date_gmt,
+                'slug'=>$p->post_name,'links'=>$p->post_status==='publish'?article_links($p->post_content):[],
                 'sample'=>wp_html_excerpt(wp_strip_all_tags(substr($p->post_content,0,32000),true),6000),
                 'cats'=>implode(', ', $names[$id]['category_names']), 'tags'=>implode(', ', $names[$id]['tag_names'])];
         }
