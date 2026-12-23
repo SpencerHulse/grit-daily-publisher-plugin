@@ -3,11 +3,6 @@ namespace GritDailyDashboard;
 
 defined('ABSPATH') || exit;
 
-function site_group(string $url): string {
-    return hash('sha256', strtolower((string) wp_parse_url($url, PHP_URL_HOST)) . ':' .
-        (wp_parse_url($url, PHP_URL_PORT) ?? 443) . untrailingslashit((string) wp_parse_url($url, PHP_URL_PATH)));
-}
-
 function destination_groups(array $sites): array {
     uasort($sites, static fn(array $a, array $b) => strnatcasecmp($a['label'], $b['label']) ?: strnatcasecmp($a['user'], $b['user']));
     $groups = [];

@@ -80,5 +80,16 @@ with sync_playwright() as p:
     page.get_by_text('Sync now',exact=True).first.click()
     page.get_by_text('Sync all',exact=True).click()
     assert page.evaluate('requests')==['one','all']
+    page.evaluate('''async()=>{
+        const done={complete:Date.now()/1000,due:Date.now()/1000+600};
+        window.fetch=async(url,options)=>{
+            requests.push(options.body.get('manual'));
+            return {json:async()=>({success:true,data:{enabled:true,state:{sites:{one:done,two:done}}}})};
+        };
+        await refreshProgress();
+        await refreshProgress();
+    }''')
+    page.get_by_text('Sync all',exact=True).click()
+    assert page.evaluate('requests')==['one','all','','all']
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')

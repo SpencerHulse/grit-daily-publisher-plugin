@@ -81,6 +81,13 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $check(!empty($delta['delta']) && in_array($ids[1],array_column($delta['rows'],'id')),'recent changes');
             $local=library_fetch(['user'=>wp_get_current_user()->user_login],true,0,$now-600);
             $check($calls===1 && $local===$delta && library_local(site_group(home_url())),'local parity without HTTP');
+            $req->set_param('generation',$delta['generation']);
+            $idle=rest_do_request($req)->get_data();
+            $check(!empty($idle['unchanged']) && !$idle['rows'],'idle scan skipped');
+            wp_update_post(['ID'=>$ids[1],'post_content'=>'Solar battery technology revised again.']);
+            $changed=rest_do_request($req)->get_data();
+            $check(!empty($changed['rows']) && $changed['generation']!==$delta['generation'],'post save invalidates scan');
+            $req->set_param('generation','');
             $req->set_param('after',$ids[0]-1);
             $recent=rest_do_request($req)->get_data();
             $check(in_array($ids[0],array_column($recent['rows'],'id')),'new backdated article');
@@ -141,6 +148,10 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
         }
         $wpdb->update($table,['blocked'=>1],['outlet'=>$group,'pid'=>$ids[1]]);
         $check(!$ajax(['mode'=>'links','outlet'=>$group,'keyword'=>'Solar battery technology','internal'=>'1','target'=>$key]),'excluded target');
+        $batch=[];
+        for ($i=1;$i<=25;$i++) $batch[]=['id'=>$i]+$delta['rows'][0];
+        $queries=get_num_queries();
+        $check(library_store($group,0,['next'=>0,'rows'=>$batch]) && get_num_queries()-$queries<=2,'bounded page writes');
         $check(library_store($group,0,['next'=>0,'rows'=>[]]) && !library_key($key),'cleanup');
         echo "PASS library sync, private exclusion, local search, suggestions, reverse, outlet scoping and reconciliation\n";
     } finally {

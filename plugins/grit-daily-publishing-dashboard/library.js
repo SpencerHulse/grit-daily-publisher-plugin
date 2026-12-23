@@ -54,13 +54,19 @@
                 Math.floor(minutes/1440)+' d '+Math.floor(minutes%1440/60)+' hr';
             return 'About '+duration+' remaining';
         }
+        let pollAfter=0;
         function render(progress,counts={}) {
             since = progress.last || 0;
             let indexed = 0;
+            const nowSeconds = Date.now()/1000;
+            let delay = 300;
             const list = document.querySelector('[data-index-rows]');
             list.replaceChildren();
             for (const [group,site] of Object.entries(outlets)) {
                 const p = progress.sites?.[group] || {};
+                const due = p.manual || !p.complete || p.cursor || p.changes_before ? 0 :
+                    Math.min(p.due || 0,p.weekly || p.complete+604800);
+                delay = Math.min(delay,Math.max(due,p.retry || 0)-nowSeconds);
                 const n = site.count = counts[group] ?? site.count;
                 indexed += n;
                 const known = Number.isInteger(p.total);
@@ -96,6 +102,7 @@
                 row.append(name,bar,el('span',amount),info);
                 list.append(row);
             }
+            pollAfter = delay>10 ? Date.now()+delay*1000 : 0;
             document.querySelector('[data-index-summary]').textContent =
                 fmt(indexed)+' articles indexed across '+Object.keys(outlets).length+' outlets';
         }
@@ -104,7 +111,7 @@
         if (all) all.onclick=()=>refresh('all');
         const timer = sync && setInterval(()=>refresh(),10000);
         async function refresh(manual='') {
-            if (busy || document.hidden) return;
+            if (busy || document.hidden || (!manual && Date.now()<pollAfter)) return;
             busy=true;
             if (all) all.disabled=true;
             if (manual) sync.textContent='Requesting sync…';

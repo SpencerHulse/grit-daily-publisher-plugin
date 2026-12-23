@@ -36,6 +36,7 @@ function library_store(string $group, int $before, array $page, bool $delta=fals
     if (!is_int($next) || $next < 0 || ($before && $next >= $before) || !is_array($page['rows'] ?? null)) return false;
     if ($delta !== ($page['delta'] ?? false)) return false;
     $ids = [0];
+    $values = [];
     foreach ($page['rows'] as $r) {
         $pid = absint($r['id'] ?? 0);
         if (!$pid || $pid < $next || ($before && $pid >= $before)) return false;
@@ -43,10 +44,11 @@ function library_store(string $group, int $before, array $page, bool $delta=fals
         $ids[] = $pid;
         $fields = array_map('sanitize_text_field',[$r['title'],$r['author'],$r['cats'],$r['tags'],$r['sample']]);
         $args = array_merge([$group,$pid,esc_url_raw($r['url'],['http','https']),$r['status'],strtotime($r['stamp'].' UTC') ?: 0],$fields);
-        if (false === $wpdb->query($wpdb->prepare("INSERT INTO $table (outlet,pid,url,status,stamp,title,author,cats,tags,sample)
-            VALUES (%s,%d,%s,%s,%d,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE url=VALUES(url),status=VALUES(status),
-            stamp=VALUES(stamp),title=VALUES(title),author=VALUES(author),cats=VALUES(cats),tags=VALUES(tags),sample=VALUES(sample)",$args))) return false;
+        $values[] = $wpdb->prepare('(%s,%d,%s,%s,%d,%s,%s,%s,%s,%s)', $args);
     }
+    if ($values && false === $wpdb->query("INSERT INTO $table (outlet,pid,url,status,stamp,title,author,cats,tags,sample)
+        VALUES ".implode(',',$values)." ON DUPLICATE KEY UPDATE url=VALUES(url),status=VALUES(status),
+        stamp=VALUES(stamp),title=VALUES(title),author=VALUES(author),cats=VALUES(cats),tags=VALUES(tags),sample=VALUES(sample)")) return false;
     if ($delta) {
         $removed = array_diff(array_map('absint',(array)($page['removed'] ?? [])),$ids);
         return !$removed || false !== $wpdb->query($wpdb->prepare("DELETE FROM $table WHERE outlet=%s AND pid IN (".implode(',',$removed).')',$group));
@@ -74,9 +76,9 @@ function library_local(string $group): bool {
     return in_array($group,[site_group(home_url()),site_group(site_url())],true);
 }
 
-function library_fetch(array $site, bool $local, int $before, int $since, int $after=0) {
+function library_fetch(array $site, bool $local, int $before, int $since, int $after=0,string $generation='') {
     if (!$local) {
-        return request($site,$since?'library/changes':'library',query:compact('before','since','after'),timeout:12);
+        return request($site,$since?'library/changes':'library',query:compact('before','since','after','generation'),timeout:12);
     }
     $user = get_user_by('login',$site['user']) ?: get_user_by('email',$site['user']);
     if (!$user || !user_can($user,'manage_options')) {
@@ -84,7 +86,7 @@ function library_fetch(array $site, bool $local, int $before, int $since, int $a
     }
     $file = __DIR__.'/library-reader.php';
     if (!function_exists('GritDailyLibrary\\read_page')) require_once is_readable($file) ? $file : dirname(__DIR__).'/shared/library-reader.php';
-    return \GritDailyLibrary\read_page($before,$since,$user,$after);
+    return \GritDailyLibrary\read_page($before,$since,$user,$after,$generation);
 }
 
 function library_plan(array $groups,array $state,int $now): ?array {
@@ -151,7 +153,10 @@ function library_tick(string $manual=''): bool {
             $p['high'] ??= (int)$wpdb->get_var($wpdb->prepare('SELECT MAX(pid) FROM '.library_table().' WHERE outlet=%s',$group));
         }
         $started = microtime(true);
-        $page = library_fetch(sites()[$accounts[$group]],$local,$before,$delta?$p['since']:0,$p['high'] ?? 0);
+        // Manual checks and a periodic safety sweep always inspect the database.
+        $reuse = $delta && !$before && empty($p['manual']) && ($p['scanned'] ?? 0)>$now-6*HOUR_IN_SECONDS;
+        $page = library_fetch(sites()[$accounts[$group]],$local,$before,$delta?$p['since']:0,$p['high'] ?? 0,
+            $reuse ? ($p['generation'] ?? '') : '');
         $slow = microtime(true)-$started >= 8;
         unset($p['manual']);
         if (is_array($page) && library_store($group,$before,$page,$delta)) {
@@ -162,11 +167,18 @@ function library_tick(string $manual=''): bool {
             } else {
                 unset($p['pace']);
             }
+            if ($page['rows'] || !empty($page['removed']) || !$delta) $p['count_changed'] = $checked;
             $p['checked'] = $checked;
             $p['error'] = '';
             $p['failures'] = 0;
             $p['retry'] = $slow ? time()+600 : 0;
-            if ($delta) {
+            if ($delta && !empty($page['unchanged'])) {
+                // Preserve the last real scan watermark for delayed writes.
+                unset($p['started']);
+                $p['due'] = time()+$interval;
+            } elseif ($delta) {
+                $p['generation'] = sanitize_key($page['generation'] ?? '');
+                $p['scanned'] = $checked;
                 // Freeze the upper ID at the first page so concurrent inserts remain visible next time.
                 $p['through'] ??= (int)($page['high'] ?? $p['high']);
                 $p['changes_before'] = $page['next'];
@@ -314,7 +326,7 @@ add_action('wp_ajax_grit_library',static function () {
         $counts = [];
         // Count only outlets touched since this tab last updated.
         foreach (library_accounts() as $group=>$account) {
-            if (($state['sites'][$group]['checked'] ?? 0) > absint(input('since'))) {
+            if (($state['sites'][$group]['count_changed'] ?? 0) > absint(input('since'))) {
                 $counts[$group] = (int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM '.library_table().' WHERE outlet=%s',$group));
             }
         }
@@ -369,7 +381,8 @@ add_action('wp_ajax_grit_library',static function () {
         if (input($key)!=='') $where[] = $wpdb->prepare("$col LIKE %s",'%'.$wpdb->esc_like(input($key)).'%');
     }
     $offset = min(10000000,absint(input('offset')));
-    $rows = $wpdb->get_results("SELECT *, $rank AS score FROM ".library_table().' WHERE '.implode(' AND ',$where)." ORDER BY $order LIMIT 21 OFFSET $offset",ARRAY_A);
+    $columns = $links ? 'outlet,pid,title,url,author,cats,tags,status,stamp' : '*';
+    $rows = $wpdb->get_results("SELECT $columns, $rank AS score FROM ".library_table().' WHERE '.implode(' AND ',$where)." ORDER BY $order LIMIT 21 OFFSET $offset",ARRAY_A);
     if ($wpdb->last_error) wp_send_json_error('The local search failed.');
     $output = [];
     foreach (array_slice($rows,0,20) as $row) {

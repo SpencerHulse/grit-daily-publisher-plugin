@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.24
+
+- Reduce Library polling while idle and load only the code needed for progress checks and Connector library reads.
+- Batch up to 25 article writes per statement and omit article excerpts from link suggestion queries.
+- Connector 0.8.84 skips repeated incremental archive queries when posts have not changed. Manual checks, periodic safety scans and weekly reconciliation remain available.
+
 ## 1.0.23
 
 - Show the last successful sync in Eastern time and an estimated time remaining during initial indexing, based on each outlet’s recent pace.

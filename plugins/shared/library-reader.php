@@ -3,8 +3,19 @@ namespace GritDailyLibrary;
 defined('ABSPATH') || exit;
 
 // Bound even sparse scans (large media/revision histories). Never render the_content.
-function read_page(int $before, int $since, $user, int $after=0) {
+function read_page(int $before, int $since, $user, int $after=0, string $generation='') {
     global $wpdb;
+    $current = '';
+    if ($since && !$before && function_exists('GritDailyConnector\library_changed')) {
+        $current = get_option('grit_library_generation','');
+        if (!$current) {
+            add_option('grit_library_generation',wp_generate_uuid4(),'',false);
+            $current = get_option('grit_library_generation','');
+        }
+        if ($current && $generation === $current) {
+            return ['delta'=>true,'unchanged'=>true,'next'=>0,'rows'=>[],'removed'=>[]];
+        }
+    }
     $conditions = ['1=1'];
     $high = $since ? (int)$wpdb->get_var("SELECT MAX(ID) FROM $wpdb->posts") : 0;
     if ($before) $conditions[] = $wpdb->prepare('ID < %d',$before);
@@ -56,6 +67,7 @@ function read_page(int $before, int $since, $user, int $after=0) {
         // Only explicit IDs can be removed during a partial scan.
         $page['removed'] = array_values(array_diff(array_map('intval',array_column($window,'ID')),array_column($rows,'id')));
         $page['delta'] = true;
+        if ($current && !$next) $page['generation'] = $current;
         $page['high'] = $high;
     }
     if (is_numeric($total)) $page['total'] = (int)$total;

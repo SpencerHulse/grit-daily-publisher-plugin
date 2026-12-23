@@ -3,6 +3,7 @@ namespace GritDailyDashboard;
 
 defined('ABSPATH') || exit;
 
+require_once __DIR__.'/connection.php';
 require __DIR__ . '/suite.php';
 
 add_action('admin_menu', static function () {
@@ -24,7 +25,7 @@ add_action('admin_menu', static function () {
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
             if (in_array($tab,['submit','batch','paste','edit','library'],true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.23',true);
+                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.24',true);
                 wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
             }
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
@@ -111,10 +112,6 @@ add_filter('auto_update_plugin', static function ($decision, $item) {
         ? (bool) get_option('grit_github_updates') : $decision;
 }, 10, 2);
 
-function input(string $key): string {
-    return isset($_POST[$key]) && is_string($_POST[$key]) ? wp_unslash($_POST[$key]) : '';
-}
-
 function authorize(string $action): void {
     if (!current_user_can(CAPABILITY)) {
         wp_die('Access denied.', '', ['response' => 403]);
@@ -128,12 +125,8 @@ function finish(string $tab, string $message): void {
     exit;
 }
 
-function sites(): array {
-    return (array) get_option('grit_sites', []);
-}
-
 require __DIR__ . '/destinations.php';
-require __DIR__ . '/library.php';
+require_once __DIR__ . '/library.php';
 require __DIR__ . '/destination-lookups.php';
 require __DIR__ . '/authors.php';
 require __DIR__ . '/connector-settings.php';
@@ -164,45 +157,6 @@ require __DIR__ . '/pending.php';
 require __DIR__ . '/post-actions.php';
 require __DIR__ . '/calendar.php';
 require __DIR__ . '/inline-media.php';
-
-function request(array $site, string $route, ?array $body = null, array $query = [], string $namespace = 'grit-daily/v1', int $timeout = 25, ?int &$total_pages = null) {
-    if (isset($body['post']['content']) && is_string($body['post']['content'])) {
-        $body['post']['content'] = article_embeds($body['post']['content']);
-    }
-    $secret = base64_decode($site['secret'], true);
-    if (!function_exists('sodium_crypto_secretbox_open') || !$secret || strlen($secret) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
-        return new \WP_Error('grit_credential', 'Save a new destination credential.');
-    }
-    $nonce = substr($secret, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-    $password = sodium_crypto_secretbox_open(substr($secret, strlen($nonce)), $nonce, hash('sha256', wp_salt('auth'), true));
-    if ($password === false) {
-        return new \WP_Error('grit_credential', 'Save a new credential after rotating the WordPress salts.');
-    }
-    $url = add_query_arg(['rest_route' => '/' . $namespace . '/' . $route] + $query, $site['url'] . '/');
-    $response = wp_safe_remote_request($url, [
-        'method' => $body === null ? 'GET' : 'POST',
-        'redirection' => 0,
-        'timeout' => $timeout,
-        'headers' => [
-            'Authorization' => 'Basic ' . base64_encode($site['user'] . ':' . $password),
-            'Content-Type' => 'application/json',
-        ],
-        'body' => $body === null ? null : wp_json_encode($body),
-    ]);
-    if (is_wp_error($response)) {
-        return new \WP_Error('grit_network', 'Destination request failed. Check the site URL and HTTPS connection.');
-    }
-    $code = wp_remote_retrieve_response_code($response);
-    $data = json_decode(wp_remote_retrieve_body($response), true);
-    if ($code < 200 || $code >= 300 || !is_array($data)) {
-        $remote = is_array($data) && is_string($data['code'] ?? null) ? sanitize_key($data['code']) : '';
-        return new \WP_Error($remote ?: 'grit_remote', delivery_failure((int) $code, $remote, $route), ['status' => $code,
-            'delivery_stage' => is_array($data['data'] ?? null) && is_string($data['data']['grit_stage'] ?? null) ? $data['data']['grit_stage'] : '',
-        ]);
-    }
-    $total_pages = absint(wp_remote_retrieve_header($response, 'x-wp-totalpages'));
-    return $data;
-}
 
 function settings(): void {
     authorize('grit_settings');

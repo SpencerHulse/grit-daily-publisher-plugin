@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.8.83
+ * Version: 0.8.84
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -49,11 +49,23 @@ add_filter('get_avatar_data', static function (array $args, $identity): array {
 
 const PLUGIN_FILE = __FILE__;
 
+// Only sites participating in incremental sync have a generation marker.
+// No reads or writes on ordinary page views. Changes during a scan invalidate
+// its starting generation, so the next check cannot skip them.
+function library_changed(): void {
+    if (get_option('grit_library_generation',false) !== false) {
+        update_option('grit_library_generation',wp_generate_uuid4(),false);
+    }
+}
+add_action('save_post_post',__NAMESPACE__ . '\library_changed',10,0);
+register_activation_hook(PLUGIN_FILE,__NAMESPACE__ . '\library_changed');
+
 function needs_runtime(): bool {
     if (wp_doing_cron() || (defined('WP_CLI') && WP_CLI)) return true;
     if (!wp_doing_ajax()) return is_admin();
     // admin-ajax.php also serves public widgets and the WordPress heartbeat.
     $action = $_POST['action'] ?? $_GET['action'] ?? '';
+    if ($action === 'grit_library') return false;
     return is_string($action) && (str_starts_with($action, 'grit_') || str_contains($action, 'plugin'));
 }
 
