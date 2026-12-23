@@ -18,7 +18,7 @@ New article images uploaded through Connector 0.8.48 are proportionally reduced 
 
 ## Article Library and editorial links
 
-Update the dashboard to 1.0.29 and each connector to 0.8.87. In **Article Library**, click **Start sync** once. This is opt-in. The dashboard creates its local `{prefix}grit_library` table on first use (schema 1, InnoDB with FULLTEXT support and CREATE privilege). No destination schema changes are needed. Pause stops the worker and retains the index. Disconnecting a site hides its entries. Treat dashboard backups as sensitive because the index includes unpublished article excerpts.
+Update the dashboard to 1.0.30 and each connector to 0.8.87. In **Article Library**, click **Start sync** once. This is opt-in. The dashboard creates its local `{prefix}grit_library` table on first use (schema 1, InnoDB with FULLTEXT support and CREATE privilege). No destination schema changes are needed. Pause stops the worker and retains the index. Disconnecting a site hides its entries. Treat dashboard backups as sensitive because the index includes unpublished article excerpts.
 
 - Existing sync progress carries over. After an incremental scan, the Connector tracks WordPress post saves with one non-autoloaded option. Unchanged outlets can skip the posts query. **Sync now** bypasses this shortcut, as does the next scheduled check after six hours. Direct database imports that bypass WordPress save hooks can take longer to appear. Weekly reconciliation still runs.
 - The Library tab checks progress every ten seconds during active indexing and can wait up to five minutes between idle checks. Background sync continues independently.
@@ -36,6 +36,10 @@ Choose **Find incoming links** on a target article. Same-outlet suggestions are 
 The dashboard creates `{prefix}grit_library_history` (schema 1) on first use. It stores change metadata and signed inverse edits for the affected markup. Undo requires the exact post-edit body, permalink and original outlet signing salt. Undo later changes first. Conflicts are skipped for review. Successful undo clears the inverse edit and retains the history entry. No destination database migration or additional background crawl is needed.
 
 ### Link health and submission checks
+
+**Article Library → Link health by outlet** lists affected published articles per outlet and across the network. Click any number to clear other search criteria and open the matching articles. Each article counts once per column. Orphans have zero incoming internal links. Linking opportunities have exactly one and exclude blocked or sponsored articles. Choose **Find incoming links** to look for relevant placements. Broken links and redirects count source articles with saved 404/410 and 3xx results respectively. A zero can mean links have not yet been checked.
+
+Counts use local data, cached for five minutes. **Refresh counts** recalculates them without contacting any outlets. Run **Verify all** under **Possible broken links** to update verification data. Lists use the latest index, so changes since the displayed timestamp can affect totals.
 
 Choose **Orphans** or **Possible broken links** under Article Library. Orphans have no observed links from other published posts on the same outlet. The second filter lists articles with links to connected outlets that have no matching published permalink. Use **Verify** for one HTTPS HEAD request to the indexed address, without credentials or redirect following. Only 404 and 410 are labeled broken. Results are cached for one hour. No recurring crawl runs.
 

@@ -353,6 +353,25 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $run=$tick();
             $check(!$run['running'] && $run['broken']===2 && count(array_unique($requests))===2,'completed scan');
             $check(count($ajax(['audit'=>'broken']))===2,'confirmed after bulk run');
+            $metrics=['mode'=>'health','refresh'=>'1'];
+            $stats=$ajax($metrics)['counts'];
+            $check($stats[$group]['broken']===2 && !$stats[$other]['broken'],'count affected source articles once');
+            $wpdb->update($table.'_verify',['result'=>'Redirect · HTTP 301'],['digest'=>hash('sha256','https://other.test/second')]);
+            $fixture[0]['links'][]='/solar/';
+            library_store($group,0,['next'=>0,'rows'=>$fixture]);
+            $stats=$ajax($metrics)['counts'];
+            foreach (['orphan'=>1,'opportunity'=>1,'broken'=>2,'redirect'=>1] as $audit=>$expected) {
+                $matches=$ajax(['audit'=>$audit,'outlet'=>$group]);
+                $check($stats[$group][$audit]===$expected && count($matches)===$expected,'health drilldown '.$audit.' '.wp_json_encode($stats));
+                $check(!$ajax(['audit'=>$audit,'outlet'=>$other]),'outlet isolation');
+            }
+            $redirects=$ajax(['audit'=>'redirect']);
+            $check(array_column($redirects[0]['missing'],'href')===['https://other.test/second'],'only redirect details');
+            $wpdb->update($table,['blocked'=>1],['outlet'=>$group,'pid'=>$ids[1]]);
+            $check(!$ajax($metrics)['counts'][$group]['opportunity'] && !$ajax(['audit'=>'opportunity']),'exclude blocked opportunities');
+            $wpdb->update($table,['blocked'=>0],['outlet'=>$group,'pid'=>$ids[1]]);
+            array_pop($fixture[0]['links']);
+            library_store($group,0,['next'=>0,'rows'=>$fixture]);
             $check(str_contains($ajax(['audit'=>'missing'])[0]['missing'][0]['result'],'404'),'show result');
             $ajax($start);
             $check(!$ajax(['mode'=>'verify_stop'])['running'] && !wp_next_scheduled('grit_verify_tick'),'stop queue');

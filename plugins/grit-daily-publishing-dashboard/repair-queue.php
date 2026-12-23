@@ -32,7 +32,7 @@ function repair_one(array $target,array $run): string {
     $row=library_key($target['key']);
     $site=sites()[$target['account']] ?? null;
     if (!$row || !$site || site_group($site['url'])!==$row['outlet'] || $row['status']!=='publish' ||
-        !in_array($run['url'],array_column(link_missing([$row],library_accounts(),true)[$target['key']] ?? [],'href'),true))
+        !in_array($run['url'],array_column(link_missing([$row],library_accounts(),'broken')[$target['key']] ?? [],'href'),true))
         return 'No longer confirmed or connected. Skipped.';
     $route='link-change/'.$row['pid'];
     $preview=request($site,$route,['operation'=>'preview','url'=>$run['url']],timeout:10);

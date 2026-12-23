@@ -321,6 +321,74 @@
         reset();
     }
 
+    function healthDashboard(panel,search) {
+        const box=panel.querySelector('[data-link-health]');
+        if (!box) return;
+        const form=panel.querySelector('form');
+        const audit=form.elements.audit;
+        const outlet=form.elements.outlet;
+        const grid=box.querySelector('[data-health-grid]');
+        const status=box.querySelector('[role=status]');
+        const refresh=box.querySelector('[data-health-refresh]');
+        const columns={orphan:'Orphans',broken:'Broken links',redirect:'Redirects',opportunity:'Linking opportunities'};
+        const fmt=new Intl.NumberFormat();
+        function show(group,metric) {
+            form.reset();
+            outlet.value=group;
+            audit.value=metric;
+            form.elements.state.disabled=true;
+            search();
+            audit.focus({preventScroll:true});
+            form.scrollIntoView({block:'start'});
+        }
+        async function load(force) {
+            refresh.disabled=true;
+            status.textContent='Counting articles in the local index…';
+            try {
+                const {counts,time}=await call({mode:'health',refresh:Number(force)});
+                const table=el('table','');
+                table.setAttribute('aria-label','Published articles by link health and outlet');
+                const header=table.createTHead().insertRow();
+                for (const label of ['Outlet',...Object.values(columns)]) {
+                    const th=el('th',label);
+                    th.scope='col';
+                    header.append(th);
+                }
+                const body=table.createTBody();
+                function addRow(group,label,metrics) {
+                    const row=body.insertRow();
+                    const th=el('th',label);
+                    th.scope='row';
+                    row.append(th);
+                    if (group && !metrics.scanned) th.append(el('small',' · No published link data'));
+                    for (const [metric,title] of Object.entries(columns)) {
+                        const cell=row.insertCell();
+                        const value=metrics[metric];
+                        const jump=button(fmt.format(value),()=>show(group,metric));
+                        jump.className='grit-health-count';
+                        jump.dataset.metric=metric;
+                        jump.setAttribute('aria-label',label+' · '+title+' · '+value+' articles');
+                        if (!value) jump.dataset.zero='1';
+                        cell.append(jump);
+                    }
+                }
+                const totals={};
+                for (const metric of Object.keys(columns))
+                    totals[metric]=Object.values(counts).reduce((sum,row)=>sum+row[metric],0);
+                addRow('','All outlets',totals);
+                const options=[...outlet.options].filter(o=>counts[o.value]);
+                options.sort((a,b)=>a.text.localeCompare(b.text));
+                for (const o of options) addRow(o.value,o.text,counts[o.value]);
+                grid.replaceChildren(table);
+                const stamp=new Date(time*1000).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+                status.textContent='Article counts · '+stamp+' ET · Select a number to view articles';
+            } catch(e) {status.textContent=e.message;}
+            finally {refresh.disabled=false;}
+        }
+        refresh.onclick=()=>load(true);
+        load(false);
+    }
+
     function repairControls(row,href,line) {
         const box=el('div','','grit-publication-actions');
         const note=el('small','');
@@ -501,6 +569,8 @@
                         if (history?.open) showHistory(history,search);
                         search(offset);
                     });
+                if (args.audit==='redirect') results.append(el('p','These links returned a redirect. Open a URL to review its destination.'));
+                if (args.audit==='opportunity') results.append(el('p','Each article has one incoming internal link. Choose Find incoming links to review other possible placements.'));
                 if (args.audit==='broken') results.append(el('p','Only verified 404 and 410 responses appear here. Run Verify all under Possible broken links to check more URLs.'));
                 if (args.audit==='missing') verification(args,offset,data.verification || {});
                 const list=el('ul','','grit-result-list');
@@ -607,6 +677,7 @@
         if (library) {
             const history=get('[data-link-history]');
             if (history) history.ontoggle=()=>{if (history.open) showHistory(history,search);};
+            healthDashboard(panel,search);
             const audit=get('[name=audit]');
             if (audit) audit.onchange=()=>{
                 get('[name=state]').disabled=!!audit.value;

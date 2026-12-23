@@ -288,6 +288,13 @@ function library_screen(): void {
     if ($on) echo '<small data-sync role="status"></small>';
     $reverse = library_key(sanitize_text_field($_GET['reverse'] ?? ''));
     echo '<div data-library><details class="grit-destination-options" data-link-history><summary>Link history and undo</summary><div></div></details>';
+    if (!$reverse) echo '<details class="grit-link-health" data-link-health open>
+        <summary>Link health by outlet</summary>
+        <div class="grit-publication-actions"><span role="status"></span>
+        <button class="button" type="button" data-health-refresh>Refresh counts</button></div>
+        <div class="grit-health-grid" data-health-grid></div>
+        <p class="description">Counts are published articles. Orphans have no incoming internal links. Opportunities are eligible articles with one. Broken links and redirects use saved checks from Possible broken links. Counts can be incomplete during sync.</p>
+        </details>';
     if (!empty($_GET['reverse']) && (!$reverse || $reverse['blocked'] || $reverse['status']!=='publish')) {
         echo '<p>This article is not indexed yet or is excluded from linking.</p>';
     }
@@ -302,7 +309,7 @@ function library_screen(): void {
     <select name="outlet" aria-label="Outlet"><option value="">All outlets</option>'.$options.'</select>
     <select name="state" aria-label="Status"><option value="publish">Published</option><option value="">All statuses</option><option value="future">Scheduled</option><option value="pending">Pending</option><option value="draft">Draft</option></select>';
     if (!$reverse) echo '<select name="audit" aria-label="Link health"><option value="">All articles</option>
-        <option value="orphan">Orphans · no incoming internal links</option><option value="missing">Possible broken links</option><option value="broken">Confirmed broken links</option></select>';
+        <option value="orphan">Orphans · no incoming internal links</option><option value="missing">Possible broken links</option><option value="broken">Confirmed broken links</option><option value="redirect">Redirects</option><option value="opportunity">Linking opportunities</option></select>';
     foreach (['author','category','tag','from','to'] as $key) {
         echo '<label>'.ucfirst($key).' <input size="12" type="'.(in_array($key,['from','to'])?'date':'text').'" name="'.$key.'"></label>';
     }
@@ -374,6 +381,12 @@ add_action('wp_ajax_grit_library',static function () {
     $accounts = library_accounts();
     $sites = sites();
     if (!$accounts || !get_option('grit_library_schema')) wp_send_json_error('Start sync in Article Library first.');
+    if (input('mode')==='health') {
+        if (!get_option('grit_link_schema')) wp_send_json_error('Waiting for link data from the next sync.');
+        $health=link_health($accounts,input('refresh')==='1');
+        if (!$health) wp_send_json_error('Could not load the local link counts.');
+        wp_send_json_success($health);
+    }
     $where = ["outlet IN ('".implode("','",array_keys($accounts))."')"];
     $rank = '0';
     $order = 'stamp DESC,pid DESC,outlet';
@@ -382,15 +395,14 @@ add_action('wp_ajax_grit_library',static function () {
     $reverse = library_key(input('reverse'));
     if (input('reverse') && !$reverse) wp_send_json_error('This target is no longer indexed.');
     $audit=(!$links && !$reverse) ? input('audit') : '';
-    if (in_array($audit,['orphan','missing','broken'],true)) {
+    if (in_array($audit,['orphan','missing','broken','redirect','opportunity'],true)) {
         if (!get_option('grit_link_schema')) wp_send_json_error('Waiting for link data from the next sync.');
         $where[]="status='publish'";
         if ($audit!=='missing' || input('mode')!=='verify_start') $where[]=link_filter($audit,$accounts);
     }
     $query = sanitize_text_field(input('keyword'));
     if ($links || $reverse) {
-        $where[] = "status='publish' AND blocked=0 AND url<>''";
-        $where[] = "CONCAT(cats,',',tags) NOT REGEXP '(^|,)[[:space:]]*(sponsored|sponsored content|advertorial|paid content)[[:space:]]*(,|$)'";
+        $where[] = "status='publish' AND ".link_eligible_sql();
         $home = $reverse['outlet'] ?? $group;
         if (!isset($accounts[$home])) wp_send_json_error('Select a publishing outlet first.');
         $order = $wpdb->prepare('(outlet=%s) DESC, score DESC, ',$home).$order;
@@ -443,7 +455,7 @@ add_action('wp_ajax_grit_library',static function () {
     $rows = $wpdb->get_results("SELECT $columns, $rank AS score FROM ".library_table().' WHERE '.implode(' AND ',$where)." ORDER BY $order LIMIT 21 OFFSET $offset",ARRAY_A);
     if ($wpdb->last_error) wp_send_json_error('The local search failed.');
     $output = [];
-    $missing=in_array($audit,['missing','broken'],true)?link_missing($rows,$accounts,$audit==='broken'):[];
+    $missing=in_array($audit,['missing','broken','redirect'],true)?link_missing($rows,$accounts,$audit):[];
     foreach (array_slice($rows,0,20) as $row) {
         $account = $accounts[$row['outlet']];
         $id = (int)$row['pid'];

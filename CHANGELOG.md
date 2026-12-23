@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.30
+
+- Add clickable link health counts by outlet and across the network in Article Library. Include redirect and linking opportunity filters and refreshable local totals.
+
 ## 1.0.29
 
 - Add link history and queued individual or batch undo. Connector 0.8.87 signs inverse edits and rejects stale restores.

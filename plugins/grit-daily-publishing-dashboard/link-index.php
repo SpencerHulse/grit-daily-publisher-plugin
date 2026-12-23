@@ -79,14 +79,75 @@ function verify_missing_sql(array $accounts): string {
         ON p.outlet=n.src AND p.pid=n.article WHERE n.dest=e.dest AND n.digest=e.digest AND n.kind=0 AND p.status='publish')";
 }
 
+function verification_condition(string $mode): string {
+    return $mode==='redirect' ? "q.result LIKE 'Redirect · HTTP 3__'" :
+        "q.result IN ('Broken · HTTP 404','Broken · HTTP 410')";
+}
+
+function link_eligible_sql(): string {
+    return "blocked=0 AND url<>'' AND CONCAT(cats,',',tags) NOT REGEXP '(^|,)[[:space:]]*(sponsored|sponsored content|advertorial|paid content)[[:space:]]*(,|$)'";
+}
+
+// Run only on the dashboard. Group by source article before counting URL
+// findings, so several broken links in a post still yield one search result.
+function link_health(array $accounts,bool $refresh=false) {
+    global $wpdb;
+    $key='grit_health_'.md5(implode(',',array_keys($accounts)));
+    if (!$refresh && ($cached=get_transient($key))) return $cached;
+    $base=library_table();
+    $edges=link_table();
+    $active="'".implode("','",array_keys($accounts))."'";
+    $eligible=link_eligible_sql();
+    $sql="SELECT outlet,COUNT(*) AS scanned,SUM(incoming=0) AS orphan,
+        SUM(incoming=1 AND eligible) AS opportunity FROM (
+            SELECT p.outlet,p.pid,COUNT(i.article) AS incoming,MAX($eligible) AS eligible
+            FROM $base p JOIN $edges e ON e.src=p.outlet AND e.article=p.pid AND e.kind=0
+            LEFT JOIN $edges i ON i.dest=e.dest AND i.digest=e.digest AND i.kind=1
+            WHERE p.status='publish' AND p.outlet IN ($active)
+            GROUP BY p.outlet,p.pid
+        ) a GROUP BY outlet";
+    $rows=$wpdb->get_results($sql,OBJECT_K);
+    if ($wpdb->last_error) return false;
+    $verified=[];
+    if (verification_available()) {
+        $broken=verification_condition('broken');
+        $redirect=verification_condition('redirect');
+        $verified=$wpdb->get_results("SELECT e.src,
+            COUNT(DISTINCT CASE WHEN $broken THEN e.article END) AS broken,
+            COUNT(DISTINCT CASE WHEN $redirect THEN e.article END) AS redirect
+            FROM {$base}_verify q JOIN $edges e ON e.dest=q.dest AND e.digest=q.digest
+            JOIN $base s ON s.outlet=e.src AND s.pid=e.article
+            WHERE s.status='publish' AND e.src IN ($active) AND ($broken OR $redirect) AND ".
+            verify_missing_sql($accounts).' GROUP BY e.src',OBJECT_K);
+        if ($wpdb->last_error) return false;
+    }
+    $counts=[];
+    foreach ($accounts as $group=>$account) {
+        $counts[$group]=[
+            'scanned'=>(int)($rows[$group]->scanned ?? 0),
+            'orphan'=>(int)($rows[$group]->orphan ?? 0),
+            'opportunity'=>(int)($rows[$group]->opportunity ?? 0),
+            'broken'=>(int)($verified[$group]->broken ?? 0),
+            'redirect'=>(int)($verified[$group]->redirect ?? 0),
+        ];
+    }
+    $data=['counts'=>$counts,'time'=>time()];
+    set_transient($key,$data,5*MINUTE_IN_SECONDS);
+    return $data;
+}
+
 function link_filter(string $mode,array $accounts): string {
     $table=link_table();
     $base=library_table();
     $source="e.src=$base.outlet AND e.article=$base.pid";
-    if ($mode==='broken') {
+    if ($mode==='opportunity') {
+        return link_eligible_sql()." AND EXISTS (SELECT 1 FROM $table e WHERE $source AND e.kind=0 AND
+            (SELECT COUNT(*) FROM $table i WHERE i.dest=e.dest AND i.digest=e.digest AND i.kind=1)=1)";
+    }
+    if ($mode==='broken' || $mode==='redirect') {
         if (!verification_available()) return '0=1';
         return "EXISTS (SELECT 1 FROM $table e JOIN {$base}_verify q ON q.digest=e.digest
-            WHERE $source AND q.result IN ('Broken · HTTP 404','Broken · HTTP 410') AND ".verify_missing_sql($accounts).')';
+            WHERE $source AND ".verification_condition($mode)." AND ".verify_missing_sql($accounts).')';
     }
     if ($mode==='missing') {
         return "EXISTS (SELECT 1 FROM $table e WHERE $source AND ".verify_missing_sql($accounts).')';
@@ -95,7 +156,7 @@ function link_filter(string $mode,array $accounts): string {
         (SELECT 1 FROM $table i WHERE i.dest=e.dest AND i.digest=e.digest AND i.kind=1))";
 }
 
-function link_missing(array $rows,array $accounts,bool $broken=false): array {
+function link_missing(array $rows,array $accounts,string $filter='missing'): array {
     global $wpdb;
     if (!$rows) return [];
     $table=link_table();
@@ -107,9 +168,9 @@ function link_missing(array $rows,array $accounts,bool $broken=false): array {
     $result=$hasRun?'q.result':"''";
     $sql="SELECT e.src,e.article,e.href,e.dest,$result AS result FROM $table e $join
         WHERE (e.src,e.article) IN (".implode(',',$keys).") AND ".verify_missing_sql($accounts);
-    if ($broken) {
+    if ($filter!=='missing') {
         if (!$hasRun) return [];
-        $sql.=" AND q.result IN ('Broken · HTTP 404','Broken · HTTP 410')";
+        $sql.=' AND '.verification_condition($filter);
     }
     foreach ($wpdb->get_results($sql) as $row) {
         $missing[$row->src.':'.$row->article][]=['href'=>$row->href,'dest'=>$row->dest,'result'=>$row->result];
@@ -233,7 +294,7 @@ function repair_indexed_link(): void {
     $row=library_key($key);
     $accounts=library_accounts();
     $href=input('url');
-    if (!$row || $row['status']!=='publish' || !in_array($href,array_column(link_missing([$row],$accounts,true)[$key] ?? [],'href'),true))
+    if (!$row || $row['status']!=='publish' || !in_array($href,array_column(link_missing([$row],$accounts,'broken')[$key] ?? [],'href'),true))
         wp_send_json_error('This link is no longer confirmed broken. Refresh results.');
     $site=sites()[$accounts[$row['outlet']]];
     require_once __DIR__.'/link-history.php';

@@ -208,5 +208,45 @@ with sync_playwright() as p:
     page.get_by_text('Link history and undo').click()
     page.get_by_text('Undo',exact=True).click()
     assert page.evaluate('lastJob.change')=='5'
+    page.set_content("""<div class="grit-dashboard"><div data-library>
+        <details open data-link-health class="grit-link-health"><summary>Link health by outlet</summary>
+        <div class="grit-publication-actions"><span role="status"></span><button data-health-refresh>Refresh counts</button></div>
+        <div class="grit-health-grid" data-health-grid></div></details>
+        <form><input name="keyword"><select name="outlet"><option value="">All outlets</option>
+        <option value="two">Second</option><option value="one">First</option></select>
+        <select name="state"><option value="publish">Published</option></select>
+        <select name="audit"><option value="">All articles</option><option value="orphan">Orphans</option>
+        <option value="broken">Broken</option><option value="redirect">Redirects</option>
+        <option value="opportunity">Opportunities</option></select></form><div data-results></div></div></div>""")
+    page.add_style_tag(path=script.parent/'dashboard.css')
+    page.evaluate("""()=>{
+        window.fetch=async(_,{body})=>{
+            const args=Object.fromEntries(body);
+            if(args.mode==='health') {
+                window.refreshed=args.refresh;
+                return {json:async()=>({success:true,data:{counts:{
+                    one:{orphan:4,broken:1,redirect:2,opportunity:3,scanned:12},
+                    two:{orphan:0,broken:2,redirect:0,opportunity:0,scanned:5}
+                },time:1700000000}})};
+            }
+            window.query=args;
+            return {json:async()=>({success:true,data:{rows:[]}})};
+        };
+    }""")
+    page.add_script_tag(path=script)
+    page.locator('tbody').wait_for()
+    assert page.locator('tbody tr').nth(1).locator('th').inner_text()=='First'
+    assert page.locator('tbody tr').first.locator('button').all_text_contents()==['4','3','2','3']
+    for i,group in enumerate(['','one','two']):
+        for metric in ['orphan','broken','redirect','opportunity']:
+            page.fill('[name=keyword]','stale')
+            page.locator('tbody tr').nth(i).locator('[data-metric='+metric+']').click()
+            assert page.evaluate('query.outlet')==group
+            assert page.evaluate('query.audit')==metric
+            assert page.evaluate('query.keyword')==''
+    page.locator('[data-health-refresh]').click()
+    assert page.evaluate('refreshed')=='1'
+    page.set_viewport_size({'width':375,'height':800})
+    assert page.evaluate('document.documentElement.scrollWidth<=375')
     browser.close()
     print('PASS protected links, scoped insertion, reverse edit staging')
