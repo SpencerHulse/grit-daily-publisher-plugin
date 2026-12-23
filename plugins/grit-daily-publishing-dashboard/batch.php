@@ -515,6 +515,7 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open): void {
     add_in_picker($prefix . '[closing]', $saved['closing'] ?? '');
     wp_enqueue_editor();
     echo '<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
+    library_panel();
     inline_image_button('grit_visual_' . $id, $prefix . '[inline_refs]', (string)($saved['inline_refs'] ?? ''));
     foreach ((array)($saved['inline_credits'] ?? []) as $key => $credit) {
         if (wp_is_uuid((string)$key, 4) && is_string($credit)) {

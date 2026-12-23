@@ -1522,3 +1522,24 @@
 @media (min-width:651px) {
     .grit-dashboard .grit-draft-list .grit-result-row {grid-template-columns:minmax(0,1fr) auto;}
 }
+
+/* Article library and outlet-specific link review */
+.grit-dashboard [data-library] > form {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(145px,1fr));
+    gap:12px;
+    align-items:end;
+    padding:16px;
+    margin:18px 0;
+    background:#f3f6fc;
+    border:1px solid var(--grit-rule);
+    border-radius:10px;
+}
+.grit-dashboard [data-library] > form :is(input,select),
+.grit-dashboard [data-links] .grit-result-main input {width:100%;min-width:0;margin:4px 0 0}
+.grit-dashboard [data-library] .grit-result-main strong {font-size:16px}
+.grit-dashboard [data-library] .grit-result-main details {margin-top:6px}
+.grit-dashboard [data-library] summary {cursor:pointer;color:var(--grit-accent)}
+.grit-dashboard [data-links] .grit-publication-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grit-dashboard [data-links] .grit-result-list {max-height:420px;overflow:auto}
+.grit-dashboard [data-links] :is(input,select) {max-width:100%}

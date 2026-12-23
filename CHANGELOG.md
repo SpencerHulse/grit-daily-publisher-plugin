@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.20
+
+- Add an opt-in local Article Library with paged cross-outlet search, text previews and article management. Schema 1 is created on Start sync.
+- Add outlet-specific internal and cross-site suggestions and reverse link review for older articles. Editorial approval is required.
+- Connector 0.8.81 adds an administrator-only, cursor-paged library endpoint. Indexing is scheduled centrally.
+
 ## 1.0.19
 
 - Add individual credits to local images in Review article body and edit them in Preview. Connector 0.8.80 saves the credit in the Media Library and article caption.

@@ -1,0 +1,58 @@
+"""Offline Playwright test of per-outlet linking and reverse review."""
+from pathlib import Path
+from shutil import which
+import sys
+from playwright.sync_api import sync_playwright
+
+script = Path(__file__).resolve().parents[1]/'plugins/grit-daily-publishing-dashboard/library.js'
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path=which('chromium'))
+    page=browser.new_page()
+    page.set_default_timeout(4000)
+    for edit in [False, True]:
+        target='<input data-target value="solar">' if edit else ''
+        group='a'*64
+        panel=f"""<details open data-links data-group="{group if edit else ''}" data-pid="5">
+        <select data-scope></select><input type="checkbox" data-internal checked><input type="checkbox" data-cross>
+        <input data-limit value="3"><input data-keyword><button type="button" data-find>Find links</button>
+        {target}<div data-results></div></details>"""
+        page.set_content(f"""<form><div class="{'revision' if edit else 'grit-batch-article'}">
+            <fieldset class="grit-destination" data-grit-group="{group}"><legend>News</legend>
+            <select data-grit-publishing-account><option>user</option></select></fieldset>
+            <div class="{'revision' if edit else 'grit-body-editor'}">{panel}
+            <textarea name="content"><p><a href="https://existing.test/">Solar battery technology</a></p>
+            <p>New solar battery technology today.</p></textarea><input type="checkbox" name="replace_body"></div></div></form>""")
+        page.evaluate("""()=>{
+            window.gritLibrary={nonce:'local'};
+            window.fetch=async (_, {body})=>{
+                window.query=Object.fromEntries(body);
+                return {json:async()=>({success:true,data:{rows:[{title:'Solar battery technology',tags:'',cats:'',
+                    url:'https://fixture.test/story',status:'publish',label:'News'}]}})}
+            };
+        }""")
+        if not edit and len(sys.argv)>1:
+            base='https://fixture.test/tinymce/'
+            page.route(base+'**',lambda r:r.fulfill(path=Path(sys.argv[1])/r.request.url[len(base):].split('?')[0]))
+            page.add_script_tag(url=base+'tinymce.min.js')
+            page.evaluate('''()=>{
+                window.wp={editor:{getDefaultSettings:()=>({tinymce:{skin:false,content_css:false}})}};
+                const editor=document.querySelector('.grit-body-editor');
+                editor.insertAdjacentHTML('beforeend','<div class="grit-body-modes"><button type="button">Visual</button><button type="button">HTML</button></div><div hidden><textarea id="mirror"></textarea></div>');
+            }''')
+            page.add_script_tag(path=script.parent/'body-editor.js')
+            page.evaluate("window.dispatchEvent(new Event('load'))")
+            page.wait_for_function("document.querySelector('[name=content]').hidden")
+        page.add_script_tag(path=script)
+        if not edit: page.get_by_text('Find links').click()
+        page.locator('[data-results]').get_by_text('Insert',exact=True).evaluate('b=>b.click()')
+        if not edit and len(sys.argv)>1:
+            page.evaluate("()=>{const e=tinymce.get('mirror');e.setContent(e.getContent()+'<p>Added.</p>');e.fire('change')}")
+        body=page.locator('[name=content]').input_value()
+        assert body.count('<a ')==2 and 'https://existing.test/' in body and 'https://fixture.test/story' in body,body
+        assert ('data-grit-outlet' in body)!=edit
+        assert page.evaluate('query.outlet')==group
+        if edit:
+            assert page.locator('[name=replace_body]').is_checked()
+            assert page.evaluate('query.target')=='solar'
+    browser.close()
+    print('PASS protected links, scoped insertion, reverse edit staging')

@@ -440,6 +440,11 @@ function publication_row(array $entry, bool $live, array $filters): void {
     echo '<div class="grit-result-actions grit-publication-actions">';
     if ($live) {
         printf('<button type="button" class="button" data-verify="%d" data-account="%s">Verify live page</button><small role="status"></small>', $entry['record'], esc_attr($entry['destination']));
+        $site = sites()[$entry['destination']] ?? null;
+        if ($site && !empty($job['remote_id']) && get_option('grit_library_enabled')) {
+            $key = site_group($site['url']).':'.$job['remote_id'];
+            echo '<a class="button" href="'.esc_url(library_url(['reverse'=>$key])).'">Find incoming links</a>';
+        }
         $link = esc_url($job['link'], ['http', 'https']);
         printf('<a class="button" target="_blank" rel="noopener noreferrer" href="%s">Open post</a>
             <button type="button" class="button" data-grit-copy-link="%s" hidden>Copy link</button>', $link, $link);

@@ -16,13 +16,17 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.12');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.20');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '1.0.13', true);
         }
         if ($hook === $screen) {
             $tab = $_GET['tab'] ?? 'submit';
+            if (in_array($tab,['submit','batch','paste','edit','library'],true) && current_user_can(CAPABILITY)) {
+                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.20',true);
+                wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
+            }
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
                 wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.5', true);
                 $sent = isset($_GET['send_submission']) && is_string($_GET['send_submission']) ? submission_items($_GET['send_submission']) : [];
@@ -129,6 +133,7 @@ function sites(): array {
 }
 
 require __DIR__ . '/destinations.php';
+require __DIR__ . '/library.php';
 require __DIR__ . '/destination-lookups.php';
 require __DIR__ . '/authors.php';
 require __DIR__ . '/connector-settings.php';
@@ -274,7 +279,7 @@ function screen(): void {
     if (!current_user_can(CAPABILITY)) {
         return;
     }
-    $tabs = ['overview' => 'Overview', 'submit' => 'Submit Article(s)', 'campaigns' => 'Campaigns', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
+    $tabs = ['overview' => 'Overview', 'submit' => 'Submit Article(s)', 'campaigns' => 'Campaigns', 'library'=>'Article Library', 'open' => 'Edit by URL', 'pending' => 'Pending', 'drafts' => 'Drafts', 'calendar' => 'Calendar', 'publications' => 'Recent Publications', 'authors' => 'Authors', 'settings' => 'Settings'];
     $requested_tab = $_GET['tab'] ?? 'submit';
     $requested_tab = $requested_tab === 'batch' ? 'submit' : $requested_tab;
     $tab = is_string($requested_tab) && (isset($tabs[$requested_tab]) || in_array($requested_tab, ['edit', 'paste', 'manage-post'], true)) ? $requested_tab : 'submit';
@@ -301,6 +306,8 @@ function screen(): void {
         authors_screen();
     } elseif ($tab === 'pending') {
         pending_articles_screen();
+    } elseif ($tab === 'library') {
+        library_screen();
     } elseif ($tab === 'drafts') {
         pending_articles_screen('draft');
     } elseif ($tab === 'manage-post') {
@@ -393,6 +400,7 @@ function submission_screen(): void {
     field('SEO meta description', 'meta');
     field('Tags, separated by commas', 'tags');
     echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
+    library_panel();
     inline_image_button('grit_content');
     wp_editor('', 'grit_content', ['default_editor' => 'tinymce', 'textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     add_in_picker('closing');
@@ -439,6 +447,7 @@ function normalize_article(string $source): string {
         unset($attributes['style'], $attributes['class'], $attributes['id']);
     }
     unset($attributes);
+    $allowed['a']['data-grit-outlet'] = true;
     $allowed['a']['id'] = true;
     $allowed['img']['data-grit-inline'] = true;
     $allowed['img']['data-grit-doc-image'] = true;
@@ -552,6 +561,7 @@ function delivery_job(array $site, array $fields, string $title, string $content
     }
     $override = sanitize_text_field($fields['title'] ?? '');
     $content = strip_repeated_title($content, $title, $override);
+    if (str_contains($content,'data-grit-outlet')) $content = library_scope_links($content,site_group($site['url']));
     if (trim(wp_strip_all_tags($content)) === '' && !preg_match('~<(?:img|video|audio|iframe)\b~i', $content)) {
         return new \WP_Error('grit_job', 'Add article content after the title.');
     }
@@ -843,12 +853,15 @@ function dispatch_queued_post(int $record, string $id, bool $controlled = false)
         $job['state'] = 'Delivered';
         unset($job['replacement_image'], $job['failure_step']);
         $job = record_remote_post($job, $site, $result);
+        library_published($site,$job,$result);
     }
     $timings['confirm'] = delivery_elapsed_ms($confirming);
     save_delivery_attempt($record, $meta, $job, $timings, $started);
 }
 
 register_deactivation_hook(PLUGIN_FILE, static function () {
+    wp_clear_scheduled_hook('grit_library_tick');
+    delete_option('grit_library_enabled');
     wp_clear_scheduled_hook('grit_housekeeping');
     wp_clear_scheduled_hook('grit_backfill');
 });

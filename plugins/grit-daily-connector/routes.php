@@ -153,3 +153,11 @@ add_filter('rest_namespace_index', static function (\WP_REST_Response $response,
     }
     return $response;
 }, 10, 2);
+
+connector_route('/library', [
+    'methods'=>'GET', 'permission_callback'=>__NAMESPACE__ . '\require_admin',
+    'callback'=>static function ($request) {
+        require_once __DIR__ . '/library.php';
+        return library_page(absint($request['before']));
+    },
+]);

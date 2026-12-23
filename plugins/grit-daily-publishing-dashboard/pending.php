@@ -166,6 +166,8 @@ function open_pending_article(): void {
     $scope = ($_GET['pending_scope'] ?? '') === 'all-outlets' ? 'all-outlets' : $destination;
     $status = ($_GET['list_status'] ?? '') === 'draft' ? 'draft' : 'pending';
     $return = ($status === 'draft' ? 'drafts&' : 'pending&') . http_build_query(['destination' => $scope, 'pending_page' => $page]);
+    $library = ($_GET['list_status'] ?? '') === 'library';
+    if ($library) $return = 'library';
     $site = sites()[$destination] ?? null;
     if (!$site || !$id) {
         finish($return, 'Choose a post on a connected site.');
@@ -174,7 +176,7 @@ function open_pending_article(): void {
     if (is_wp_error($post)) {
         finish($return, $post->get_error_message());
     }
-    if ((int) ($post['id'] ?? 0) !== $id || ($post['status'] ?? '') !== $status ||
+    if ((int) ($post['id'] ?? 0) !== $id || (!$library && ($post['status'] ?? '') !== $status) ||
         !is_string($post['version'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $post['version'])) {
         finish($return, 'This article is no longer in this list. Refresh the list.');
     }
@@ -182,7 +184,9 @@ function open_pending_article(): void {
     if (is_wp_error($record)) {
         finish($return, $record->get_error_message());
     }
-    wp_safe_redirect(revision_url($record, $destination));
+    $url = revision_url($record,$destination);
+    if ($library && !empty($_GET['target'])) $url = add_query_arg('target',sanitize_text_field($_GET['target']),$url);
+    wp_safe_redirect($url);
     exit;
 }
 

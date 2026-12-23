@@ -238,6 +238,7 @@ function revision_screen(): void {
     revision_controls($destination, $site, $remote);
     echo '</div>';
     echo '<p class="grit-editor-label"><label for="grit_revision_content">Destination article body</label></p><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
+    library_panel(site_group($site['url']), (int)$remote['id']);
     inline_image_button('grit_revision_content');
     wp_editor($remote['content'] ?? '', 'grit_revision_content', ['textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
     echo '<label class="grit-check"><input type="checkbox" name="replace_body" value="1"> Apply changes to the article body</label>';

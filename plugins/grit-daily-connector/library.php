@@ -1,0 +1,38 @@
+<?php
+namespace GritDailyConnector;
+defined('ABSPATH') || exit;
+
+// Bound even sparse scans (large media/revision histories). Never render the_content.
+function library_page(int $before) {
+    global $wpdb;
+    $where = $before ? $wpdb->prepare('WHERE ID < %d', $before) : '';
+    $window = $wpdb->get_results("SELECT ID,post_type,post_status,post_password FROM $wpdb->posts $where ORDER BY ID DESC LIMIT 300");
+    if ($wpdb->last_error) return new \WP_Error('library_read','Could not read article IDs.');
+    $ids = [];
+    $next = 0;
+    foreach ($window as $row) {
+        if ($row->post_type === 'post' && $row->post_password === '' &&
+            in_array($row->post_status,['publish','future','pending','draft'],true)) $ids[] = (int)$row->ID;
+        if (count($ids) === 25) {
+            $next = (int)$row->ID;
+            break;
+        }
+    }
+    if (!$next && count($window) === 300) $next = (int)end($window)->ID;
+    $rows = [];
+    if ($ids) {
+        $names = editorial_term_names($ids);
+        if (is_wp_error($names)) return $names;
+        _prime_post_caches($ids, false, false);
+        cache_users(array_unique(array_map(static fn($id)=>get_post($id)->post_author, $ids)));
+        foreach ($ids as $id) {
+            $p = get_post($id);
+            if (!$p || $p->post_password !== '' || !current_user_can('edit_post',$id)) continue;
+            $rows[] = ['id'=>$id,'title'=>$p->post_title,'url'=>get_permalink($p),'status'=>$p->post_status,
+                'author'=>get_the_author_meta('display_name',$p->post_author),'stamp'=>$p->post_date_gmt,
+                'sample'=>wp_html_excerpt(wp_strip_all_tags(substr($p->post_content,0,32000),true),6000),
+                'cats'=>implode(', ', $names[$id]['category_names']), 'tags'=>implode(', ', $names[$id]['tag_names'])];
+        }
+    }
+    return compact('next','rows');
+}

@@ -1,0 +1,206 @@
+(() => {
+    const el = (name,text,cls='') => {
+        const node = document.createElement(name);
+        node.textContent = text;
+        node.className = cls;
+        return node;
+    };
+    const button = (text,run) => {
+        const b = el('button',text,'button');
+        b.type = 'button';
+        b.onclick = run;
+        return b;
+    };
+    function link(text,url,external=false) {
+        const a = el('a',text,'button');
+        if (/^https?:\/\//i.test(url)) a.href = url;
+        if (external) { a.target='_blank'; a.rel='noopener'; }
+        return a;
+    }
+    async function call(params) {
+        const response = await fetch(window.ajaxurl,{method:'POST',body:new URLSearchParams({
+            ...params,action:'grit_library',nonce:gritLibrary.nonce
+        })});
+        const result = await response.json();
+        if (!result.success) throw new Error(result.data || 'Refresh the dashboard to search again.');
+        return result.data;
+    }
+    const sync = document.querySelector('[data-sync]');
+    if (sync) {
+        let busy=false;
+        setInterval(async()=>{
+            if (busy || document.hidden) return;
+            busy=true;
+            try { sync.textContent=await call({mode:'sync'}); }
+            catch (e) { sync.textContent=e.message; }
+            finally { busy=false; }
+        },10000);
+    }
+
+    // Operate on a single text node. Never replace text inside existing links or media.
+    function parse(html) {
+        const template=document.createElement('template');
+        template.innerHTML=html;
+        const walker=document.createTreeWalker(template.content,NodeFilter.SHOW_TEXT);
+        const nodes=[];
+        while (walker.nextNode()) {
+            const node=walker.currentNode;
+            if (node.parentElement?.closest('a,pre,code,figure,figcaption,script,style,textarea,h1,h2,h3,h4,h5,h6') ||
+                /https?:|\[|\]/i.test(node.data)) continue;
+            nodes.push(node);
+        }
+        return {nodes,template};
+    }
+    function match(nodes,phrase) {
+        if (!phrase.trim()) return;
+        const safe=phrase.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        const pattern=new RegExp('(?<![\\p{L}\\p{N}])'+safe+'(?![\\p{L}\\p{N}])','iu');
+        for (const node of nodes) {
+            const found=pattern.exec(node.data);
+            if (found) return {node,found};
+        }
+    }
+    function suggestion(nodes,row) {
+        const words=(row.title+' '+row.tags+' '+row.cats).match(/[\p{L}\p{N}-]+/gu)?.slice(0,45) || [];
+        for (const size of [4,3,2,1]) {
+            for(let i=0;i+size<=words.length;i++) {
+                const phrase=words.slice(i,i+size).join(' ');
+                if (phrase.length<7 || /^(the|this|with|what|about|their|which|through|between|against|another)\b|\b(the|of|to|in|for|and|on|a)$/i.test(phrase)) continue;
+                const hit=match(nodes,phrase);
+                if (hit) return hit.found[0];
+            }
+        }
+        return '';
+    }
+    for (const panel of document.querySelectorAll('[data-library],[data-links]')) {
+        const get=selector=>panel.querySelector(selector);
+        const results=get('[data-results]');
+        const library=panel.hasAttribute('data-library');
+        const card=panel.closest('.grit-batch-article,form');
+        const batch=panel.closest('.grit-body-editor');
+        const field=library?null:batch?.querySelector('textarea[name]') || card.elements.content;
+        const scope=get('[data-scope]');
+        const editor=()=>!batch && window.tinymce?.get(field.id);
+        function read() {
+            batch?.dispatchEvent(new Event('grit:sync'));
+            const visual=editor();
+            return visual && !visual.isHidden()?visual.getContent():field.value;
+        }
+        function outlets() {
+            const last=scope.value;
+            scope.replaceChildren();
+            if (panel.dataset.group) scope.add(new Option('Current outlet',panel.dataset.group));
+            else for (const site of card.querySelectorAll('.grit-destination:enabled')) {
+                if (site.querySelector('[data-grit-publishing-account]')?.value)
+                    scope.add(new Option(site.querySelector('legend').textContent,site.dataset.gritGroup));
+            }
+            if ([...scope.options].some(o=>o.value===last)) scope.value=last;
+            if (!scope.length) scope.add(new Option('Select an outlet first',''));
+        }
+        let generation=0;
+        const inserted = new Set();
+        async function search(offset=0, target='') {
+            const current=++generation;
+            const group=scope?.value;
+            const reverse=get('[name=reverse]')?.value || '';
+            const source=library?null:parse(read());
+            const args=library?{...Object.fromEntries(new FormData(get('form'))),reverse}:
+                {mode:'links',pid:panel.dataset.pid,outlet:group,keyword:get('[data-keyword]').value,
+                    internal:Number(get('[data-internal]').checked),cross:Number(get('[data-cross]').checked),
+                    text:source.nodes.map(n=>n.data).join(' ').slice(0,12000),target};
+            results.textContent='Searching the local index…';
+            try {
+                const data=await call({...args,offset});
+                if (current!==generation) return;
+                results.replaceChildren();
+                const list=el('ul','','grit-result-list');
+                results.append(list);
+                for (const row of data.rows) {
+                    const item=el('li','','grit-result-row');
+                    const main=el('div','','grit-result-main');
+                    const actions=el('div','','grit-publication-actions');
+                    main.append(el('strong',row.title || 'Untitled'),el('small',
+                        [row.label,row.date,row.author,row.status,row.cats,row.tags].filter(Boolean).join(' · ')));
+                    if (row.status==='publish') actions.append(link('Open',row.url,true));
+                    if (library) {
+                        actions.append(link(reverse?'Review link':'Edit',row.edit),link('Status or trash',row.manage));
+                        if (row.status==='publish' && !Number(row.blocked)) actions.append(link('Find incoming links',row.reverse));
+                        const form=document.createElement('div');
+                        form.innerHTML=row.button;
+                        actions.append(form);
+                        const preview=el('details','');
+                        preview.append(el('summary','Text preview'),el('p',row.sample));
+                        main.append(preview);
+                    } else {
+                        if (row.url === card.querySelector('[name="canonical_url"]')?.value) continue;
+                        if ([...source.template.content.querySelectorAll('a')].some(a=>a.href===row.url)) continue;
+                        const anchor=el('input','');
+                        anchor.placeholder='Exact words in this article';
+                        anchor.value=suggestion(source.nodes,row);
+                        if (!anchor.value && !target && !args.keyword) continue;
+                        const hit=anchor.value && match(source.nodes,anchor.value);
+                        const context=hit ? hit.node.data.slice(Math.max(0,hit.found.index-65),hit.found.index+anchor.value.length+65) : '';
+                        const note=el('small',context);
+                        anchor.setAttribute('aria-label','Link text for '+row.title);
+                        anchor.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
+                        main.append(anchor,note);
+                        actions.append(button('Insert',()=>{
+                            const {nodes,template}=parse(read());
+                            const hit=match(nodes,anchor.value);
+                            if (!hit || !/^https?:\/\//i.test(row.url)) {note.textContent='Choose unlinked words from a paragraph.';return;}
+                            const links=[...template.content.querySelectorAll('a')];
+                            if (links.some(a=>a.href===row.url)) {note.textContent='Already linked.';return;}
+                            const limit=Math.min(10,Math.max(1,+get('[data-limit]').value || 3));
+                            if (links.filter(a=>panel.dataset.group ? inserted.has(a.href) : a.dataset.gritOutlet===group).length>=limit) {note.textContent='Link limit reached.';return;}
+                            if (!panel.dataset.group && ![...card.querySelectorAll('.grit-destination:enabled')].some(site=>site.dataset.gritGroup===group)) {
+                                note.textContent='Outlet selection changed. Find links again.';
+                                return;
+                            }
+                            const a=el('a',hit.found[0]);
+                            a.href=row.url;
+                            inserted.add(a.href);
+                            if (!panel.dataset.group) a.dataset.gritOutlet=group;
+                            const span=hit.node.splitText(hit.found.index);
+                            span.splitText(hit.found[0].length);
+                            span.replaceWith(a);
+                            const visual=editor();
+                            field.value=template.innerHTML;
+                            if (visual && !visual.isHidden()) visual.undoManager.transact(()=>visual.setContent(field.value));
+                            batch?.dispatchEvent(new Event('grit:refresh'));
+                            field.dispatchEvent(new Event('input',{bubbles:true}));
+                            if (card.elements?.replace_body) card.elements.replace_body.checked=true;
+                            actions.replaceChildren(el('strong','Inserted · Review before saving'));
+                        }),button('Dismiss',()=>item.remove()));
+                    }
+                    item.append(main,actions);
+                    list.append(item);
+                }
+                if (!list.children.length) results.append(el('p','No matches on this page. Try a keyword or check sync progress.'));
+                if (offset) results.append(button('Previous',()=>search(offset-20,target)));
+                if (data.more) results.append(button('Next',()=>search(offset+20,target)));
+            } catch(e) {results.textContent=e.message;}
+        }
+        if (library) {
+            get('form').onsubmit=e=>{e.preventDefault();search();};
+            search();
+        } else {
+            if (!panel.dataset.group) card.addEventListener('change',event=>{
+                if (event.target.matches('[data-grit-outlet],[data-grit-publishing-account]')) {
+                    generation++;
+                    results.replaceChildren();
+                    if (panel.open) queueMicrotask(outlets);
+                }
+            });
+            panel.ontoggle=()=>{if(panel.open) outlets();};
+            get('[data-find]').onclick=()=>{outlets();search();};
+            get('[data-keyword]').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();get('[data-find]').click();}};
+            panel.onchange=e=>{if(e.target.matches('select,input[type=checkbox]')) {generation++;results.replaceChildren();}};
+            const target=get('[data-target]');
+            if (target) {
+                outlets();
+                get('[data-cross]').checked=true;
+                search(0,target.value);
+            }
+        }
+    }
+})();
