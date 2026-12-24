@@ -41,7 +41,7 @@ function authors_screen(): void {
     field('Display name', 'name', 'text', true);
     field('WordPress username', 'login', 'text', true);
     field('Email', 'email', 'email', true);
-    echo '</div><p class="grit-field"><label><span>Bio</span><textarea name="bio" rows="5"></textarea></label></p>';
+    echo '</div><p class="description">Username and email are editable. Use a verified address for account access or mail. Placeholder addresses cannot receive password resets with Connector 0.8.89 or later.</p><p class="grit-field"><label><span>Bio</span><textarea name="bio" rows="5"></textarea></label></p>';
     echo '<p class="grit-field"><label><span>Headshot (optional)</span><input type="file" name="headshot[0]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p>';
     submit_button('Create author');
     echo '<p role="status" data-grit-author-progress></p>';
@@ -112,7 +112,12 @@ function destination_author_payload(bool $editing = false) {
 }
 
 function save_destination_author(array $site, array $payload, int $target = 0) {
-    $result = request($site, $target ? 'authors/' . $target : 'authors/create', $payload, timeout: 60);
+    $placeholder = !$target && str_ends_with(strtolower($payload['email'] ?? ''),'@placeholder.com');
+    $route = $target ? 'authors/'.$target : ($placeholder ? 'authors/create-placeholder' : 'authors/create');
+    $result = request($site, $route, $payload, timeout: 60);
+    if ($placeholder && is_wp_error($result) && $result->get_error_code()==='rest_no_route') {
+        return new \WP_Error('grit_placeholder','Update the Connector to 0.8.89 for placeholder protection or enter a verified address.');
+    }
     if (is_wp_error($result)) {
         return $result->get_error_code() === 'rest_no_route' ?
             new \WP_Error('rest_no_route', $target ? 'Update the Connector to 0.8.51 or later to edit authors.' : 'Update the destination Connector to 0.8.24 or later to create authors.') : $result;

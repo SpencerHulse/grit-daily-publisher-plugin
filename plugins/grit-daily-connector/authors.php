@@ -40,6 +40,7 @@ function create_author(\WP_REST_Request $request) {
         $id = wp_insert_user([
             'user_login' => wp_slash($login), 'user_email' => $email, 'display_name' => wp_slash($name),
             'description' => wp_slash(sanitize_textarea_field($data['bio'] ?? '')),
+            'meta_input' => str_ends_with(strtolower($email),'@placeholder.com') ? ['_grit_placeholder'=>1] : [],
             'user_pass' => wp_generate_password(32, true, true), 'role' => 'author',
         ]);
         if (is_wp_error($id)) {

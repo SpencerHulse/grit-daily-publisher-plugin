@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.35
+
+- Connector 0.8.89 logs article changes and deletions in a bounded per-site table. Incremental sync reads changed IDs and advances a separate checkpoint per dashboard. Retain in-progress indexing and older connector fallback.
+- Show scheduled-to-live and pending notifications from the local library with per-user acknowledgment.
+- Suggest editable usernames and emails from display names. Require updated placeholder safeguards for generated addresses.
+
 ## 1.0.34
 
 - Lead with Submit Articles and group the remaining tools under Articles, Campaigns, Maintenance and Settings. Keep bookmarked routes.

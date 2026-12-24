@@ -1,6 +1,24 @@
 (() => {
     const form = document.querySelector('.grit-author-form form');
     if (!form || !window.ajaxurl) return;
+    const display = form.elements.namedItem('name');
+    const login = form.elements.namedItem('login');
+    const email = form.elements.namedItem('email');
+    if (display && login && email) {
+        let autoLogin = !login.value, autoEmail = !email.value;
+        function suggestEmail() {
+            if (autoEmail) email.value = login.value.trim() ? login.value.trim()+'@placeholder.com' : '';
+        }
+        function suggestLogin() {
+            if (autoLogin) login.value = display.value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+                .toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g,'-').slice(0,60).replace(/^-|-$/g,'');
+            suggestEmail();
+        }
+        display.addEventListener('input',suggestLogin);
+        login.addEventListener('input',()=>{ autoLogin = !login.value; suggestEmail(); });
+        email.addEventListener('input',()=>{ autoEmail = !email.value; });
+        suggestLogin();
+    }
     const outlets = [...form.querySelectorAll('[data-grit-author-outlet]')];
     const status = form.querySelector('[data-grit-author-progress]');
     const submit = form.querySelector('[type="submit"]');

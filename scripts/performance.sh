@@ -5,7 +5,7 @@ stage=$(mktemp -d)
 for file in dist/grit-daily-{connector,publishing-dashboard}.zip; do
     php -r '$zip=new ZipArchive(); if ($zip->open($argv[1]) !== true) exit(1); if (!$zip->extractTo($argv[2])) exit(1);' "$file" "$stage"
 done
-cp tests/{public-load,submission-performance,library-performance,library}.php "$stage/"
+cp tests/{public-load,submission-performance,library-performance,library,journal}.php "$stage/"
 echo '### Packaged WordPress performance checks'
 echo '```'
 for mode in public widget sync ajax cron alternate library upload review; do

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Grit Daily Connector
  * Description: Connect this site to Grit Daily Publishing Dashboard to receive articles, upload featured images, and look up authors and categories.
- * Version: 0.8.88
+ * Version: 0.8.89
  * Author: Spencer Hulse
  * Requires PHP: 8.1
  * Requires at least: 6.6
@@ -57,8 +57,35 @@ function library_changed(): void {
         update_option('grit_library_generation',wp_generate_uuid4(),false);
     }
 }
-add_action('save_post_post',__NAMESPACE__ . '\library_changed',10,0);
+function journal_event(string $new,string $old,\WP_Post $post): void {
+    if ($post->post_type!=='post' || $new==='auto-draft') return;
+    library_changed();
+    if (!get_option('grit_journal_epoch')) return;
+    require_once __DIR__.'/journal.php';
+    journal_append($post->ID,$old==='future' && $new==='publish');
+}
+function journal_page(string $token): ?array {
+    require_once __DIR__.'/journal.php';
+    return journal_read($token);
+}
+add_action('transition_post_status',__NAMESPACE__ . '\journal_event',10,3);
+add_action('deleted_post',static function($id,$post) {
+    journal_event('deleted',$post->post_status,$post);
+},10,2);
+register_deactivation_hook(PLUGIN_FILE,static function(){ delete_option('grit_journal_epoch'); });
 register_activation_hook(PLUGIN_FILE,__NAMESPACE__ . '\library_changed');
+
+// A generated address is not proof of mailbox ownership.
+add_filter('allow_password_reset',static function($allowed,$id) {
+    $user=get_userdata($id);
+    if ($user && str_ends_with(strtolower($user->user_email),'@placeholder.com') &&
+        get_user_meta($id,'_grit_placeholder',true)) return false;
+    return $allowed;
+},10,2);
+add_filter('send_email_change_email',static function($send,$user) {
+    return str_ends_with(strtolower($user['user_email'] ?? ''),'@placeholder.com') &&
+        get_user_meta($user['ID'],'_grit_placeholder',true) ? false : $send;
+},10,2);
 
 function needs_runtime(): bool {
     if (wp_doing_cron() || (defined('WP_CLI') && WP_CLI)) return true;

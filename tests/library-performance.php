@@ -30,3 +30,4 @@ try {
 } finally {
     $wpdb->query("DROP TEMPORARY TABLE $table");
 }
+require __DIR__.'/journal.php';

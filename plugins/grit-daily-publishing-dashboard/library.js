@@ -77,12 +77,13 @@
                 indexed += n;
                 const known = Number.isInteger(p.total);
                 const row = el('li','');
-                const amount = known ? fmt(n)+' / '+fmt(p.total) : fmt(n)+' indexed';
+                const amount = known && !(p.complete && p.checkpoint) ? fmt(n)+' / '+fmt(p.total) : fmt(n)+' indexed';
                 const bar = el('progress','');
                 bar.setAttribute('aria-label',site.label+' indexed');
                 bar.max = Math.max(n,p.total || 0,1);
                 bar.value = known && !p.total && !n ? 1 : n;
                 bar.hidden = !known;
+                if (p.complete && p.checkpoint && known) bar.value = bar.max;
                 const notes = [];
                 if (p.manual) notes.push('Queued');
                 if (p.error) notes.push(p.error);
@@ -90,6 +91,7 @@
                 if (!known && p.checked) notes.push('Update Connector to 0.8.83');
                 if (p.complete) {
                     notes.push(site.local ? 'Local · every 15 min' : 'Every 2 hours');
+                    notes.push(p.checkpoint ? 'Change log active' : 'Date-based sync');
                     notes.push('Last full pass '+when(p.complete));
                     if (p.cursor) notes.push('Archive scan in progress');
                     if (p.changes_before) notes.push('Checking changes');

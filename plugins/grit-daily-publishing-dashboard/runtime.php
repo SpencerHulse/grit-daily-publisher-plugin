@@ -21,7 +21,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.34');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.35');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '1.0.13', true);
@@ -35,7 +35,7 @@ add_action('admin_menu', static function () {
                 return;
             }
             if (in_array($tab,['submit','batch','paste','edit','library','seo','freshness'],true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.34',true);
+                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.35',true);
                 wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
             }
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
@@ -68,7 +68,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-destinations', plugins_url('destinations.js', PLUGIN_FILE), [], '1.0.34', true);
             }
             if (($_GET['tab'] ?? '') === 'authors') {
-                wp_enqueue_script('grit-author-create', plugins_url('author-create.js', PLUGIN_FILE), [], '0.8.42', true);
+                wp_enqueue_script('grit-author-create', plugins_url('author-create.js', PLUGIN_FILE), [], '1.0.35', true);
                 wp_enqueue_script('grit-profile-sync', plugins_url('profile-sync.js', PLUGIN_FILE), [], '0.8.52', true);
             }
             if ($tab === 'settings' && settings_section() === 'sites') {
@@ -99,6 +99,17 @@ add_action('admin_menu', static function () {
         }
     });
 }, 5);
+
+add_action('admin_post_grit_checked',static function(){
+    $through=absint(input('through'));
+    authorize('grit_checked_'.$through);
+    require_once __DIR__.'/library-notices.php';
+    $user=get_current_user_id();
+    update_user_meta($user,notice_key(),max($through,(int)get_user_meta($user,notice_key(),true)));
+    $tab=input('tab');
+    wp_safe_redirect(ops_url(in_array($tab,['publications','calendar','pending'],true)?$tab:'submit'));
+    exit;
+});
 
 add_action('admin_post_grit_settings', __NAMESPACE__ . '\settings');
 add_action('admin_post_grit_submit', __NAMESPACE__ . '\submit');
@@ -284,6 +295,10 @@ function screen(): void {
     }
     if ($notice) {
         echo '<div class="notice notice-info"><p>' . esc_html($notice) . '</p></div>';
+    }
+    if (in_array($tab,['submit','publications','calendar','pending'],true) && empty($_GET['send_submission'])) {
+        require_once __DIR__.'/library-notices.php';
+        article_notices($tab);
     }
     if ($tab === 'overview') {
         overview_screen();

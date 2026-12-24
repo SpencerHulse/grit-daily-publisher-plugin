@@ -21,8 +21,30 @@ function article_links(string $html): array {
 }
 
 // Bound even sparse scans (large media/revision histories). Never render the_content.
-function read_page(int $before, int $since, $user, int $after=0, string $generation='') {
+function read_page(int $before, int $since, $user, int $after=0, string $generation='',string $journal='') {
     global $wpdb;
+    $feed = null;
+    if (!$before && $journal && function_exists('GritDailyConnector\journal_page')) {
+        $feed = \GritDailyConnector\journal_page($journal);
+        if ($since && isset($feed['changes'])) {
+            $ids = array_keys($feed['changes']);
+            $page = ['delta'=>true,'next'=>0,'checkpoint'=>$feed['checkpoint'],'more'=>$feed['more'],
+                'tracked'=>true,'rows'=>[],'removed'=>[]];
+            if (!$ids) return $page;
+            $window = $wpdb->get_col("SELECT ID FROM $wpdb->posts WHERE ID IN (".implode(',',$ids).")
+                AND post_type='post' AND post_status IN ('publish','pending','draft','future') AND post_password=''");
+            if ($wpdb->last_error) return new \WP_Error('journal_posts','Cannot read changed articles.');
+            $rows = library_rows(array_map('intval',$window),$user);
+            if (is_wp_error($rows)) return $rows;
+            foreach ($rows as $i=>$row) {
+                if ($row['status']==='publish' && $feed['changes'][$row['id']]) $rows[$i]['scheduled_live']=true;
+            }
+            $page['rows']=$rows;
+            $page['removed']=array_values(array_diff($ids,array_column($rows,'id')));
+            return $page;
+        }
+        $generation = '';
+    }
     $current = '';
     if ($since && !$before && function_exists('GritDailyConnector\library_changed')) {
         $current = get_option('grit_library_generation','');
@@ -58,6 +80,29 @@ function read_page(int $before, int $since, $user, int $after=0, string $generat
         }
     }
     if (!$next && count($window) === $size) $next = (int)end($window)->ID;
+    $rows = library_rows($ids,$user);
+    if (is_wp_error($rows)) return $rows;
+    // Piggyback a cached archive count on the page already being requested.
+    $total = get_transient('grit_library_total');
+    if (!$since && $total === false) {
+        $total = $wpdb->get_var("SELECT COUNT(*) FROM $wpdb->posts WHERE post_type='post'
+            AND post_status IN ('publish','draft','pending','future') AND post_password=''");
+        if ($total !== null) set_transient('grit_library_total', (int)$total, HOUR_IN_SECONDS);
+    }
+    $page = compact('next','rows');
+    if ($feed) $page['checkpoint']=$feed['checkpoint'];
+    if ($since) {
+        // Only explicit IDs can be removed during a partial scan.
+        $page['removed'] = array_values(array_diff(array_map('intval',array_column($window,'ID')),array_column($rows,'id')));
+        $page['delta'] = true;
+        if ($current && !$next) $page['generation'] = $current;
+        $page['high'] = $high;
+    }
+    if (is_numeric($total)) $page['total'] = (int)$total;
+    return $page;
+}
+
+function library_rows(array $ids,$user) {
     $rows = [];
     if ($ids) {
         $names = editorial_term_names($ids);
@@ -74,23 +119,7 @@ function read_page(int $before, int $since, $user, int $after=0, string $generat
                 'cats'=>implode(', ', $names[$id]['category_names']), 'tags'=>implode(', ', $names[$id]['tag_names'])];
         }
     }
-    // Piggyback a cached archive count on the page already being requested.
-    $total = get_transient('grit_library_total');
-    if ($total === false) {
-        $total = $wpdb->get_var("SELECT COUNT(*) FROM $wpdb->posts WHERE post_type='post'
-            AND post_status IN ('publish','draft','pending','future') AND post_password=''");
-        if ($total !== null) set_transient('grit_library_total', (int)$total, HOUR_IN_SECONDS);
-    }
-    $page = compact('next','rows');
-    if ($since) {
-        // Only explicit IDs can be removed during a partial scan.
-        $page['removed'] = array_values(array_diff(array_map('intval',array_column($window,'ID')),array_column($rows,'id')));
-        $page['delta'] = true;
-        if ($current && !$next) $page['generation'] = $current;
-        $page['high'] = $high;
-    }
-    if (is_numeric($total)) $page['total'] = (int)$total;
-    return $page;
+    return $rows;
 }
 
 function editorial_term_names(array $ids) {

@@ -72,7 +72,7 @@ connector_route('/resolve-post', [
     'permission_callback' => __NAMESPACE__ . '\require_admin',
     'callback' => __NAMESPACE__ . '\resolve_post_url',
 ]);
-connector_route('/authors/create', [
+foreach (['/authors/create','/authors/create-placeholder'] as $authorPath) connector_route($authorPath, [
     'methods' => 'POST',
     'permission_callback' => __NAMESPACE__ . '\can_create_author',
     'callback' => __NAMESPACE__ . '\create_author',
@@ -163,7 +163,7 @@ foreach (['/library','/library/changes'] as $path) {
         'callback'=>static function ($request) use ($path) {
             require_once __DIR__.'/library.php';
             $since = $path === '/library/changes' ? max(1,absint($request['since'])) : 0;
-            return library_page(absint($request['before']),$since,absint($request['after']),sanitize_key($request['generation'] ?? ''));
+            return library_page(absint($request['before']),$since,absint($request['after']),sanitize_key($request['generation'] ?? ''),sanitize_key($request['journal'] ?? ''));
         },
     ]);
 }

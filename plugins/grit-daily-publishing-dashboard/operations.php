@@ -163,7 +163,7 @@ function publishing_health(array $deliveries,array $sites): void {
         wp_prime_option_caches($names);
     }
     $latest=connector_version(get_transient('grit_latest_connector_version'));
-    if (!$latest || version_compare($latest,'0.8.88','<')) $latest='0.8.88';
+    if (!$latest || version_compare($latest,'0.8.89','<')) $latest='0.8.89';
     $checks=[];
     foreach ($sites as $id=>$site) {
         $checks[site_group($site['url'])][$id]=get_transient('grit_health_'.$id) ?: 'Unchecked';

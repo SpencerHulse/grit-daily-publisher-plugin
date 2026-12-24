@@ -96,9 +96,9 @@ function library_local(string $group): bool {
     return in_array($group,[site_group(home_url()),site_group(site_url())],true);
 }
 
-function library_fetch(array $site, bool $local, int $before, int $since, int $after=0,string $generation='') {
+function library_fetch(array $site, bool $local, int $before, int $since, int $after=0,string $generation='',string $journal='') {
     if (!$local) {
-        return request($site,$since?'library/changes':'library',query:compact('before','since','after','generation'),timeout:12);
+        return request($site,$since?'library/changes':'library',query:compact('before','since','after','generation','journal'),timeout:12);
     }
     $user = get_user_by('login',$site['user']) ?: get_user_by('email',$site['user']);
     if (!$user || !user_can($user,'manage_options')) {
@@ -106,7 +106,7 @@ function library_fetch(array $site, bool $local, int $before, int $since, int $a
     }
     $file = __DIR__.'/library-reader.php';
     if (!function_exists('GritDailyLibrary\\read_page')) require_once is_readable($file) ? $file : dirname(__DIR__).'/shared/library-reader.php';
-    return \GritDailyLibrary\read_page($before,$since,$user,$after,$generation);
+    return \GritDailyLibrary\read_page($before,$since,$user,$after,$generation,$journal);
 }
 
 function library_plan(array $groups,array $state,int $now): ?array {
@@ -225,11 +225,21 @@ function library_sync_page(array $plan,array $state,array $accounts,int $now): v
     $started = microtime(true);
     // Manual checks and a periodic safety sweep always inspect the database.
     $reuse = $delta && !$before && empty($p['manual']) && ($p['scanned'] ?? 0)>$now-6*HOUR_IN_SECONDS;
+    // Finish any legacy pagination before switching protocols. Start tracking during
+    // the first archive page so writes during a long initial pass can be replayed.
+    $journal = !$before && ($delta || empty($p['complete'])) ? ($p['checkpoint'] ?? 'start') : '';
     $page = library_fetch(sites()[$accounts[$group]],$local,$before,$delta?$p['since']:0,$p['high'] ?? 0,
-        $reuse ? ($p['generation'] ?? '') : '');
+        $reuse ? ($p['generation'] ?? '') : '',$journal);
     $slow = microtime(true)-$started >= 8;
     unset($p['manual']);
+    require_once __DIR__.'/library-notices.php';
+    if (is_array($page) && get_option('grit_library_schema')) notice_index_ready();
     if (is_array($page) && library_store($group,$before,$page,$delta)) {
+        sync_notices($group,$page,$before,$delta);
+        if ($journal) {
+            if (!empty($page['checkpoint'])) $p['checkpoint']=sanitize_key($page['checkpoint']);
+            else unset($p['checkpoint']);
+        }
         if (isset($page['total']) && is_int($page['total'])) $p['total']=$page['total'];
         $checked = time();
         if (empty($p['complete']) && $page['next']) {
@@ -242,7 +252,15 @@ function library_sync_page(array $plan,array $state,array $accounts,int $now): v
         $p['error'] = '';
         $p['failures'] = 0;
         $p['retry'] = $slow ? time()+600 : 0;
-        if ($delta && !empty($page['unchanged'])) {
+        if ($delta && !empty($page['tracked'])) {
+            // Save each acknowledged page. A failed request can replay the same changes.
+            $p['due'] = !empty($page['more']) ? 0 : time()+$interval;
+            if (empty($page['more'])) {
+                $p['since']=$p['started']-60;
+                unset($p['started']);
+            }
+            unset($p['generation'],$p['scanned']);
+        } elseif ($delta && !empty($page['unchanged'])) {
             // Preserve the last real scan watermark for delayed writes.
             unset($p['started']);
             $p['due'] = time()+$interval;
