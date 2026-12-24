@@ -188,8 +188,7 @@
                 <button type="button" class="button-link" data-copy>Copy timing to all</button>
             </div>
             <label>Title<input type="text"></label>
-            <div data-bulk-controls></div>
-            <div class="grit-body-editor">
+            <div class="grit-edit-columns"><div class="grit-edit-body"><div class="grit-body-editor">
                 <div class="grit-body-modes" role="group" aria-label="Article body view" hidden>
                     <button type="button" class="button" aria-pressed="true">Visual</button>
                     <button type="button" class="button" aria-pressed="false">HTML</button>
@@ -197,7 +196,7 @@
                 <textarea aria-label="Article body (HTML)" rows="10"></textarea>
                 <div hidden><textarea aria-label="Visual article body" data-mirror id="grit_bulk_visual_${++sequence}"></textarea></div>
             </div><button type="button" class="button" data-credits-button>Body image credits</button>
-            <button type="button" class="button" data-preview>Preview article</button><small data-item-error role="status"></small>`;
+            <button type="button" class="button" data-preview>Preview article</button></div><div data-bulk-controls></div></div><small data-item-error role="status"></small>`;
         const title = card.querySelector('[type=text]'), body = card.querySelector('textarea');
         const action = card.querySelector('select'), date = card.querySelector('[type=datetime-local]');
         const tab = document.createElement('button');

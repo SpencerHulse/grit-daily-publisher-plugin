@@ -56,7 +56,7 @@ if (!defined('ABSPATH') || PHP_SAPI !== 'cli' || !current_user_can(CAPABILITY)) 
             $html=ob_get_clean();
             $assert(!str_contains($html, 'fake-credential'), 'Credential leak');
             if ($tab==='overview') $assert(substr_count($html,'data-health=')===19 && str_contains($html,'Publishing health'),'outlet table');
-            $assert(str_contains($html,'Content Library') && str_contains($html,'Administration'),'group navigation');
+            $assert(str_contains($html,'Submit Articles') && str_contains($html,'Maintenance'),'group navigation');
             if ($tab==='publications') $assert(!wp_cache_get($id,'post_meta'),'Large metadata loaded');
             if (defined('GRIT_RENDER')) file_put_contents(GRIT_RENDER.'/'.$tab.'.html',$html);
         }

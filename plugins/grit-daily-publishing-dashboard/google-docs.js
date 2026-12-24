@@ -5,7 +5,39 @@
     const review = form.querySelector('[data-grit-google-review]');
     const status = form.querySelector('[data-grit-google-status]');
     const errors = form.querySelector('[data-grit-google-errors]');
-    form.hidden = false;
+    const panel = form.closest('.grit-import');
+    if (panel) {
+        const upload = panel.querySelector('form');
+        const [files, docs] = panel.querySelectorAll('.grit-methods button');
+        docs.hidden = false;
+        function showDocs(useDocs) {
+            form.hidden = !useDocs;
+            upload.hidden = useDocs;
+            files.setAttribute('aria-pressed', String(!useDocs));
+            docs.setAttribute('aria-pressed', String(useDocs));
+        }
+        files.onclick = () => showDocs(false);
+        docs.onclick = () => showDocs(true);
+        const deepLink = location.hash === '#google-docs';
+        showDocs(deepLink);
+        if (deepLink && panel.closest('details')) panel.closest('details').open = true;
+        const zone = upload.querySelector('.grit-drop');
+        const input = zone.querySelector('input');
+        zone.addEventListener('dragover', e => e.preventDefault());
+        zone.addEventListener('drop', e => {
+            e.preventDefault();
+            if (e.dataTransfer.files.length) input.files = e.dataTransfer.files;
+        });
+        let leaving = false;
+        upload.addEventListener('submit', () => leaving = true);
+        window.addEventListener('pageshow', () => leaving = false);
+        window.addEventListener('beforeunload', e => {
+            if (!leaving && (form.elements.links.value.trim() || input.files.length)) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+    } else form.hidden = false;
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (button.disabled) return;

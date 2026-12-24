@@ -46,12 +46,44 @@
     const cards = buttons.map(button => document.getElementById(button.getAttribute('aria-controls')));
     const active = document.querySelector('[data-grit-review-active]');
     let activeIndex = 0;
+    const toolbar = active.closest('.grit-review-toolbar');
+    const jump = toolbar.querySelector('.grit-jump');
+    const selector = jump.querySelector('select');
+    const summary = toolbar.querySelector('[data-batch-total]');
+    const preview = toolbar.querySelector('[data-review-preview]');
+    const submit = toolbar.querySelector('[type=submit]');
+    const states = [];
+    const switchTo = i => {
+        select(i);
+        toolbar.scrollIntoView({block:'start'});
+    };
+    cards.forEach((card,i) => selector.add(new Option('',i)));
+    selector.onchange = () => switchTo(selector.selectedIndex);
+    jump.querySelector('button').onclick = () => switchTo(activeIndex+1);
+    preview.hidden = false;
+    preview.onclick = () => cards[activeIndex].querySelector('[data-grit-preview]').click();
+    function totals() {
+        const chosen = states.filter(x=>x.included);
+        const count = chosen.reduce((sum,x)=>sum+x.count,0);
+        const issues = chosen.filter(x=>x.missing.length);
+        const modes = chosen.flatMap(x=>x.modes);
+        const labels = {publish:'live now',future:'scheduled',pending:'pending',backdate:'backdated',draft:'draft'};
+        const breakdown = [...new Set(modes)].map(m=>modes.filter(x=>x===m).length+' '+labels[m]);
+        summary.textContent = chosen.length+' selected · '+count+' '+(count===1?'delivery':'deliveries')+
+            (issues.length?' · '+issues.length+' incomplete':breakdown.length?' · '+breakdown.join(', '):'');
+        if (submit) {
+            submit.disabled = !chosen.length;
+            submit.value = issues.length ? 'Fix '+issues[0].missing[0] :
+                count && modes.length===count && modes.every(m=>m==='publish') ? 'Publish now' :
+                count && modes.length===count && modes.every(m=>m==='future') ? 'Schedule' : 'Submit selected';
+        }
+    }
 
     function readiness(card) {
         const included = card.querySelector('[name$="[selected]"]')?.checked;
         const title = card.querySelector('[name$="[title]"]')?.value.trim();
         const body = card.querySelector('[name$="[body]"]')?.value.trim();
-        const image = card.dataset.gritEmbeddedImage === '1' || card.querySelector('input[type="file"]')?.files.length;
+        const image = card.dataset.gritEmbeddedImage === '1' || card.querySelector('input[name^="images["]')?.files.length;
         const picker = card.querySelector('[data-grit-destinations]');
         const outlets = picker ? [...picker.querySelectorAll('[data-grit-outlet]:checked')] : [];
         const count = picker ? outlets.length : Number(card.dataset.gritSavedOutlets || 0);
@@ -66,11 +98,24 @@
         if (!count) missing.push('outlet');
         if (accountMissing) missing.push('publishing account');
 
-        return {title, count, included, missing};
+        let invalidDate;
+        const modes = outlets.map(o => {
+            const fieldset = document.getElementById(o.getAttribute('aria-controls'));
+            const mode = fieldset.querySelector('[name$="[status]"]')?.value;
+            const date = fieldset.querySelector('[name$="[date]"]');
+            if (['future','backdate'].includes(mode) && !date?.value) invalidDate = date;
+            return mode;
+        });
+        if (invalidDate) missing.push('date');
+        return {title, count, included, missing, modes, invalidDate};
     }
 
     function updateReadiness(index) {
-        const {title, count, included, missing} = readiness(cards[index]);
+        const current = readiness(cards[index]);
+        const {title, count, included, missing} = current;
+        states[index] = current;
+        selector.options[index].text = (index+1)+'. '+(title || 'Untitled')+(included ? missing.length?' · Needs '+missing[0]:'':' · Excluded');
+        totals();
         const button = buttons[index];
         const name = button.querySelector('[data-grit-review-name]');
         const state = button.querySelector('[data-grit-review-state]');
@@ -89,11 +134,19 @@
 
     function select(index) {
         activeIndex = index;
+        selector.selectedIndex = index;
+        jump.querySelector('button').disabled = index === cards.length-1;
         buttons.forEach((button, position) => {
             button.setAttribute('aria-current', position === index ? 'true' : 'false');
             cards[position].hidden = position !== index;
             if (position === index) {
                 cards[position].open = true;
+                cards[position].setAttribute('data-active','');
+                const body = cards[position].querySelector('.grit-body-editor');
+                if (body && !body.dataset.visited) {
+                    body.open = true;
+                    body.dataset.visited = '1';
+                }
                 loadOutlets(cards[position]);
                 updateReadiness(position);
             }
@@ -127,20 +180,45 @@
 
     cards.forEach((card, index) => {
         card.querySelector('[data-grit-load-outlets] button')?.addEventListener('click', () => loadOutlets(card));
-        card.addEventListener('input', () => updateReadiness(index));
+        card.addEventListener('input', event => {
+            if (event.target.matches('.grit-story [name$="[title]"], [name$="[body]"], input[type=datetime-local]')) updateReadiness(index);
+        });
         card.addEventListener('change', () => updateReadiness(index));
         updateReadiness(index);
     });
-    buttons.forEach((button, index) => button.addEventListener('click', () => select(index)));
+    buttons.forEach((button, index) => button.addEventListener('click', () => {
+        select(index);
+        if (cards[index].getBoundingClientRect().top < 0) cards[index].scrollIntoView({block:'start'});
+    }));
     navigation.closest('form').addEventListener('invalid', event => {
         const index = cards.findIndex(card => card.contains(event.target));
-        if (index < 0) return;
+        if (index < 0) {
+            const details = event.target.closest('details');
+            if (details) details.open = true;
+            return;
+        }
         select(index);
         for (let element = event.target.parentElement; element && element !== cards[index]; element = element.parentElement) {
             if (element.tagName === 'DETAILS') element.open = true;
         }
     }, true);
-    navigation.hidden = false;
+    submit?.addEventListener('click', event => {
+        const index = states.findIndex(x=>x.included && x.missing.length);
+        if (index < 0) return;
+        event.preventDefault();
+        select(index);
+        const card = cards[index];
+        const selector = {title:'[name$="[title]"]',body:'.grit-body-editor summary',image:'input[name^="images["]',outlet:'[data-find-outlets]:not([hidden]), [data-grit-outlet], [data-grit-load-outlets] button',
+            date:'fieldset.grit-destination:not([hidden]) [name$="[date]"]','publishing account':'fieldset.grit-destination:not([hidden]) [data-grit-publishing-account]'}[states[index].missing[0]];
+        const field = (states[index].missing[0]==='date' && states[index].invalidDate) || [...card.querySelectorAll(selector)].find(f=>!f.value && !f.disabled) || card.querySelector(selector);
+        if (field) {
+            for(let el=field.parentElement; el && el!==card; el=el.parentElement) if(el.tagName==='DETAILS') el.open=true;
+            field.focus();
+            field.scrollIntoView({block:'center'});
+        }
+    });
+    navigation.hidden = cards.length===1;
+    jump.hidden = cards.length===1;
     select(0);
 })();
 

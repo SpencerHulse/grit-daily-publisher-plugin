@@ -111,6 +111,12 @@
                 title: field('title').value, body: field(id ? 'body' : 'content').value,
                 caption: field('image_caption').value, closing: field('closing')?.value || '',
             })) data.set(name, value);
+            const outlet = scope.querySelector('[data-preview-outlet]')?.value;
+            if (outlet) {
+                data.set('outlet',outlet);
+                const override = scope.querySelector('[data-grit-group="'+outlet+'"] [name$="[title]"]');
+                if (override?.value.trim()) data.set('title',override.value);
+            }
             if (image?.files[0]) data.set('preview_image[0]', image.files[0]);
             {
                 data.set('replacement_caption', field('replacement_caption')?.value || '');

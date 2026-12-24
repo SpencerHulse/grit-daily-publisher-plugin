@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.34
+
+- Lead with Submit Articles and group the remaining tools under Articles, Campaigns, Maintenance and Settings. Keep bookmarked routes.
+- Switch between file and Google Docs imports. Review articles with a responsive list, a compact switcher, delivery totals and shortcuts for missing settings.
+- Search outlets and preview destination-specific titles and links. Reset optional overrides without clearing the byline, categories or timing.
+- Align edit and bulk review controls, condense recent filters and prioritize the active campaign. Keep the existing publishing queues, permissions and index checkpoints. No migration required.
+
 ## 1.0.33
 
 - Load only the Google Docs importer script on an empty Submit Articles screen. Preserve editing and progress scripts for active submissions.

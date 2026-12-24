@@ -426,33 +426,45 @@ function batch_screen(): void {
     auto_send_panel();
     submission_run_links();
     sheet_email_status();
-    echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=campaigns')) . '">Import a spreadsheet</a></p>';
-    echo '<section class="grit-panel grit-batch"><h2>Upload articles</h2>';
-    echo '<p><a href="' . esc_url(admin_url('admin.php?page=' . PAGE . '&tab=paste')) . '">Paste an article instead</a></p>';
     if (count($drafts) < BATCH_LIMIT) {
+        if ($drafts) echo '<details class="grit-more"><summary>Add articles</summary>';
+        echo '<section class="grit-panel grit-batch grit-import"><h2>Submit articles</h2>
+            <nav class="grit-methods" aria-label="Article source">
+            <button type="button" aria-pressed="true">Upload files</button>
+            <button type="button" aria-pressed="false" hidden>Google Docs</button>
+            <a href="'.esc_url(ops_url('paste')).'">Paste or write</a></nav>';
         form('grit_import_batch');
-        echo '<p class="grit-field"><label><span>Word or text documents</span><input type="file" name="documents[]" accept=".docx,.txt" multiple required></label></p>';
-        echo '<p>Import up to 10 articles at a time. Each .docx or UTF-8 .txt file can be up to 40 MB with up to 25 embedded images (20 MB each before resizing, 5 MB each and 15 MB combined after resizing), subject to your WordPress upload limit.</p>';
+        echo '<label class="grit-drop"><span class="dashicons dashicons-media-document" aria-hidden="true"></span>
+            <strong>Choose documents or drop them here</strong><span>Word or plain text · Up to '.(BATCH_LIMIT-count($drafts)).' files</span>
+            <input type="file" name="documents[]" accept=".docx,.txt" multiple required></label>
+            <details class="grit-limits"><summary>File and image limits</summary><p>40 MB per DOCX or UTF-8 TXT file. Up to 25 images, 20 MB each before resizing, 5 MB each and 15 MB combined afterward. WordPress upload limits apply.</p></details>';
         caption_next_line_field();
         submit_button('Import for review');
         echo '</form>';
         google_docs_import_form(BATCH_LIMIT - count($drafts));
+        echo '<p class="grit-sheet-link">Working from a spreadsheet? <a href="'.esc_url(ops_url('campaigns')).'">Open Campaigns →</a></p></section>';
+        if ($drafts) echo '</details>';
     }
-    echo '</section>';
     if (!$drafts) {
         return;
     }
     $sites = sites();
     $metadata = batch_review_metadata(array_column($drafts,'ID'));
-    echo '<section class="grit-panel grit-batch"><h2>Review imported articles</h2>';
+    echo '<section class="grit-panel grit-batch grit-review"><h2>Review articles</h2>';
     if (!$sites) {
         echo '<p>Connect a destination in Settings before queuing these articles.</p>';
     }
-    echo '<p>Open each article and choose its outlets. Review the publishing settings for each selected outlet.</p>';
+
     form('grit_queue_batch');
-    if ($sites) sheet_email_fields();
+    if ($sites) {
+        echo '<details class="grit-optional"><summary>Email notification</summary>';
+        sheet_email_fields();
+        echo '</details>';
+    }
     echo '<div class="grit-review-toolbar"><div data-grit-review-active hidden><strong data-grit-review-title></strong>
-        <small data-grit-review-count></small></div>';
+        <small data-grit-review-count></small></div>
+        <div class="grit-jump" hidden><select aria-label="Current article"></select><button type="button" class="button">Next</button></div>
+        <span data-batch-total></span><button type="button" class="button" data-review-preview hidden>Preview</button>';
     if ($sites) {
         submit_button('Submit selected articles', 'primary', 'submit', false);
     }
@@ -485,7 +497,7 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open, array $me
             $saved_outlets++;
         }
     }
-    printf('<details class="grit-site grit-batch-article" id="grit-review-%d" data-grit-embedded-image="%d" data-grit-saved-outlets="%d"%s><summary><strong>%s</strong><small>%s</small></summary><div class="grit-site-body">',
+    printf('<details class="grit-site grit-batch-article" id="grit-review-%d" data-grit-embedded-image="%d" data-grit-saved-outlets="%d"%s><summary><strong>%s</strong><small>%s</small></summary><div class="grit-site-body"><div class="grit-story">',
         $id, (int) !empty($source['images']), $saved_outlets, $open ? ' open' : '', esc_html($record->post_title), esc_html($source['name'] ?? ''));
     printf('<label class="grit-check"><input type="checkbox" name="%s[selected]" value="1" %s> Include in this submission</label>',
         esc_attr($prefix), checked(($saved['selected'] ?? '1') === '1', true, false));
@@ -499,13 +511,12 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open, array $me
     echo '<div class="grit-batch-fields">';
     field('Title', $prefix . '[title]', value: $title);
     field('Slug', $prefix . '[slug]', value: $saved['slug'] ?? sanitize_title($title));
-    field('SEO meta description', $prefix . '[meta]', value: $saved['meta'] ?? '');
-    field('Tags, separated by commas', $prefix . '[tags]', value: $saved['tags'] ?? '');
     printf('<p class="grit-field"><label><span>%s</span><input type="file" name="images[%d]" accept="image/jpeg,image/png,image/gif,image/webp"></label></p></div>', empty($source['images']) ? 'Featured image (required)' : 'Replacement featured image', $id);
     featured_preview(record: empty($source['images']) ? 0 : $id);
-    echo '<p class="description">The article’s SEO description and tags apply to every selected outlet unless you enter an override.</p>';
+
     field('Default image caption (optional)', $prefix . '[image_caption]', value: sanitize_text_field($saved['image_caption'] ?? ''));
     echo '<p class="description">The default is used when an image has no individual or imported caption.</p>';
+    echo '<details class="grit-optional"><summary>Individual credits &amp; replacement caption</summary>';
     field('Uploaded featured image caption (optional)', $prefix . '[replacement_caption]',
         value: sanitize_text_field($saved['replacement_caption'] ?? ''));
     $labels = $source['image_labels'] ?? [];
@@ -524,20 +535,11 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open, array $me
         }
         echo '</details>';
     }
-    if ($sites) {
-        printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json>', esc_attr($prefix));
-        if ($open) {
-            printf('<input type="hidden" name="%s[outlets_loaded]" value="1">', esc_attr($prefix));
-            destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true, $defaults);
-        } else {
-            printf('<div data-grit-load-outlets="%d"><button type="button" class="button">Load outlet settings</button><p role="status"></p></div>', $id);
-        }
-    }
     if (!empty($source['images'])) {
         echo '<p class="description">The first embedded image will be featured unless you choose a replacement. The remaining document images appear at their markers in the article body.</p>';
     }
     echo '<p class="description">Featured images can be up to 20 MB before resizing and 5 MB afterward. SEO meta descriptions require Yoast SEO or Rank Math on the destination and an updated Connector.</p>';
-    add_in_picker($prefix . '[closing]', $saved['closing'] ?? '');
+    echo '</details>';
     wp_enqueue_editor();
     echo '<details class="grit-destination-options grit-body-editor"><summary>Review article body</summary><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
     library_panel();
@@ -555,8 +557,22 @@ function batch_review_card(\WP_Post $record, array $sites, bool $open, array $me
         <textarea aria-label="Article body HTML" rows="16" name="%s[body]" spellcheck="false">%s</textarea>
         <div hidden><textarea id="grit_visual_%d" aria-label="Visual article body"></textarea></div></details>',
         esc_attr($prefix), esc_textarea(clean_batch_document_markup($saved['body'] ?? $record->post_content)), $id);
+    field('SEO meta description', $prefix . '[meta]', value: $saved['meta'] ?? '');
+    field('Tags, separated by commas', $prefix . '[tags]', value: $saved['tags'] ?? '');
+    add_in_picker($prefix . '[closing]', $saved['closing'] ?? '');
+    echo '</div><aside class="grit-outlet-rail"><h3>Publishing</h3>';
+    if ($sites) {
+        printf('<input type="hidden" name="%s[destination_json]" data-grit-destination-json>', esc_attr($prefix));
+        if ($open) {
+            printf('<input type="hidden" name="%s[outlets_loaded]" value="1">', esc_attr($prefix));
+            destination_picker($sites, $prefix . '[destinations]', batch_destination_values($saved, $sites), true, $defaults);
+        } else {
+            printf('<div data-grit-load-outlets="%d"><button type="button" class="button">Load outlet settings</button><p role="status"></p></div>', $id);
+        }
+    }
+    echo '</aside><div class="grit-review-actions">';
     printf('<button type="button" class="button" data-grit-preview="%d">Preview article</button> ', $id);
-    printf('<button type="submit" class="button" name="discard" value="%d" formnovalidate>Remove from batch</button></div></details>', $id);
+    printf('<button type="submit" class="button" name="discard" value="%d" formnovalidate>Remove from batch</button></div></div></details>', $id);
 }
 
 add_action('wp_ajax_grit_batch_outlets', __NAMESPACE__ . '\batch_outlets_ajax');

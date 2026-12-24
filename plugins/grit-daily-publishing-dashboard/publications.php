@@ -325,6 +325,7 @@ function publications_screen(): void {
     $rows = array_slice($entries, ($filters['publication_page'] - 1) * 10, 10);
 
     echo '<section class="grit-panel grit-publications"><h2>Recent Publications</h2>';
+    echo '<div class="grit-publication-filter">';
     printf('<form method="get" action="%s" data-grit-publication-refresh data-grit-nonce="%s"><input type="hidden" name="page" value="%s"><input type="hidden" name="tab" value="publications"><button class="button" type="submit">Refresh</button> <span aria-live="polite" data-grit-refresh-status></span>',
         esc_url(admin_url('admin.php')), esc_attr(wp_create_nonce('grit_refresh_publication')), esc_attr(PAGE));
     publication_filter_fields($filters);
@@ -336,7 +337,7 @@ function publications_screen(): void {
     publication_filter_fields(['publication_view' => $view]);
     printf('<p><label>Search recent deliveries <input type="search" name="publication_search" value="%s" placeholder="Title, outlet, or URL"></label> <button type="submit" class="button">Search</button></p>',
         esc_attr($filters['publication_search']));
-    printf('<p><label><input type="checkbox" name="show_hidden" value="1"%s> Show hidden items</label> <button type="submit" class="button">Apply</button></p></form>',
+    printf('<p><label><input type="checkbox" name="show_hidden" value="1"%s> Show hidden items</label> <button type="submit" class="button">Apply</button></p></form></div>',
         checked($filters['show_hidden'], '1', false));
 
     echo '<nav class="grit-publication-actions" aria-label="Publication status">';

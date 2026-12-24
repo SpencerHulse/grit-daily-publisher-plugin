@@ -25,6 +25,7 @@ with sync_playwright() as p:
     page.locator('[href="https://apple.news/fixture"]').wait_for()
     page.locator('[data-meta=slug]').fill('new-slug')
     page.locator('[data-meta=featured_credit]').fill('New credit')
+    page.locator('.grit-overrides:not([open]) summary').click()
     page.locator('[name=indexing]').select_option('noindex')
     page.locator('[name=canonical_url]').fill('https://example.org/original')
     page.locator('.grit-categories summary').click()

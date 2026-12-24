@@ -459,14 +459,19 @@ function campaign_screen(): void {
         campaign_editor($sheet, absint($_GET['fix']), $sites, $choices);
         return;
     }
-    echo '<section class="grit-panel"><div class="grit-sheet-actions"><h2>Import a spreadsheet</h2>
-        <button type="button" class="button" data-sheet-guide aria-haspopup="dialog">Column guide &amp; connected outlets</button>';
+    if ($sheet) echo '<details class="grit-optional"><summary>Start a new campaign</summary>';
+    echo '<section class="grit-panel"><div class="grit-sheet-actions"><h2>Import a spreadsheet</h2>';
+    if (!$sheet) echo '<button type="button" class="button" data-sheet-guide aria-haspopup="dialog">Column guide &amp; connected outlets</button>';
     printf('<a href="%s" download>Download CSV template</a></div>', esc_url(plugins_url('campaign-template.csv', __FILE__)));
-    campaign_guide($sites);
     echo '<p>Use one XLSX worksheet or a UTF-8 CSV. Only <strong>Draft</strong> is required. Use the Google Docs share URL as the cell value and allow downloads.</p>';
     form('grit_sheet_upload');
     echo '<p><input type="file" required name="sheet[0]" accept=".xlsx,.csv"> <button class="button">Load and check spreadsheet</button></p>
         <small>Up to 500 articles · 2 MB. Loading a file replaces your current list. Imported drafts and deliveries stay in place.</small></form></section>';
+    if ($sheet) {
+        echo '</details><div class="grit-sheet-actions"><h2>Current campaign</h2>
+            <button class="button" type="button" data-sheet-guide aria-haspopup="dialog">Column guide &amp; connected outlets</button></div>';
+    }
+    campaign_guide($sites);
     $known = sheet_known_documents();
     $deliveries = $sheet ? campaign_deliveries($sheet, $known) : [];
     if ($sheet && !archive_campaign($sheet, $known, $deliveries)) echo '<p role="alert">Could not save campaign report. Reload to retry.</p>';

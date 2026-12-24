@@ -7,7 +7,7 @@ require_once __DIR__.'/connection.php';
 require __DIR__ . '/suite.php';
 
 function enqueue_doc_import(): void {
-    wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', PLUGIN_FILE), [], '0.8.45', true);
+    wp_enqueue_script('grit-google-docs', plugins_url('google-docs.js', PLUGIN_FILE), [], '1.0.34', true);
 }
 
 add_action('admin_menu', static function () {
@@ -21,7 +21,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.32');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.34');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '1.0.13', true);
@@ -35,11 +35,11 @@ add_action('admin_menu', static function () {
                 return;
             }
             if (in_array($tab,['submit','batch','paste','edit','library','seo','freshness'],true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.32',true);
+                wp_enqueue_script('grit-library', plugins_url('library.js',PLUGIN_FILE), [], '1.0.34',true);
                 wp_localize_script('grit-library','gritLibrary',['nonce'=>wp_create_nonce('grit_library')]);
             }
             if (in_array($tab, ['overview','publications','submit','batch','paste'], true) && current_user_can(CAPABILITY)) {
-                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.25',true);
+                wp_enqueue_script('grit-workspace', plugins_url('workspace.js', PLUGIN_FILE), [], '1.0.34',true);
                 $sent = isset($_GET['send_submission']) && is_string($_GET['send_submission']) ? submission_items($_GET['send_submission']) : [];
                 $config = [
                     'nonce'=>wp_create_nonce('grit_ops'), 'scope'=>get_current_blog_id() . '-' . get_current_user_id(),
@@ -65,7 +65,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-inline-media', plugins_url('inline-media.js', PLUGIN_FILE), [], '1.0.19', true);
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
-                wp_enqueue_script('grit-destinations', plugins_url('destinations.js', PLUGIN_FILE), [], '0.8.28', true);
+                wp_enqueue_script('grit-destinations', plugins_url('destinations.js', PLUGIN_FILE), [], '1.0.34', true);
             }
             if (($_GET['tab'] ?? '') === 'authors') {
                 wp_enqueue_script('grit-author-create', plugins_url('author-create.js', PLUGIN_FILE), [], '0.8.42', true);
@@ -82,7 +82,7 @@ add_action('admin_menu', static function () {
                 wp_enqueue_script('grit-revision-tools', plugins_url('revision-tools.js', PLUGIN_FILE), ['grit-embeds'], '1.0.16', true);
             }
             if (in_array($_GET['tab'] ?? '', ['pending', 'drafts'], true)) {
-                wp_enqueue_script('grit-pending', plugins_url('pending.js', PLUGIN_FILE), ['grit-revision-tools'], '1.0.15', true);
+                wp_enqueue_script('grit-pending', plugins_url('pending.js', PLUGIN_FILE), ['grit-revision-tools'], '1.0.34', true);
             }
             if (($_GET['tab'] ?? '') === 'publications') {
                 wp_enqueue_script('grit-publications', plugins_url('publications.js', PLUGIN_FILE), [], '0.8.34', true);
@@ -92,9 +92,9 @@ add_action('admin_menu', static function () {
             }
             if (in_array($_GET['tab'] ?? 'submit', ['submit', 'batch', 'paste'], true)) {
                 enqueue_doc_import();
-                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), ['grit-embeds'], '1.0.19', true);
+                wp_enqueue_script('grit-preview', plugins_url('preview.js', PLUGIN_FILE), ['grit-embeds'], '1.0.34', true);
                 wp_add_inline_script('grit-preview', 'window.gritAddIns = ' . wp_json_encode(closing_choices(), JSON_HEX_TAG) . ';', 'before');
-                wp_enqueue_script('grit-batch', plugins_url('batch.js', PLUGIN_FILE), ['grit-destinations', 'grit-author-search'], '1.0.11', true);
+                wp_enqueue_script('grit-batch', plugins_url('batch.js', PLUGIN_FILE), ['grit-destinations', 'grit-author-search'], '1.0.34', true);
             }
         }
     });
@@ -251,22 +251,35 @@ function screen(): void {
     delete_transient('grit_notice_' . get_current_user_id());
     $active = ['paste' => 'submit', 'edit' => 'open'][$tab] ?? $tab;
     echo '<div class="wrap grit-dashboard"><header class="grit-masthead"><h1><span>Grit Daily</span> Publishing Dashboard</h1></header>';
-    $groups=['Overview'=>['overview'],'Publishing'=>['submit','campaigns','publications','calendar'],
-        'Content Library'=>['library','drafts','pending','open','freshness'],'SEO'=>['seo'],
-        'Administration'=>['authors','settings']];
+    $groups = [
+        'Submit Articles'=>['submit'],
+        'Articles'=>['publications','drafts','pending','calendar','library','open'],
+        'Campaigns'=>['campaigns'],
+        'Maintenance'=>['overview','seo','freshness'],
+        'Settings'=>['settings','authors'],
+    ];
     if ($active==='manage-post') $active='publications';
-    echo '<nav class="grit-nav" aria-label="Publishing dashboard">';
     $current=[];
+    $links=[];
     foreach ($groups as $name=>$items) {
         $selected=in_array($active,$items,true);
-        if ($selected) $current=$items;
-        printf('<a href="%s"%s>%s</a>',esc_url(ops_url($items[0])),$selected?' aria-current="page"':'',esc_html($name));
+        if ($selected) {
+            $current=$items;
+            $section=$name;
+        }
+        $links[]=sprintf('<a href="%s"%s>%s</a>',esc_url(ops_url($items[0])),
+            $selected?' aria-current="page"':'',esc_html($name));
     }
-    echo '</nav>';
-    if (count($current)>1) {
+    echo '<nav class="grit-nav" aria-label="Publishing dashboard">'.array_shift($links).
+        '<div class="grit-wide-nav">'.implode('',$links).'</div><details class="grit-pocket"><summary>Menu · '.
+        esc_html($section).'</summary>'.implode('',$links).'</details></nav>';
+    if ($active==='authors' || $active==='settings') {
+        settings_navigation($active==='authors'?'authors':settings_section());
+    } elseif (count($current)>1) {
         echo '<nav class="grit-settings-nav" aria-label="Section pages">';
         foreach ($current as $item) printf('<a href="%s"%s>%s</a>',esc_url(ops_url($item)),
             $active===$item?' aria-current="page"':'',esc_html($tabs[$item]));
+        if ($section==='Maintenance') echo '<a href="'.esc_url(ops_url('library').'#index-progress').'">Indexing &amp; sync ↗</a>';
         echo '</nav>';
     }
     if ($notice) {
@@ -321,14 +334,17 @@ function settings_section(): string {
     return in_array($key, ['add-ins','spreadsheet','backup'], true) ? $key : 'sites';
 }
 
-function settings_screen(): void {
-    $section = settings_section();
+function settings_navigation(string $section): void {
     echo '<nav class="grit-settings-nav" aria-label="Settings sections">';
-    foreach (['sites'=>'Sites & updates','add-ins'=>'Saved add-ins','spreadsheet'=>'Spreadsheet','backup'=>'Backup & restore'] as $key=>$name) {
-        printf('<a href="%s"%s>%s</a>', esc_url(add_query_arg('section', $key, ops_url('settings'))),
+    foreach (['sites'=>'Sites & updates','authors'=>'Authors','add-ins'=>'Saved add-ins','spreadsheet'=>'Spreadsheet','backup'=>'Backup & restore'] as $key=>$name) {
+        printf('<a href="%s"%s>%s</a>', esc_url($key==='authors'?ops_url('authors'):add_query_arg('section', $key, ops_url('settings'))),
             $section === $key ? ' aria-current="page"' : '', esc_html($name));
     }
     echo '</nav>';
+}
+
+function settings_screen(): void {
+    $section = settings_section();
     if ($section === 'add-ins') { add_in_settings(); return; }
     if ($section === 'spreadsheet') { publication_log_settings(); return; }
     if ($section === 'backup') { backup_panel(); return; }
@@ -368,24 +384,25 @@ function settings_screen(): void {
 function submission_screen(): void {
     $sites = sites();
     auto_send_panel();
+    echo '<nav class="grit-methods"><a href="'.esc_url(ops_url('submit')).'">Upload files</a><a href="'.esc_url(ops_url('submit').'#google-docs').'">Google Docs</a><strong>Paste or write</strong></nav>';
     form('grit_submit');
     workspace_bar();
     echo '<div class="grit-layout"><section class="grit-panel grit-article"><h2>Article</h2>';
     field('Title (optional with a source document)', 'title');
     field('Slug', 'slug');
-    field('SEO meta description', 'meta');
-    field('Tags, separated by commas', 'tags');
-    echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
-    library_panel();
-    inline_image_button('grit_content');
-    wp_editor('', 'grit_content', ['default_editor' => 'tinymce', 'textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
-    add_in_picker('closing');
-    echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
     echo '<div class="grit-attachments"><label><strong>Source document</strong><small>Optional · Word (.docx) or plain text (.txt). The first line becomes the title when the document supplies the article body.</small><input name="document" type="file" accept=".docx,.txt,text/plain"></label>';
     echo '<label><strong>Featured image</strong><small>JPEG, PNG, GIF or WebP · 20 MB before resizing · 5 MB afterward</small><input name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label></div>';
     featured_preview();
     field('Default image caption (optional)', 'image_caption');
-    echo '<p class="description">Example: Courtesy of Amber Goetz.</p><button type="button" class="button" data-grit-preview>Preview article</button></section>';
+    echo '<p class="grit-editor-label"><label for="grit_content">Article body</label></p><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
+    library_panel();
+    inline_image_button('grit_content');
+    wp_editor('', 'grit_content', ['default_editor' => 'tinymce', 'textarea_name' => 'content', 'media_buttons' => false, 'textarea_rows' => 14]);
+    field('SEO meta description', 'meta');
+    field('Tags, separated by commas', 'tags');
+    add_in_picker('closing');
+    echo '<p class="grit-field"><label><span>Excerpt</span><textarea name="excerpt" rows="3"></textarea></label></p>';
+    echo '<button type="button" class="button" data-grit-preview>Preview article</button></section>';
     echo '<section class="grit-panel grit-routing"><h2>Destinations</h2>';
     if ($sites) {
         echo '<p>Select the outlets receiving this article, then review their publishing settings.</p>';

@@ -10,6 +10,11 @@ require_once __DIR__.'/grit-daily-publishing-dashboard/grit-daily-publishing-das
 wp_set_current_user(get_users(['role'=>'administrator','number'=>1])[0]->ID);
 add_filter('pre_http_request',static function(){ throw new \RuntimeException('Unexpected outlet request'); });
 $check=static function($ok,$label){ if (!$ok) throw new \RuntimeException($label); };
+$sites=[];
+for ($i=1; $i<=19; $i++) {
+    $sites['account'.$i]=['label'=>"Outlet $i",'user'=>'editor','url'=>"https://outlet$i.example.org"];
+}
+add_filter('pre_option_grit_sites',static fn()=>$sites);
 $ids=[];
 try {
     if ($argv[1]==='review') {
@@ -33,9 +38,13 @@ try {
     set_current_screen($hook);
     do_action('admin_enqueue_scripts',$hook);
     ob_start();
-    batch_screen();
+    screen();
     $html=ob_get_clean();
+    if (getenv('GRIT_RENDER')) file_put_contents(getenv('GRIT_RENDER')."/$argv[1].html",$html);
+    $check(str_contains($html,'Submit Articles') && str_contains($html,'Maintenance'),'primary navigation');
     if ($ids) {
+        $check(substr_count($html,'data-grit-load-outlets=')===9 && substr_count($html,'data-grit-outlet aria-controls=')===19,
+            'render one outlet picker per batch initially');
         $check(wp_script_is('grit-body-editor') && wp_script_is('grit-preview') && wp_script_is('grit-batch'),'review assets');
         foreach ($ids as $i=>$id) $check(str_contains($html,"Edited $i"),'review titles');
     } else {

@@ -1,6 +1,6 @@
 # Publishing Dashboard design plan
 
-Proposed navigation for the existing WordPress admin plugin. The first screen answers “What am I submitting?” A returning editor with imported drafts sees the active review immediately. The WordPress sidebar stays under Grit Daily Plugins → Publishing Dashboard.
+Design reference for version 1.0.34. The sketches are conceptual. Navigation for the existing WordPress admin plugin. The first screen answers “What am I submitting?” A returning editor with imported drafts sees the active review immediately. The WordPress sidebar stays under Grit Daily Plugins → Publishing Dashboard.
 
 ## Five destinations
 

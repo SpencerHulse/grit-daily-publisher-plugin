@@ -373,7 +373,7 @@ function library_screen(string $tab='library'): void {
         $options .= '<option value="'.$group.'">'.esc_html($sites[$account]['label']).'</option>';
     }
     if ($tab==='library') {
-        echo '<details class="grit-index"><summary>Outlet progress · <span data-index-summary></span></summary>
+        echo '<details id="index-progress" class="grit-index"><summary>Outlet progress · <span data-index-summary></span></summary>
             <p>Totals include published, scheduled, pending and draft posts. Password-protected posts are excluded. Totals are cached for one hour and may lag behind changes.</p>
             <ul data-index-rows></ul></details>';
         $counts = library_counts(array_keys($groups));

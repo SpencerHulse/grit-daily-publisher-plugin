@@ -125,6 +125,8 @@
                         if (name === 'account' && !el.value) missing.add(group);
                     }
                 }
+                const overrides = node.querySelector('.grit-overrides');
+                if (overrides) changed(overrides);
                 const input = node.querySelector('[data-grit-author-query]');
                 const author = node.querySelector('[data-grit-author-select]');
                 if (input) input.value = author.value ? author.selectedOptions[0].text : '';
@@ -273,6 +275,24 @@
         forms.get(form).push(() => {
             if (id && !field('selected').checked) return null;
             return inspect();
+        });
+    }
+    if (forms.size) {
+        const edited = new Set();
+        for (const form of forms.keys()) {
+            const mark = e => {
+                if (e.target.name || e.target.matches('[data-grit-outlet]')) edited.add(form);
+            };
+            form.addEventListener('input',mark);
+            form.addEventListener('change',mark);
+        }
+        window.addEventListener('submit', event => {
+            if (!event.defaultPrevented && event.submitter?.name !== 'discard') edited.delete(event.target);
+        });
+        window.addEventListener('beforeunload', event => {
+            if (!edited.size) return;
+            event.preventDefault();
+            event.returnValue = '';
         });
     }
     for (const [form, collect] of forms) {

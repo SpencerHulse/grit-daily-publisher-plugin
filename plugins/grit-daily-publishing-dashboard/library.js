@@ -27,6 +27,12 @@
     }
     const start = document.querySelector('[data-index-start]');
     if (start) {
+        const progressPanel = document.getElementById('index-progress');
+        const showProgress = () => {
+            if (progressPanel && location.hash === '#index-progress') progressPanel.open = true;
+        };
+        showProgress();
+        window.addEventListener('hashchange',showProgress);
         const {outlets,state} = JSON.parse(start.dataset.indexStart);
         const sync = document.querySelector('[data-sync]');
         let since = 0, busy = false;

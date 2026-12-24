@@ -239,13 +239,15 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
     $all = saved_choices();
     $groups = destination_groups($sites);
     $scope = str_replace(['[', ']'], ['-', ''], $field_root);
-    echo '<div data-grit-destinations><fieldset class="grit-outlet-list" data-grit-outlets hidden><legend>Choose outlets</legend><div class="grit-outlet-grid">';
+    echo '<div data-grit-destinations><fieldset class="grit-outlet-list" data-grit-outlets hidden><legend>Choose outlets</legend><input type="search" placeholder="Search outlets" aria-label="Search outlets" data-find-outlets hidden><div class="grit-outlet-grid">';
     foreach ($groups as $group => $accounts) {
         $site = reset($accounts);
         printf('<label class="grit-check"><input type="checkbox" data-grit-outlet aria-controls="grit-destination-%s-%s"%s><span>%s</span></label>',
             esc_attr($scope), esc_attr($group), checked(!empty($values[$group]['include']), true, false), esc_html($site['label']));
     }
     echo '</div><p class="description" data-grit-outlet-count aria-live="polite"></p></fieldset>';
+    echo '<div class="grit-tools"><a target="_blank" rel="noopener" href="'.esc_url(ops_url('authors')).'">Manage authors ↗</a>
+        <label hidden>Preview for <select data-preview-outlet></select></label></div>';
     foreach ($groups as $group => $accounts) {
         $site = reset($accounts);
         $prefix = $field_root . '[' . $group . ']';
@@ -261,12 +263,6 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
                 esc_html($account['label'] . ' — ' . $account['user']));
         }
         echo '</select></label></p><details class="grit-destination-options"><summary>Publishing options</summary>';
-        field('Title override', $prefix . '[title]', value: $current('title'));
-        field('Slug override', $prefix . '[slug]', value: $current('slug'));
-        if ($seo) {
-            field('SEO meta description override', $prefix . '[meta]', value: $current('meta'));
-            article_search_controls($prefix . '[indexing]', $prefix . '[canonical_url]', $value);
-        }
         if (!empty($value['sheet_author'])) {
             $match = sheet_author($value['sheet_author'], $saved);
             if (isset($match['warning'])) {
@@ -287,7 +283,6 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
             if (count($matches) === 1) $value['categories'] = [(string) $matches[0]];
         }
         category_checklist($categories, $prefix, (array) ($value['categories'] ?? []));
-        field('Tags override, separated by commas', $prefix . '[tags]', value: $current('tags'));
         printf('<p class="grit-field"><label><span>Status</span><select name="%s">', esc_attr($prefix . '[status]'));
         foreach (['publish' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending review', 'future' => 'Scheduled', 'backdate' => 'Backdated'] as $status => $label) {
             printf('<option value="%s"%s>%s</option>', esc_attr($status), selected($current('status', 'publish'), $status, false), esc_html($label));
@@ -296,7 +291,17 @@ function destination_picker(array $sites, string $field_root = 'destination', ar
         printf('<input type="hidden" name="%s" value="1">', esc_attr($prefix . '[eastern]'));
         field('Scheduled or backdated time (Eastern)', $prefix . '[date]', 'datetime-local',
             value: !empty($value['eastern']) ? $current('date') : eastern_field($current('date')));
-        echo '</details></fieldset>';
+        echo '<details class="grit-overrides"><summary>Outlet overrides &amp; SEO</summary>
+            <p class="description">Blank fields use the article defaults.</p>';
+        field('Tags override, separated by commas', $prefix . '[tags]', value: $current('tags'));
+        field('Title override', $prefix . '[title]', value: $current('title'));
+        field('Slug override', $prefix . '[slug]', value: $current('slug'));
+        if ($seo) {
+            field('SEO meta description override', $prefix . '[meta]', value: $current('meta'));
+            article_search_controls($prefix . '[indexing]', $prefix . '[canonical_url]', $value);
+        }
+        echo '<button type="button" class="button" data-reset-overrides>Reset to article defaults</button>
+            </details></details></fieldset>';
     }
     echo '</div>';
 }

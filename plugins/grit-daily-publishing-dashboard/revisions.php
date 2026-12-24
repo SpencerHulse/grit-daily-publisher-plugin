@@ -185,9 +185,7 @@ function revision_screen(): void {
     printf('<input type="hidden" name="record" value="%d"><input type="hidden" name="destination" value="%s"><input type="hidden" name="version" value="%s">',
         $record, esc_attr($destination), esc_attr($remote['version']));
     printf('<p class="grit-field"><label><span>Title</span><input required name="title" value="%s"></label></p>', esc_attr($remote['title'] ?? ''));
-    echo '<div class="grit-revision" data-bulk-controls>';
-    revision_controls($destination, $site, $remote);
-    echo '</div>';
+    echo '<div class="grit-edit-columns"><div class="grit-edit-body">';
     echo '<p class="grit-editor-label"><label for="grit_revision_content">Destination article body</label></p><p class="description">To embed media, paste a YouTube, Vimeo, Spotify or SoundCloud URL in its own paragraph.</p>';
     library_panel(site_group($site['url']), (int)$remote['id']);
     inline_image_button('grit_revision_content');
@@ -195,6 +193,11 @@ function revision_screen(): void {
     echo '<label class="grit-check"><input type="checkbox" name="replace_body" value="1"> Apply changes to the article body</label>';
     echo '<div class="grit-publication-actions"><button type="button" class="button" data-credits-button>Body image credits</button>
         <button type="button" class="button" data-preview>Preview article</button></div>';
+    echo '</div>';
+    echo '<div class="grit-revision" data-bulk-controls>';
+    revision_controls($destination, $site, $remote);
+    echo '</div>';
+    echo '</div>';
     if (!empty($remote['supports_status_edits'])) {
         revision_status_fields(true, can_backdate_revision($remote));
     } else {
@@ -454,6 +457,7 @@ function revision_controls(string $account, array $site, array $remote): void {
             <button type="button" class="button-link" data-undo-image>Undo replacement</button>
         </div></div>', min(SOURCE_IMAGE_LIMIT, wp_max_upload_size()));
     revision_author_picker($account, $site, $remote);
+    echo '<a target="_blank" rel="noopener" href="'.esc_url(ops_url('authors')).'">Manage authors ↗</a>';
     echo '<div class="grit-bulk-metadata" data-grit-revision-author>';
     if (!empty($remote['supports_metadata_edits'])) {
         printf('<label>Slug<input data-meta="slug" value="%s" placeholder="Generate from title"></label>', esc_attr($remote['slug']));
@@ -470,7 +474,10 @@ function revision_controls(string $account, array $site, array $remote): void {
         echo '<p class="description">Meta descriptions require Yoast SEO or Rank Math on this outlet.</p>';
     }
     if (!empty($remote['supports_search_directives'])) {
+        $flags = array_filter([($remote['indexing'] ?? '')==='noindex'?'Noindex':'',empty($remote['canonical_url'])?'':'Canonical URL']);
+        echo '<details class="grit-overrides"'.($flags?' open':'').'><summary>Advanced SEO'.($flags?' · '.implode(', ',$flags):'').'</summary>';
         article_search_controls('indexing', 'canonical_url', $remote);
+        echo '</details>';
     } else {
         echo '<p>Update this connector to edit indexing and canonical URLs.</p>';
     }
@@ -479,7 +486,7 @@ function revision_controls(string $account, array $site, array $remote): void {
     foreach (saved_add_ins() as $item) {
         printf('<option value="%s">%s</option>', esc_attr(article_closing($item['text'])), esc_html($item['name']));
     }
-    echo '</select></label><button type="button" class="button" data-append>Add to end</button></div>';
+    echo '</select></label><button type="button" class="button" data-append>Add to end</button><a target="_blank" rel="noopener" href="'.esc_url(add_query_arg('section','add-ins',ops_url('settings'))).'">Manage add-ins ↗</a></div>';
 }
 
 function revision_changes(array $remote, &$asset) {
