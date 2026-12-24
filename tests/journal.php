@@ -20,6 +20,7 @@ if (!defined('ABSPATH') || PHP_SAPI!=='cli' || !current_user_can(CAPABILITY)) ex
     add_filter('pre_option_grit_library_enabled',$enabled);
     $user=get_current_user_id();
     $seen=get_user_meta($user,notice_key(),true);
+    $priorSingles=get_user_meta($user,notice_key().'_single',true);
     $guard=static function($sql) use ($wpdb) {
         if (str_contains($sql,$wpdb->posts) && preg_match('/post_modified_gmt >=|COUNT\\(\\*\\)|MAX\\(ID\\)/i',$sql)) {
             throw new \RuntimeException('Tracked sync scanned posts');
@@ -42,7 +43,21 @@ if (!defined('ABSPATH') || PHP_SAPI!=='cli' || !current_user_can(CAPABILITY)) ex
         $html=$render();
         $check(str_contains($html,'Scheduled test') && str_contains($html,'Pending test'),'live and pending notices');
         preg_match('/name="through" value="(\d+)"/',$html,$match);
-        update_user_meta($user,notice_key(),$match[1]);
+        preg_match('/href="([^"]+grit_open_pending[^"]+)"/',$html,$url);
+        parse_str(explode("?",html_entity_decode($url[1]),2)[1],$params);
+        $check($params['destination']==='test' && (int)$params['post_id']===$pending &&
+            $params['list_status']==='pending' && wp_verify_nonce($params['_wpnonce'],'grit_open_pending_test_'.$pending),'signed pending editor');
+        $check(substr_count($html,'name="single"')===2,'individual actions');
+        $last=(int)$match[1];
+        $check(check_article_notice($last,true) && check_article_notice($last,true),'check later notification twice');
+        $remaining=$render();
+        $check(substr_count($remaining,'name="single"')===1 && !str_contains($remaining,'name="single" value="'.$last.'"') &&
+            get_post_status($pending)==='pending','earlier notice and article status preserved');
+        if (getenv('GRIT_RENDER')) {
+            file_put_contents(getenv('GRIT_RENDER').'/both.html',$html);
+            file_put_contents(getenv('GRIT_RENDER').'/remaining.html',$remaining);
+        }
+        $check(check_article_notice($last,false) && !checked_exceptions($user,0),'mark batch and compact');
         sync_notices($group,$page,0,true);
         $check($render()==='','read state survives retry');
         wp_delete_post($pending,true);
@@ -63,6 +78,8 @@ if (!defined('ABSPATH') || PHP_SAPI!=='cli' || !current_user_can(CAPABILITY)) ex
         remove_filter('query',$guard);
         foreach ($ids as $id) wp_delete_post($id,true);
         foreach (['','_links','_notices'] as $suffix) $wpdb->delete(library_table().$suffix,[$suffix==='_links'?'src':'outlet'=>$group]);
+        if ($priorSingles==='') delete_user_meta($user,notice_key().'_single');
+        else update_user_meta($user,notice_key().'_single',$priorSingles);
         if ($seen==='') delete_user_meta($user,notice_key());
         else update_user_meta($user,notice_key(),$seen);
         remove_filter('pre_option_grit_sites',$accounts);

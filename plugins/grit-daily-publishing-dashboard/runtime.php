@@ -21,7 +21,7 @@ add_action('admin_menu', static function () {
     $screen = add_submenu_page($parent, 'Grit Daily Publishing Dashboard', 'Publishing Dashboard', CAPABILITY, PAGE, __NAMESPACE__ . '\screen');
     add_action('admin_enqueue_scripts', static function (string $hook) use ($screen, $overview) {
         if ($hook === $screen || $hook === $overview) {
-            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.35');
+            wp_enqueue_style('grit-dashboard', plugins_url('dashboard.css', PLUGIN_FILE), [], '1.0.36');
         }
         if ($hook === $overview) {
             wp_enqueue_script('grit-suite-updates', plugins_url('suite-updates.js', PLUGIN_FILE), [], '1.0.13', true);
@@ -104,10 +104,19 @@ add_action('admin_post_grit_checked',static function(){
     $through=absint(input('through'));
     authorize('grit_checked_'.$through);
     require_once __DIR__.'/library-notices.php';
-    $user=get_current_user_id();
-    update_user_meta($user,notice_key(),max($through,(int)get_user_meta($user,notice_key(),true)));
+    $single=absint(input('single'));
+    if (!$through || $single>$through || (isset($_POST['single']) && !$single)) wp_die('Invalid notification.');
+    $saved=check_article_notice($single ?: $through,(bool)$single);
     $tab=input('tab');
-    wp_safe_redirect(ops_url(in_array($tab,['publications','calendar','pending'],true)?$tab:'submit'));
+    if (!in_array($tab,['publications','calendar','pending'],true)) $tab='submit';
+    if (input('refresh')==='1') {
+        if (!$saved) wp_send_json_error();
+        ob_start();
+        article_notices($tab,true);
+        wp_send_json_success(ob_get_clean());
+    }
+    if (!$saved) finish($tab,'Could not save your notification check.');
+    wp_safe_redirect(ops_url($tab));
     exit;
 });
 

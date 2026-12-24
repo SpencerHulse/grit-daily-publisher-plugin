@@ -1727,5 +1727,5 @@
 .grit-dashboard .grit-publications nav[aria-label="Publication status"] a:is([aria-current],:hover) { color:var(--grit-accent); background:#e7ecff; border-color:#afbefd; }
 .grit-dashboard .grit-notices { background:white; padding:12px 16px; border:1px solid var(--grit-rule); border-left:3px solid var(--grit-accent); border-radius:9px; margin-bottom:16px; }
 .grit-notices summary { font-weight:600; color:var(--grit-accent); }
-.grit-notices li { padding:7px 0; border-top:1px solid var(--grit-rule); overflow-wrap:anywhere; }
-.grit-notices form { display:flex; flex-wrap:wrap; align-items:center; gap:14px; }
+.grit-notices li { justify-content:space-between; padding:7px 0; border-top:1px solid var(--grit-rule); overflow-wrap:anywhere; }
+.grit-notices form > div, .grit-notices li { display:flex; flex-wrap:wrap; align-items:center; gap:14px; }

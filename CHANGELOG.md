@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.36
+
+- Check individual scheduled and pending notices without refreshing the dashboard. Keep earlier unread notices and the existing group action.
+- Open pending titles directly in the dashboard editor in a new tab with a fresh status and permission check.
+
 ## 1.0.35
 
 - Connector 0.8.89 logs article changes and deletions in a bounded per-site table. Incremental sync reads changed IDs and advances a separate checkpoint per dashboard. Retain in-progress indexing and older connector fallback.
